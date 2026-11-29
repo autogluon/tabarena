@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -108,6 +109,13 @@ class ILTMModel(AbstractTorchModel):
     cut the fixed cost per member, which dominates on small tables, where the bagged split already
     averages 8 or 25 fold models.
 
+    Fine-tuning patience: the library stops a member after ``patience_epochs`` epochs without improvement
+    (50 by default) and restores its best weights. An epoch is one batch on a small table but 49 at 100k
+    rows and more, so the same patience costs about a second on a small table and most of the fit on a
+    large one (at 200k rows a member ran about 54 epochs, so nearly all of it after the best). The wrapper
+    therefore caps the patience by the rows of a fine-tuning epoch (:meth:`_patience_epochs_for`): 30 epochs
+    up to 20k rows, 20 up to 50k, 10 above.
+
     Known gaps (iltm 0.1.8):
 
     - ``fit_max_time`` is checked between steps (before and after each tree fit, each fine-tuning
@@ -158,6 +166,28 @@ class ILTMModel(AbstractTorchModel):
 
     #: Fits on at most this many training rows use half the configured ``n_ensemble`` (the class docstring).
     small_data_max_rows: ClassVar[int] = 1000
+    #: Fine-tuning patience in epochs by the rows of a fine-tuning epoch, as (at most this many rows, epochs);
+    #: the last tier covers every larger epoch (:meth:`_patience_epochs_for`).
+    patience_epochs_by_epoch_rows: ClassVar[tuple[tuple[float, int], ...]] = (
+        (20_000, 30),
+        (50_000, 20),
+        (math.inf, 10),
+    )
+
+    def _patience_epochs_for(self, n_rows: int) -> int:
+        """The fine-tuning patience in epochs for a fit on ``n_rows``: the configured one, capped by the tier.
+
+        Mirrors the library's epoch size: ``finetuning_subset_frac`` and ``finetuning_subset_max_samples`` pick the
+        rows of an epoch (at most 100k by default, so every table above 50k rows gets the last tier).
+        """
+        model = self.model
+        n_epoch = n_rows
+        if model.finetuning_subset_frac is not None:
+            n_epoch = int(n_rows * float(model.finetuning_subset_frac))
+        if model.finetuning_subset_max_samples is not None:
+            n_epoch = min(n_epoch, int(model.finetuning_subset_max_samples))
+        tier = next(epochs for max_rows, epochs in self.patience_epochs_by_epoch_rows if n_epoch <= max_rows)
+        return min(model.patience_epochs, tier)
 
     @classmethod
     def _estimate_gpu_memory_usage_static(
@@ -277,6 +307,7 @@ class ILTMModel(AbstractTorchModel):
         )
         if len(X) <= self.small_data_max_rows:
             self.model.set_params(n_ensemble=max(1, self.model.n_ensemble // 2))
+        self.model.set_params(patience_epochs=self._patience_epochs_for(n_rows=len(X)))
 
         remaining_time = None if time_limit is None else max(0.0, time_limit - (time.monotonic() - fit_start))
         self.model = self.model.fit(
