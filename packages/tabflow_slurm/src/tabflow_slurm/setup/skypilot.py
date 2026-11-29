@@ -22,9 +22,11 @@ exchange into a bucket and ships the environment along:
 
 Everything goes through the cluster's ``sky`` CLI and its shared API server, which resolves the
 accelerator names of this cluster (``RTXPRO6000`` is a spot ``g4-standard-48``) and whose admin
-policy expands a request across every region the VPC reaches. The YAML therefore names no cloud,
-region or zone and, by default, no ``infra`` either; :attr:`SkyPilotSetup.infra` exists for a
-server without that policy (a local upstream API server).
+policy places a request that names no region: across every region the VPC reaches, spot zones ordered
+by their expected uptime before preemption and only then by price. The YAML names no cloud, region or
+zone and, by default, no ``infra`` either. :attr:`SkyPilotSetup.infra` pins the workers to one region
+or a list of regions instead; the policy accepts any region with a subnet, which is how a run of short
+items goes to the cheapest spot regions.
 """
 
 from __future__ import annotations
@@ -135,10 +137,13 @@ class SkyPilotSetup(SchedulerSetup):
     account must both be able to write it)."""
     prefix: str | None = None
     """Path under the bucket; ``None`` means ``<login user>/tabarena``."""
-    infra: str | None = None
-    """SkyPilot ``infra`` of the workers. ``None`` (default) leaves the choice to the shared API
-    server, whose admin policy expands a request across every region the VPC reaches and rejects an
-    explicit one. Set it (e.g. ``"gcp/europe-west4"``) only against a server without that policy."""
+    infra: str | tuple[str, ...] | None = None
+    """SkyPilot ``infra`` of the workers. ``None`` (default) leaves the choice to the shared API server,
+    whose admin policy tries the spot zones of every region with a subnet, the ones with the longest
+    expected uptime first and the cheaper ones first within the same uptime. A string pins one region
+    (``"gcp/us-east1"``); a tuple renders ``any_of`` over its regions in that order, so the workers land in
+    whichever has capacity. The policy accepts any region with a subnet and rejects the rest. Pinning the
+    cheapest spot regions suits runs of short items, where a preemption only repeats one item."""
     dataset_cache_uri: str | None = None
     """Static prefix holding the datasets (``CacheConfig.from_root`` layout, see
     :mod:`tabflow_slurm.setup.sky_cache`); ``None`` means ``<bucket>/tabarena/cache``, shared across
@@ -214,6 +219,10 @@ class SkyPilotSetup(SchedulerSetup):
     def __post_init__(self) -> None:
         if self.workers < 1:
             raise ValueError(f"workers must be at least 1, got {self.workers}.")
+        if isinstance(self.infra, list):
+            self.infra = tuple(self.infra)
+        if isinstance(self.infra, tuple) and (not self.infra or not all(isinstance(i, str) for i in self.infra)):
+            raise ValueError(f"infra must be a string or a non-empty tuple of strings, got {self.infra!r}.")
         if not 0 <= self.pool_downscale_delay_seconds <= MAX_POOL_DOWNSCALE_DELAY_SECONDS:
             raise ValueError(
                 f"pool_downscale_delay_seconds must be between 0 and {MAX_POOL_DOWNSCALE_DELAY_SECONDS} (the "
@@ -266,7 +275,12 @@ class SkyPilotSetup(SchedulerSetup):
 
     def resources_block(self, resources: ResourcesSetup) -> dict:
         """The ``resources`` fields that pick a worker's hardware (without spot / disk)."""
-        block: dict = {} if self.infra is None else {"infra": self.infra}
+        if self.infra is None:
+            block: dict = {}
+        elif isinstance(self.infra, str):
+            block = {"infra": self.infra}
+        else:
+            block = {"any_of": [{"infra": infra} for infra in self.infra]}
         if resources.num_gpus > 0:
             name, _, count = self.gpu_accelerator.partition(":")
             block["accelerators"] = {name: int(count or 1)}
@@ -278,9 +292,10 @@ class SkyPilotSetup(SchedulerSetup):
 
     def describe_target(self, resources: ResourcesSetup) -> str:
         block = self.resources_block(resources)
-        hardware = ", ".join(f"{k}={v}" for k, v in block.items() if k != "infra")
+        hardware = ", ".join(f"{k}={v}" for k, v in block.items() if k not in ("infra", "any_of"))
         mode = f"pool {self.pool_for(resources)}" if self.use_pool else f"{self.workers} worker job(s)"
-        return f"sky {self.infra or 'gcp'} ({hardware}, {'spot' if self.use_spot else 'on-demand'}, {mode})"
+        infra = " | ".join(self.infra) if isinstance(self.infra, tuple) else self.infra
+        return f"sky {infra or 'gcp'} ({hardware}, {'spot' if self.use_spot else 'on-demand'}, {mode})"
 
     def get_extra_default_args(self) -> dict:
         """No shared filesystem, so no shared-resources Ray setup (each VM is its own node)."""
@@ -530,9 +545,15 @@ class SkyPilotSetup(SchedulerSetup):
         launch_id: str,
         model_names: list[str],
     ) -> dict:
-        """The managed-job YAML (as a dict): resources, envs, secrets, setup (per-job mode) and run."""
+        """The managed-job YAML (as a dict): resources, envs, secrets, setup (per-job mode) and run.
+
+        A pool job asks for the hardware only: the pool's own spec places its workers (``infra``), and a job
+        runs on whichever worker has the resources free.
+        """
         block = self.resources_block(resources)
-        if not self.use_pool:
+        if self.use_pool:
+            block = {k: v for k, v in block.items() if k not in ("infra", "any_of")}
+        else:
             block = {**block, "use_spot": self.use_spot, "disk_size": self.disk_size}
         spec: dict = {
             "name": launch_id,

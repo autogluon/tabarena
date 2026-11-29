@@ -67,6 +67,10 @@ DEFAULT_SCHEDULER = "skypilot-pool"
 # A pool of its own per run, at most 22 characters (SkyPilotSetup rejects longer names: the workers'
 # GCP cluster names would collide). A changed environment needs a fresh pool, so never share one.
 POOL_NAME = "<model>-<DDMM>"
+# The cheapest spot regions for an RTX PRO 6000 (November 2026: $1.36 per GPU hour against $2.05-2.14 in the
+# regions the cluster picks by itself). Pinned for short items, where a preemption repeats one item; check
+# `sky gpus list RTXPRO6000:1 --infra gcp --all-regions` before the launch (SKILL.md, Step 5, "Spot region").
+CHEAP_SPOT_REGIONS = ("gcp/us-east1", "gcp/us-west1")
 
 
 def _path_setup() -> PathSetup:
@@ -82,7 +86,9 @@ def _scheduler_setup(kind: str) -> tuple[SchedulerSetup, int]:
     is the 16 vCPU / 64 GB shape of the SLURM CPU partition; a 200-config sweep has ~160k items, so a
     bigger bundle keeps the queue listable and workers is the concurrency you want to pay for), and
     GCPSlurmSetup(cpu_partition="cpun416mtspotinteractive", bundle_size=2) for SLURM, the partition
-    the CPU tree boosters were timed on.
+    the CPU tree boosters were timed on. SkyPilot workers go to CHEAP_SPOT_REGIONS: every TabArena-v0.1
+    item is short (1 h time limit). A job of multi-hour items keeps the default placement in a pool of its
+    own: ModelJob(..., scheduler={"infra": None, "pool_name": f"{POOL_NAME}-l"}).
     """
     if kind == "slurm":
         return GCPSlurmSetup(gpu_partition="gpurtxpro6000flex", bundle_size=1), 96  # RTX PRO 6000
@@ -92,6 +98,7 @@ def _scheduler_setup(kind: str) -> tuple[SchedulerSetup, int]:
         secrets=("HF_TOKEN",),  # EDIT: drop for models whose weights are not gated
         use_pool=kind == "skypilot-pool",
         pool_name=POOL_NAME if kind == "skypilot-pool" else None,
+        infra=CHEAP_SPOT_REGIONS,  # None leaves the regions to the cluster's admin policy
     )
     return sky, 96
 
