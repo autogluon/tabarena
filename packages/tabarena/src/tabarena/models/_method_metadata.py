@@ -117,6 +117,16 @@ def infer_validation_protocol(keys: Iterable[str | None]) -> str | None:
     return unique.pop() if len(unique) == 1 else "mixed"
 
 
+def charge_prediction_to_train_time(df_results: pd.DataFrame, *, undo: bool = False) -> pd.DataFrame:
+    """``df_results`` with the prediction call added to ``time_train_s`` (``undo=True``: taken back out).
+
+    A method that fits inside its prediction call (:attr:`MethodMetadata.fits_at_predict`) records the fit in
+    ``time_infer_s``. Its loaded results count that call as train time too, while stored tables keep the raw times.
+    """
+    sign = -1 if undo else 1
+    return df_results.assign(time_train_s=df_results["time_train_s"] + sign * df_results["time_infer_s"])
+
+
 T = TypeVar("T")
 
 
@@ -1039,7 +1049,7 @@ class MethodMetadata:
         )
         if self.fits_at_predict:
             # The fit happens inside the prediction call, so that call is charged to the train time too.
-            df_results = df_results.assign(time_train_s=df_results["time_train_s"] + df_results["time_infer_s"])
+            df_results = charge_prediction_to_train_time(df_results)
         return df_results
 
     def _refresh_stale_results(self, path: Path):

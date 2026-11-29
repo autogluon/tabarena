@@ -795,3 +795,17 @@ def test_to_dir_from_dir_round_trip_results_only(tmp_path):
     assert type(disk) is MethodMetadata
     assert disk.config_type == "FAM"
     pd.testing.assert_frame_equal(disk.load_results(), df, check_dtype=False)
+
+
+def test_to_dir_from_dir_round_trip_keeps_the_raw_times_of_a_method_that_fits_at_predict(tmp_path):
+    """The in-memory frame counts the prediction call as train time (as ``load_results`` does); the stored
+    table keeps the raw times, so reloading charges that call once, not twice.
+    """
+    df = _results_frame("B").assign(time_train_s=[11.0], time_infer_s=[10.0])
+    m = InMemoryMethodMetadata.from_results_df(df, method="B", suite="s", method_type="baseline")
+    m.fits_at_predict = True
+
+    out = m.to_dir(tmp_path / "b")
+    assert pd.read_parquet(out / "results" / "model_results.parquet")["time_train_s"].tolist() == [1.0]
+    assert InMemoryMethodMetadata.from_dir(out).load_results()["time_train_s"].tolist() == [11.0]
+    assert MethodMetadata.from_yaml(path=out).load_results()["time_train_s"].tolist() == [11.0]
