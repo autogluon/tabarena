@@ -20,11 +20,11 @@ def _frames(n_rows: int = 160, seed: int = 0) -> tuple[pd.DataFrame, pd.Series, 
     return X.iloc[:120], y.iloc[:120], X.iloc[120:]
 
 
-def _fit(tmp_path, name: str, X, y, cache_context: bool) -> FTFMModel:
+def _fit(tmp_path, name: str, X, y, cache_context: bool, problem_type: str = "binary") -> FTFMModel:
     model = FTFMModel(
         path=str(tmp_path / name),
         name=name,
-        problem_type="binary",
+        problem_type=problem_type,
         hyperparameters={"n_estimators": 2, "cache_context": cache_context},
     )
     model.fit(X=X, y=y, num_cpus=2, num_gpus=0)
@@ -42,6 +42,19 @@ def test_uncached_predicts_like_cached_and_keeps_no_context(tmp_path):
     # The contexts built for that predict are released again; a second call rebuilds them.
     assert uncached.model.contexts_ is None
     np.testing.assert_allclose(uncached.predict_proba(X_test), cached.predict_proba(X_test), rtol=1e-5, atol=1e-6)
+
+
+def test_uncached_predicts_like_cached_above_ten_classes(tmp_path):
+    """Above ten classes the library fits sibling ensembles, which must not inherit the deferred support rows."""
+    rng = np.random.default_rng(0)
+    y = pd.Series(np.tile(np.arange(12), 8))
+    X = pd.DataFrame(rng.normal(size=(len(y), 12)) + 5 * np.eye(12)[y], columns=[f"f{i}" for i in range(12)])
+    cached = _fit(tmp_path, "cached", X[:72], y[:72], cache_context=True, problem_type="multiclass")
+    uncached = _fit(tmp_path, "uncached", X[:72], y[:72], cache_context=False, problem_type="multiclass")
+
+    proba = uncached.predict_proba(X[72:])
+    assert proba.shape == (24, 12)
+    np.testing.assert_allclose(proba, cached.predict_proba(X[72:]), rtol=1e-5, atol=1e-6)
 
 
 @pytest.mark.skipif(
