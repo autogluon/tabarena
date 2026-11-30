@@ -1041,12 +1041,15 @@ class LeaderboardReporter:
             / df_results_rank_compare["dataset"].map(dataset_to_n_samples_test)
         )
         # Train plus inference per split, so a median total is the median of per-task totals rather than the sum of
-        # two medians taken on different tasks.
-        df_results_rank_compare["time_total_s"] = (
-            df_results_rank_compare["time_train_s"] + df_results_rank_compare["time_infer_s"]
-        )
+        # two medians taken on different tasks. A method that fits inside its prediction call already has that call
+        # in its train time, so its total takes the call once.
+        from tabarena.models._method_metadata import train_time_without_prediction
+
+        time_fit_s = train_time_without_prediction(df_results_rank_compare, self.method_metadata_info)
+        df_results_rank_compare["time_total_s"] = time_fit_s + df_results_rank_compare["time_infer_s"]
         df_results_rank_compare["time_total_s_per_1K"] = (
-            df_results_rank_compare["time_train_s_per_1K"] + df_results_rank_compare["time_infer_s_per_1K"]
+            time_fit_s * 1000 / df_results_rank_compare["dataset"].map(dataset_to_n_samples_train)
+            + df_results_rank_compare["time_infer_s_per_1K"]
         )
 
         if plot and plot_times:

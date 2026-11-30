@@ -415,3 +415,28 @@ def test_limix_2_1016_replaces_limix_2_without_the_warning():
     ):
         assert new.leakage_evidence is None and new.leakage_datasets == ()
         assert new in roster and old not in roster and old in superseded
+
+
+def test_train_time_without_prediction_takes_the_prediction_call_out_once():
+    """A total built on the returned train time counts the prediction call of a method that fits at predict once:
+    its own rows lose the call, imputed rows (another method's times) and other methods keep theirs.
+    """
+    import pandas as pd
+
+    from tabarena.models._method_metadata import train_time_without_prediction
+
+    df = pd.DataFrame(
+        {
+            "ta_name": ["AtPredict", "AtPredict", "AtFit"],
+            "ta_suite": ["s", "s", "s"],
+            "time_train_s": [11.0, 5.0, 3.0],
+            "time_infer_s": [10.0, 1.0, 2.0],
+            "imputed": [False, True, False],
+        }
+    )
+    info = pd.DataFrame({"method": ["AtPredict", "AtFit"], "suite": ["s", "s"], "fits_at_predict": [True, None]})
+
+    assert train_time_without_prediction(df, info).tolist() == [1.0, 5.0, 3.0]
+    renamed = info.rename(columns={"method": "ta_name", "suite": "ta_suite"})
+    assert train_time_without_prediction(df, renamed).tolist() == [1.0, 5.0, 3.0]
+    assert train_time_without_prediction(df, None).tolist() == [11.0, 5.0, 3.0]
