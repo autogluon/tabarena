@@ -163,6 +163,14 @@ wrapper contract and the `add-system` skill (Step 1b) the API system's.
 `python -P -m tabarena.tools.audit_model --model <name>` runs the checks below on an API model, fit
 the way TabArena fits one bag child; it shares every check with `audit_system`.
 
+A service can change while a run is in progress. Every API wrapper records the version the service
+reports under the key `api_version`: a system at the top level of `get_metadata()`, a model in its
+`get_info()` (so each bag child's info carries it). `benchmark.result.raw_loading.recorded_api_versions`
+collects it into the `api_version` column of the raw scan, and `verify_method_metadata` (processing)
+fails when one run's results record more than one version, naming the datasets and splits each
+version served so the older ones can be rerun; `ignore_metadata_mismatch=True` downgrades it to a
+warning, and a `closed-source-api` method with results that record none warns.
+
 A hosted API (`closed-source-api`, model or system) receives the training table and the test features in requests to
 code nobody can inspect, while every TabArena dataset is public. Before it runs,
 `python -P -m tabarena.tools.audit_system --system <name>` reads the client (a static scan and every

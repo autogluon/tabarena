@@ -80,9 +80,11 @@ only part maintainers can inspect, so it is held to this contract:
   API's own maximum, which the run's log entry then names.
 - Bound the retries (transient errors, HTTP 429 and 5xx; never a 4xx) and give the request a
   timeout above `time_limit`, so a dead endpoint fails an item instead of hanging it.
-- Record what the server reports in `get_metadata()`: the model or API version, server-side fit and
-  predict time, the hardware. The runner stores it in `results.pkl` (`method_metadata`), which is
-  how a later reader tells which version of a changing service produced a result.
+- Record what the server reports in `get_metadata()`: the model or API version under the key
+  `api_version`, server-side fit and predict time, the hardware. The runner stores it in `results.pkl`
+  (`method_metadata`), which is how a later reader tells which version of a changing service produced
+  a result, and processing fails when a run's results record more than one `api_version` (it names
+  the datasets and splits each version served, so the older ones can be rerun).
 - Import the HTTP client inside the method that calls it, like any optional dependency.
 
 In `info.py`, `compute` is the provider's hardware (processing accepts the CPU client node that the

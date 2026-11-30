@@ -205,7 +205,8 @@ class TabPFN35ThinkingSystemModel(ExternalSystemModel):
         ``api_fit_s`` / ``api_predict_s`` lift the server-side fit and prediction times out of the
         client's ``get_timings()`` (the last prediction call's, when a prediction took several);
         ``api_server_info`` is what the server returned with the last prediction, which pins the version
-        of the service that produced a result; ``api_split_columns`` are the group and time columns named
+        of the service that produced a result, and ``api_version`` its ``package_version``, which processing checks
+        is the same across a run's results; ``api_split_columns`` are the group and time columns named
         to the client (empty when the task has none); ``thinking_timeout_s`` is the time limit sent with the fit.
         """
         from tabpfn_client import __version__ as client_version
@@ -222,6 +223,7 @@ class TabPFN35ThinkingSystemModel(ExternalSystemModel):
             "api_fit_s": (timings.get("fit") or {}).get("fit_s"),
             "api_predict_s": (timings.get("predict") or {}).get("predict_s"),
             "api_server_info": None if est is None else est._last_meta,
+            "api_version": None if est is None else (est._last_meta or {}).get("package_version"),
             "api_split_columns": self._split_columns,
             "api_calls": self._api_calls,
         }

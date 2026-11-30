@@ -209,6 +209,7 @@ def test_transient_errors_are_retried_and_recorded(fake_client, frames):
     assert (predict_call["call"], predict_call["attempts"]) == ("predict_proba", 1)
     assert (meta["api_fit_s"], meta["api_predict_s"]) == (4.2, 0.3)
     assert meta["api_server_info"] == {"package_version": "0.0.0"}
+    assert meta["api_version"] == "0.0.0"
     assert (meta["effort"], meta["thinking_metric"], meta["api_model_id"]) == ("xhigh", "roc_auc", "fit-1")
     assert meta["client"].startswith("tabpfn-client ")
 

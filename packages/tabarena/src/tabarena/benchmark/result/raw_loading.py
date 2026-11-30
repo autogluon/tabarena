@@ -151,6 +151,40 @@ def load_raw(
     return load_all_artifacts(file_paths=file_paths_method, engine=engine, convert_to_holdout=as_holdout)
 
 
+#: Key under which a wrapper of a closed-source API records the version the service reports, anywhere in a
+#: result's ``method_metadata``: at its top level (a system's ``get_metadata()``) or in a model's
+#: ``get_info()`` (``info``, and each bagged child's entry in ``children_info``).
+API_VERSION_KEY = "api_version"
+#: Separates the versions of one result that recorded several (bag children served by different versions).
+API_VERSION_SEP = ";"
+
+
+def recorded_api_versions(method_metadata: object, *, max_depth: int = 6) -> list[str]:
+    """The distinct API versions a result's ``method_metadata`` records under :data:`API_VERSION_KEY`, sorted.
+
+    Searched recursively (dicts and lists, ``max_depth`` levels), so a bagged API model's children are
+    covered wherever AutoGluon nests their info. ``None`` values are skipped; an empty list means the
+    result records no version (a local method, or a result written before its wrapper recorded one).
+    """
+    found: set[str] = set()
+
+    def walk(obj: object, depth: int) -> None:
+        if depth > max_depth:
+            return
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if key == API_VERSION_KEY and value is not None and not isinstance(value, (dict, list)):
+                    found.add(str(value))
+                else:
+                    walk(value, depth + 1)
+        elif isinstance(obj, (list, tuple)):
+            for value in obj:
+                walk(value, depth + 1)
+
+    walk(method_metadata, 0)
+    return sorted(found)
+
+
 def get_info_from_result(result: BaselineResult) -> dict:
     """Extract the small per-result info dict that drives ``MethodMetadata`` inference."""
     cur_task_metadata = result.task_metadata
@@ -196,6 +230,10 @@ def get_info_from_result(result: BaselineResult) -> dict:
     cur_result["method_type"] = method_type
     cur_result["name_prefix"] = name_prefix
     cur_result["num_gpus"] = num_gpus
+    # The API version(s) the service reported for this result (see `recorded_api_versions`); None when
+    # none is recorded.
+    versions = recorded_api_versions(result.result.get("method_metadata"))
+    cur_result["api_version"] = API_VERSION_SEP.join(versions) if versions else None
 
     return cur_result
 
