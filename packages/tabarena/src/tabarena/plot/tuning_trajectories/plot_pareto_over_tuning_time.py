@@ -1476,8 +1476,16 @@ def _prepare_tuning_trajectories_data(
     # Computed at the row level (not as the sum of medians) so the
     # downstream median aggregation reflects the median total wall-time
     # of one method-run, not an artifact of summing two separate medians.
-    combined_data["time_total_s"] = combined_data["time_train_s"] + combined_data["time_infer_s"]
-    combined_data["time_total_s_per_1K"] = combined_data["time_train_s_per_1K"] + combined_data["time_infer_s_per_1K"]
+    # A method that fits inside its prediction call already has that call
+    # in its train time, so its total takes the call once.
+    from tabarena.models._method_metadata import train_time_without_prediction
+
+    time_fit_s = train_time_without_prediction(combined_data, tabarena_context.method_metadata_collection.info())
+    combined_data["time_total_s"] = time_fit_s + combined_data["time_infer_s"]
+    combined_data["time_total_s_per_1K"] = (
+        time_fit_s * 1000 / combined_data["dataset"].map(dataset_to_n_samples_train)
+        + combined_data["time_infer_s_per_1K"]
+    )
 
     methods_map = (
         results_hpo[["method", "n_configs", "n_iterations", "config_type"]]

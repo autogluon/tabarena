@@ -225,7 +225,7 @@ def post_process_to_results(
     display_names = {(ma.method_name, ma.suite): ma.display_name for ma in method_artifacts if ma.display_name}
     # Raw results record a system as a plain baseline without its hardware. The registry entry adds
     # what the leaderboard and figures read off the metadata: that it is a system (family color and
-    # entrant pools), its tags (shade) and its compute.
+    # entrant pools), its tags (shade), its compute, and whether it fits inside its prediction call.
     systems = {(ma.method_name, ma.suite): _system_info(ma.ag_name) for ma in method_artifacts if ma.system}
     for method_results in results.method_results_lst:
         mm = method_results.method_metadata
@@ -238,7 +238,24 @@ def post_process_to_results(
             if (info := systems[key]) is not None:
                 mm.tags = info.method_metadata.tags
                 mm.compute = info.method_metadata.compute
+                if info.method_metadata.fits_at_predict and not mm.fits_at_predict:
+                    _set_fits_at_predict(method_results)
     return results
+
+
+def _set_fits_at_predict(method_results) -> None:
+    """Mark a method as fitting inside its prediction call and charge that call to its train time.
+
+    The cache was loaded while the flag was off, so its tables hold the raw times; this applies what loading a hosted
+    method with the flag on applies (:func:`~tabarena.models._method_metadata.charge_prediction_to_train_time`).
+    """
+    from tabarena.models._method_metadata import charge_prediction_to_train_time
+
+    method_results.method_metadata.fits_at_predict = True
+    for attr in ("model_results", "hpo_results"):
+        frame = getattr(method_results, attr, None)
+        if frame is not None:
+            setattr(method_results, attr, charge_prediction_to_train_time(frame))
 
 
 def subset_label(subset: list[str]) -> str:

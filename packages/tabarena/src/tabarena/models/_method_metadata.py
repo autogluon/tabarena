@@ -117,6 +117,46 @@ def infer_validation_protocol(keys: Iterable[str | None]) -> str | None:
     return unique.pop() if len(unique) == 1 else "mixed"
 
 
+def charge_prediction_to_train_time(df_results: pd.DataFrame, *, undo: bool = False) -> pd.DataFrame:
+    """``df_results`` with the prediction call added to ``time_train_s`` (``undo=True``: taken back out).
+
+    A method that fits inside its prediction call (:attr:`MethodMetadata.fits_at_predict`) records the fit in
+    ``time_infer_s``. Its loaded results count that call as train time too, while stored tables keep the raw times.
+    """
+    sign = -1 if undo else 1
+    return df_results.assign(time_train_s=df_results["time_train_s"] + sign * df_results["time_infer_s"])
+
+
+def train_time_without_prediction(df_results: pd.DataFrame, method_metadata_info: pd.DataFrame | None) -> pd.Series:
+    """``time_train_s`` with the prediction call taken back out for the methods that fit inside it.
+
+    Their loaded train time already holds that call (:func:`charge_prediction_to_train_time`), so a total of train and
+    inference time built on it would count the call twice. Rows are matched on ``ta_name`` / ``ta_suite`` against the
+    methods of ``method_metadata_info`` (``MethodMetadataCollection.info()``, its ``method`` / ``suite`` columns or
+    their ``ta_name`` / ``ta_suite`` renames) that declare ``fits_at_predict``. Imputed rows carry another method's
+    times and stay as they are.
+    """
+    train = df_results["time_train_s"]
+    if (
+        method_metadata_info is None
+        or "fits_at_predict" not in method_metadata_info.columns
+        or not {"ta_name", "ta_suite"} <= set(df_results.columns)
+    ):
+        return train
+    name, suite = ("ta_name", "ta_suite") if "ta_name" in method_metadata_info.columns else ("method", "suite")
+    flagged = method_metadata_info.loc[method_metadata_info["fits_at_predict"].eq(True), [name, suite]]
+    keys = set(flagged.itertuples(index=False, name=None))
+    if not keys:
+        return train
+    rows = pd.Series(
+        [key in keys for key in zip(df_results["ta_name"], df_results["ta_suite"], strict=True)],
+        index=df_results.index,
+    )
+    if "imputed" in df_results.columns:
+        rows &= ~df_results["imputed"].eq(True)
+    return train - df_results["time_infer_s"].where(rows, 0.0)
+
+
 T = TypeVar("T")
 
 
@@ -1039,7 +1079,7 @@ class MethodMetadata:
         )
         if self.fits_at_predict:
             # The fit happens inside the prediction call, so that call is charged to the train time too.
-            df_results = df_results.assign(time_train_s=df_results["time_train_s"] + df_results["time_infer_s"])
+            df_results = charge_prediction_to_train_time(df_results)
         return df_results
 
     def _refresh_stale_results(self, path: Path):

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Self
 
 import yaml
 
-from tabarena.models._method_metadata import MethodMetadata
+from tabarena.models._method_metadata import MethodMetadata, charge_prediction_to_train_time
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -211,7 +211,12 @@ class InMemoryMethodMetadata(MethodMetadata):
         # file readable by `yaml.safe_load` in from_dir.
         with open(path / "metadata.yaml", "w") as f:
             yaml.dump(self._to_yaml_dict(), f, default_flow_style=False)
-        self._results.to_parquet(results_dir / _RESULTS_FILENAME_BY_TYPE[self.method_type], index=False)
+        results = self._results
+        if self.fits_at_predict:
+            # The in-memory frame is what `load_results` returns: the prediction call already counted as train time.
+            # A stored table keeps the raw times, since loading it with the flag on adds that call again.
+            results = charge_prediction_to_train_time(results, undo=True)
+        results.to_parquet(results_dir / _RESULTS_FILENAME_BY_TYPE[self.method_type], index=False)
         if self._hpo_trajectories is not None:
             self._hpo_trajectories.to_parquet(results_dir / "hpo_trajectories.parquet", index=False)
         if self._repo is not None:
