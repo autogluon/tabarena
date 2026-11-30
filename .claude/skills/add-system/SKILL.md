@@ -1,6 +1,6 @@
 ---
 name: add-system
-description: Add a new ML *system* to the TabArena benchmark. Use this skill whenever the user wants to integrate a whole pipeline rather than a single model — AutoML frameworks (AutoGluon, LightAutoML, FLAML, auto-sklearn), LLM-driven agents, hosted prediction APIs (TabPFN-3-API), or a model run through a heavier self-managing interface (TabFM+). Triggers on "add X as a system", "benchmark the X AutoML framework", "wrap this API for TabArena", "integrate this agent". Creates the per-system folder (`system.py`, `hpo.py`, `info.py`) and picks the right `method_class` / `tags`. For a single model under TabArena's shared tuning protocol, use `add-model` instead.
+description: Add a new ML *system* to the TabArena benchmark. Use this skill whenever the user wants to integrate a whole pipeline rather than a single model — AutoML frameworks (AutoGluon, LightAutoML, FLAML, auto-sklearn), LLM-driven agents, hosted pipelines that search and ensemble behind an API (API systems such as TabPFN-3.5-Thinking), or a model run through a heavier self-managing interface (TabFM+). Triggers on "add X as a system", "benchmark the X AutoML framework", "wrap this API pipeline for TabArena", "integrate this agent". Creates the per-system folder (`system.py`, `hpo.py`, `info.py`) and picks the right `method_class` / `tags`. For a single model under TabArena's shared tuning protocol, local or behind an API (an API model), use `add-model` instead.
 argument-hint: <SystemName> [<pip-package>] [<doc-url>]
 user-invocable: true
 ---
@@ -15,6 +15,8 @@ Ask this first, because it decides everything else.
 - **System** — a pipeline that manages its own budget, model selection, tuning and ensembling. TabArena hands it the data and the constraints and records what comes back. AutoML frameworks, agents, hosted APIs, and models run through a self-managing interface all land here.
 
 A useful test: if you would have to invent a search space for it, it is a model. If inventing one makes no sense because the thing does its own searching, it is a system.
+
+Running behind a remote API does not make something a system. Local or API is how a method is implemented, and it applies to models and systems alike (the `closed-source-api` tag carries it). An endpoint that fits one model on the rows it is sent and predicts with it is an **API model**: it goes through `add-model` (its "Models behind a closed-source API" section), gets TabArena's preprocessing, bagging and out-of-fold predictions, and never sees the time limit or the metric. Only an endpoint that runs its own selection, tuning, validation or ensembling inside a budget is an **API system** and belongs here (Step 1b). TabPFN behind its API with default settings is an API model; TabPFN-3.5-Thinking, which searches inside its time limit, is an API system. Chakra-Tab is an API model that was run as a system, a mistake we will fix; do not take it as a precedent.
 
 ## Layout
 
@@ -52,7 +54,10 @@ A system's environment work is its own. TabArena adds no system-specific warm-up
 
 `SystemInfo.prefetch_weights` is a hook for the system's own tooling; the benchmark setup does not call it, and `offline_weights="auto"` stays off while a system is selected because its checkpoints are not prefetched.
 
-## Step 1b: Hosted APIs
+## Step 1b: API systems
+
+First confirm it is an API system and not an API model (see "Model or system?"): ask the submitter what the
+endpoint does with the time limit and the metric. When it fits one model and ignores both, use `add-model`.
 
 A system that calls a remote service (`tags=("closed-source-api",)`) sends the training table and the
 test features to code nobody can read, while every TabArena dataset is public. The wrapper is the
@@ -152,12 +157,12 @@ Each config becomes one benchmarked variant. Prefer a small set of meaningful pr
 
 | tag | when | effect |
 |---|---|---|
-| `with-llm` | an LLM is involved anywhere, agents included | competes only where the `llm` category is selected |
-| `closed-source-api` | runs behind a remote API we cannot inspect | competes only where the `api` category is selected |
+| `with-llm` | an LLM is involved anywhere, agents included | competes only where the `llm` category ("🤖 Systems with LLMs") is selected |
+| `closed-source-api` | runs behind a remote API we cannot inspect | also needs the `api` category ("🔒 Closed-source APIs") selected |
 
-A system carrying both tags needs both categories selected, so it never appears on the strength of a property the reader excluded.
+The API category is an axis of its own and covers API models too: selecting `api` alone adds the API models and no system, and an API system needs its system category as well. A system without `with-llm` needs `open` ("📊 Systems"), one with it needs `llm`, and each tag it carries needs its category, so it never appears on the strength of a property the reader excluded. The folder key `open` predates the API axis and means "systems without an LLM".
 
-No tags means open-source, local and LLM-free, which is the common case (AutoGluon, LightAutoML, FLAML, TabFM+) and puts the system in the `open` category. The two tags are independent: an open-source agent is `("with-llm",)`, and a hosted non-LLM predictor is `("closed-source-api",)`. Each combination of categories is published as its own pool, so a new tag doubles the artifact count.
+No tags means local and LLM-free, which is the common case (AutoGluon, LightAutoML, FLAML, TabFM+) and puts the system in the `open` category. The two tags are independent: an open-source agent is `("with-llm",)` (pool `llm`), and a hosted non-LLM pipeline is `("closed-source-api",)` (pool `open_api`). Each combination of categories is published as its own pool, so a new category doubles the artifact count.
 
 If the system needs a property neither tag covers, do not invent one inline. Add it to `MethodTag` in `models/_method_metadata.py`, give it presentation in `website_format.TAG_SPECS`, and decide which pools admit it in `evaluation/entrants.py`. All three or none, otherwise it will not render.
 
@@ -193,4 +198,4 @@ on request). Questions go through the issue forms in `.github/ISSUE_TEMPLATE/`.
 
 ## What happens on the leaderboard
 
-The system appears under the 📊 **System** family, typed from `method_class` rather than from its name, with a chip per tag. It shows up in whichever entrant pools admit it, and its presence changes every other entrant's Elo and Improvability in those pools, since both are measured against the field.
+The system appears under the 📊 **System** family, typed from `method_class` rather than from its name, with a chip per tag (🔒 for `closed-source-api`, the same chip an API model gets). In the figures an API system keeps its darker System shade and, like every API method, a dashed marker outline. It shows up in whichever entrant pools admit it, and its presence changes every other entrant's Elo and Improvability in those pools, since both are measured against the field.

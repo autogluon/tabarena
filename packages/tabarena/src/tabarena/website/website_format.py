@@ -33,8 +33,8 @@ model_type_emoji = {
     Constants.system: "📊",
 }
 
-#: How each `MethodTag` is presented: the chip shown next to a system's name, and the hover
-#: text explaining why it matters. Keys are the tag strings `MethodMetadata.tags` carries.
+#: How each `MethodTag` is presented: the chip shown next to a method's name (model or system),
+#: and the hover text explaining why it matters. Keys are the tag strings `MethodMetadata.tags` carries.
 #: The single source of truth for tag presentation, handed to the generated table and the
 #: leaderboard app rather than restated in either.
 TAG_SPECS: dict[str, dict[str, str]] = {
@@ -51,9 +51,11 @@ TAG_SPECS: dict[str, dict[str, str]] = {
         "emoji": "🔒",
         "label": "closed-source API",
         "hint": (
-            "This system runs on its provider's servers. We cannot see what it does with the data "
-            "we send, test features included, and it can change between runs. Its train and predict "
-            "times are not comparable with the models'. Do not trust these results by default."
+            "This method runs on its provider's servers, as a model under TabArena's protocol or as a "
+            "system. We cannot see what it does with the data we send, test features included, and it "
+            "can change between runs. Its train and predict times include the network and the "
+            "provider's queue, so they are not comparable with local methods'. Do not trust these "
+            "results by default."
         ),
     },
 }
@@ -231,6 +233,29 @@ def system_shade(tags: Iterable[str] | str | None) -> str | None:
         return None
     present = set(re.findall(r"[\w-]+", tags) if isinstance(tags, str) else tags)
     return next((tag for tag in SYSTEM_SHADE_TAGS if tag in present), None)
+
+
+def is_api(tags: Iterable[str] | str | None) -> bool:
+    """Whether ``tags`` mark a method behind a closed-source API, model or system.
+
+    ``tags`` takes the same forms as in :func:`system_shade`.
+    """
+    if tags is None or isinstance(tags, float):
+        return False
+    present = set(re.findall(r"[\w-]+", tags) if isinstance(tags, str) else tags)
+    return "closed-source-api" in present
+
+
+def api_display_names(method_metadata_info: pd.DataFrame | None) -> frozenset[str]:
+    """Display names of every method in ``method_metadata_info`` behind a closed-source API.
+
+    Models and systems alike. The figures draw these with a dashed outline; a system's color
+    additionally follows :func:`system_shades`.
+    """
+    if method_metadata_info is None or "tags" not in method_metadata_info.columns:
+        return frozenset()
+    is_api_row = method_metadata_info["tags"].map(is_api)
+    return frozenset(method_metadata_info.loc[is_api_row, "display_name"].dropna())
 
 
 def system_shades(method_metadata_info: pd.DataFrame | None) -> dict[str, str]:

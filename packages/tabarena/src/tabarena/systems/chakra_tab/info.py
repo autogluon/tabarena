@@ -10,6 +10,10 @@ from tabarena.systems.chakra_tab.system import ChakraTabSystemModel
 # provider's side; `compute` records that. The run is pinned to API version chakra-tab-2026-10, recorded
 # with every result. The API fits and predicts in one call, so a result's `time_infer_s` holds the fit
 # (`fits_at_predict`).
+#
+# Chakra-Tab is an API model: the endpoint fits one model on the rows it is sent. It was run as an API system
+# (data and constraints in, predictions out, no TabArena bagging), a mistake we will fix by running it as an API
+# model under `models/` (see the add-model skill, "Models behind a closed-source API"). Not a precedent.
 _common_kwargs = dict(
     suite="tabarena-2026-10-09",
     compute="gpu",

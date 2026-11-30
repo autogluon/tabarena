@@ -94,7 +94,10 @@ class MethodTag(StrEnum):
     WITH_LLM = "with-llm"
     #: The method runs behind a remote API whose internals we cannot inspect and whose
     #: behavior can change under us. Being an API implies closed-source here, so this
-    #: is one tag rather than two.
+    #: is one tag rather than two. It says how a method is implemented, not what kind of
+    #: method it is, so it applies to models and systems alike: an API model is a model
+    #: under TabArena's protocol whose fit and predict call a remote service, an API system
+    #: hands the service the data and its constraints and records what comes back.
     CLOSED_SOURCE_API = "closed-source-api"
 
     @classmethod
@@ -278,7 +281,8 @@ class MethodMetadata:
     method_class: MethodClassLiteral = "model"
     #: Properties a reader needs to judge the comparison, from :class:`MethodTag`'s vocabulary
     #: (e.g. ``("with-llm", "closed-source-api")``). Empty means an open, local, LLM-free method,
-    #: which is the common case. Normalized to a sorted, deduped tuple in :meth:`__post_init__`
+    #: which is the common case. Valid on models and systems alike; a model behind a remote API
+    #: carries ``closed-source-api`` and competes only in the entrant pools that select it. Normalized to a sorted, deduped tuple in :meth:`__post_init__`
     #: so the serialized YAML is stable; a tuple rather than a list because
     #: :meth:`MethodMetadataCollection.info` puts this straight into a DataFrame cell.
     tags: tuple[str, ...] = ()
@@ -879,7 +883,7 @@ class MethodMetadata:
 
     @property
     def is_closed_api(self) -> bool:
-        """Whether this method runs behind a closed-source remote API."""
+        """Whether this method runs behind a closed-source remote API, as a model or as a system."""
         return MethodTag.CLOSED_SOURCE_API in self.tags
 
     @property

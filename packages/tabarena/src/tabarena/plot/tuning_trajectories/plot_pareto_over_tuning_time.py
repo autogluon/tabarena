@@ -26,7 +26,12 @@ from tabarena.plot.interactive.per_dataset_explorer import PER_DATASET_TRAJECTOR
 from tabarena.plot.plot_pareto_focus import MUTED_COLOR, color_of, legend_swatches
 from tabarena.plot.plot_pareto_frontier import get_pareto_frontier, plot_optimal_arrow
 from tabarena.utils.parallel_for import parallel_for
-from tabarena.website.website_format import get_model_family, system_display_names, system_shades
+from tabarena.website.website_format import (
+    api_display_names,
+    get_model_family,
+    system_display_names,
+    system_shades,
+)
 
 
 def _clip_title(title: str, max_chars: int) -> str:
@@ -1660,6 +1665,7 @@ def _plot_tuning_trajectories_from_prepared(
             benchmark_name=getattr(tabarena_context, "benchmark_name", "Arena"),
             system_names=system_display_names(tabarena_context.method_metadata_collection.info()),
             system_shades=system_shades(tabarena_context.method_metadata_collection.info()),
+            api_names=api_display_names(tabarena_context.method_metadata_collection.info()),
             focus_mode=focus_mode,
             website_only=website_only,
             static_figures=static_figures,
@@ -1875,6 +1881,7 @@ def plot_tuning_trajectories_from_leaderboard(
     static_figures: str = "all",
     system_names: frozenset[str] = frozenset(),
     system_shades: dict[str, str] | None = None,
+    api_names: frozenset[str] = frozenset(),
     explorer_title: str | None = None,
 ):
     # ``explorer_title`` is the interactive explorer's figure title (by default none). ``static_figures`` "uncovered"
@@ -1917,6 +1924,8 @@ def plot_tuning_trajectories_from_leaderboard(
             "method": leaderboard[method_col],
             "family": explorer_points_family,
             "shade": leaderboard[method_col].map(system_shades),
+            # Behind a closed-source API (model or system): drawn with a dashed outline.
+            "api": leaderboard[method_col].isin(api_names),
             **{key: leaderboard[col] for key, col in x_columns.items()},
             "imp": leaderboard["Improvability (%)"],
             "elo": leaderboard["Elo"],
@@ -1953,6 +1962,7 @@ def plot_tuning_trajectories_from_leaderboard(
                 "method": leaderboard[method_col],
                 "family": explorer_points_family,
                 "shade": leaderboard[method_col].map(system_shades),
+                "api": leaderboard[method_col].isin(api_names),
                 **{key: leaderboard[col] for key, col in x_columns.items()},
                 **{key: leaderboard[col] for key, col in _DIAGNOSTIC_COLUMNS.items() if col in leaderboard.columns},
             }

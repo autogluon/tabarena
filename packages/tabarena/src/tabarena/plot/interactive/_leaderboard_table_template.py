@@ -75,7 +75,7 @@ __BASE_CSS__
   .ci { opacity: 0.5; font-weight: 400; font-size: 0.82em; }
   .pill { padding: 1px 7px; border-radius: 999px; font-size: 0.95em; white-space: nowrap; }
   .verified { font-size: 0.85em; }
-  /* Caveat chips on a system's name: what a reader has to weigh before comparing it to a
+  /* Caveat chips on a method's name: what a reader has to weigh before comparing it to a
      model. Muted so they read as an annotation, not as part of the name. */
   .tag-chip {
     margin-left: 4px; padding: 0 5px; border-radius: 999px;

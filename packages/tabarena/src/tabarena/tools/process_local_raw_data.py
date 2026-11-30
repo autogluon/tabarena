@@ -251,7 +251,7 @@ def _comparison_rows(method: RawMethod, inferred: dict) -> list[tuple[str, objec
       * ``"error"`` — a real raw-signal field; a mismatch fails verification.
       * ``"warn"``  — ``method`` is a naming choice (inferred from name_prefix/framework) the author
         may legitimately override, so a mismatch only warns. So is ``compute`` for a
-        ``closed-source-api`` system: it declares the provider's hardware, the raw results the client's.
+        ``closed-source-api`` model or system: it declares the provider's hardware, the raw results the client's.
       * ``"info"``  — ``model_key`` is derived (defaults to ``ag_key``) and ``name`` has no raw
         signal; shown in the comparison table for context but never gates verification. An
         undeclared ``config_default`` (``None``) is ``"info"`` too: it is resolved from the

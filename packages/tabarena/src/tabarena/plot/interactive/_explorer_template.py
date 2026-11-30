@@ -228,9 +228,13 @@ __BASE_JS__
   // Marker glyph per variant at (cx, cy); trajectories use circles everywhere. `edge`
   // (a color, or null for none) outlines the glyph; the X glyph has no fill, so its edge
   // is a wider stroke beneath it.
-  function drawMark(parent, cx, cy, variant, color, edge, size, opacity, dataM) {
+  // `dashed` marks a method behind a closed-source API (model or system): its outline is dashed,
+  // whatever its colour, so the implementation reads apart from the family.
+  function drawMark(parent, cx, cy, variant, color, edge, size, opacity, dataM, dashed) {
     const common = { opacity: opacity, "data-m": dataM };
-    const outline = edge ? { stroke: edge, "stroke-width": 1.2 } : {};
+    const outline = edge
+      ? { stroke: edge, "stroke-width": dashed ? 1.6 : 1.2, ...(dashed ? { "stroke-dasharray": "2.2 1.6" } : {}) }
+      : {};
     let node;
     if (TRAJECTORY || variant === "Default" || !variant) {
       node = el("circle", { ...common, ...outline, cx, cy, r: size, fill: color }, parent);
@@ -244,7 +248,12 @@ __BASE_JS__
         d: `M${cx - d},${cy - d} L${cx + d},${cy + d} M${cx - d},${cy + d} L${cx + d},${cy - d}`,
         fill: "none", "stroke-linecap": "round",
       };
-      if (edge) el("path", { ...cross, stroke: edge, "stroke-width": size * 0.62 + 2.4 }, parent);
+      if (edge) {
+        el("path", {
+          ...cross, stroke: edge, "stroke-width": size * 0.62 + 2.4,
+          ...(dashed ? { "stroke-linecap": "butt", "stroke-dasharray": "2.2 1.6" } : {}),
+        }, parent);
+      }
       node = el("path", { ...cross, stroke: color, "stroke-width": size * 0.62 }, parent);
     } else {
       // Any other variant (e.g. "End-to-end", holdout types): diamond.
@@ -681,7 +690,7 @@ __BASE_JS__
         const dim = CONFIG.dimOffFront && on && !front.points.has(p);
         const size = (on ? (dim ? 5.5 : 7) : 5) * (TRAJECTORY ? 0.8 : 1);
         const op = on ? (dim ? 0.7 : 0.95) : 0.5;
-        drawMark(on ? ptsOn : ptsOff, X(p[xKey]), Y(mval(p, metric)), p.variant, color, edge, size, op, p.method);
+        drawMark(on ? ptsOn : ptsOff, X(p[xKey]), Y(mval(p, metric)), p.variant, color, edge, size, op, p.method, !!p.api);
         // Imputation ring: every affected point in scatter mode; only the
         // trajectory's end point in trajectory mode (a ring on all ~8 line
         // points would read as beads, and the chip's ‡ already flags the line).
@@ -1153,6 +1162,11 @@ __BASE_JS__
           `<circle cx="6" cy="6" r="5" fill="${sw.color}"/></svg> ` +
           `<span style="color:${sw.ink}">${sw.label}</span></span>`;
       }
+    }
+    if (SHOWN.some(p => p.api)) {
+      html += '<span class="item"><svg width="12" height="12" viewBox="0 0 12 12">' +
+        '<circle cx="6" cy="6" r="4.6" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="2.2 1.6"/>' +
+        '</svg> 🔒 closed-source API</span>';
     }
     box2.innerHTML = html;
   }
