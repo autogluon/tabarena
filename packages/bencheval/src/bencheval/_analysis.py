@@ -258,8 +258,10 @@ class DatasetAnalysisMixin:
         if fold_sim.shape[0] <= 1:
             scores = pd.Series(index=fold_sim.index, data=np.nan, dtype=float)
         else:
-            off_diag = fold_sim.copy()
-            np.fill_diagonal(off_diag.values, np.nan)
+            # A writable copy: pandas 3 returns a read-only view from `.values`.
+            off_diag_vals = fold_sim.to_numpy(copy=True)
+            np.fill_diagonal(off_diag_vals, np.nan)
+            off_diag = pd.DataFrame(off_diag_vals, index=fold_sim.index, columns=fold_sim.columns)
             if agg_across_methods == "mean":
                 scores = off_diag.mean(axis=1, skipna=True)
             else:
