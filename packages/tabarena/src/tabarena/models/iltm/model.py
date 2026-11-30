@@ -116,6 +116,11 @@ class ILTMModel(AbstractTorchModel):
     therefore caps the patience by the rows of a fine-tuning epoch (:meth:`_patience_epochs_for`): 30 epochs
     up to 20k rows, 20 up to 50k, 10 above.
 
+    Random features: the default config and every config of the search space use ``rf_size`` 8192
+    instead of the library's 32768, which the authors accepted in autogluon/tabarena#687. On BeyondArena
+    Lite it fit 1.66x faster with the same Elo; it also shrinks the frozen random-feature matrix, the
+    saved model and the VRAM per fold.
+
     Known gaps (iltm 0.1.8):
 
     - ``fit_max_time`` is checked between steps (before and after each tree fit, each fine-tuning
@@ -213,7 +218,7 @@ class ILTMModel(AbstractTorchModel):
             base = 12.6e9
         else:
             base = 21.5e9
-        rf_size = (hyperparameters or {}).get("rf_size", 32_768)
+        rf_size = (hyperparameters or {}).get("rf_size", 8_192)
         return int(base + min(n_features, 6_000) * rf_size * 56)
 
     @classmethod
@@ -231,6 +236,8 @@ class ILTMModel(AbstractTorchModel):
             "tree_use_external_eval_set": True,
             # TF32 for CUDA matmuls during fit and predict, the authors' recipe; scoped by the library.
             "allow_tf32": True,
+            # Random features per member; the library default is 32768 (see the class docstring).
+            "rf_size": 8_192,
         }
         for param, val in default_params.items():
             self._set_default_param_value(param, val)

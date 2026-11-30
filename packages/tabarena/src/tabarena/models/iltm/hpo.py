@@ -14,6 +14,7 @@ from tabarena.utils.config_utils import CustomAGConfigGenerator
 # are its sampled values rounded to two decimals), the continuous ranges are the portfolio's minimum and maximum
 # rounded outward, and most choice probabilities are the portfolio's frequencies. The continuous parameters draw
 # new values and the parameters are sampled independently, so random search does produce new configurations.
+# One change by agreement with the authors: ``rf_size`` is 8192 instead of 32768.
 # The maintainers judged this borderline and accepted it; the paper's wider space is Table 17 of arXiv:2511.15941v2.
 def generate_single_config_iltm(rng):
     params = {
@@ -53,7 +54,8 @@ def generate_single_config_iltm(rng):
         "retrieval_alpha_adaptive": True,
         "retrieval_temperature_finetuning": False,
         "clip_data_value": 1_000_000,
-        "rf_size": 32_768,
+        # 8192 instead of the library space's 32768, accepted by the authors in autogluon/tabarena#687.
+        "rf_size": 8_192,
         "pca_sampling": "zeropad",
         "scheduler_min_lr": np.exp(rng.uniform(np.log(1e-7), np.log(2e-6))),
         "clip_predictions": rng.choice([False, True], p=[0.3, 0.7]),
