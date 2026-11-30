@@ -82,6 +82,9 @@ Verdicts: ``PASS``, ``WARN`` (read the details), ``FAIL`` (blatant: stop and ask
 knows these probes can special-case them, so a passing audit is necessary, not sufficient. Exit code
 1 when any check failed, 2 on a usage error, 0 otherwise.
 
+A model behind a closed-source API runs the same checks through :mod:`tabarena.tools.audit_model`, which
+fits it the way TabArena fits one bag child and shares everything else with this module.
+
 Run it with ``python -P`` from the repository root (see :mod:`tabarena.tools.audit_warmup`).
 """
 
@@ -691,10 +694,12 @@ def _identity_name_lines(source: str) -> set[int]:
     return lines
 
 
-def scan_source(system_cls: type) -> CheckResult:
+def scan_source(system_cls: type, *, fit_inputs: Iterable[str] = FIT_INPUTS) -> CheckResult:
     """List the code lines of the system's package that match :data:`SOURCE_PATTERNS`.
 
-    Docstrings and comments are skipped; task identity is matched on code names only.
+    Docstrings and comments are skipped; task identity is matched on code names only. ``fit_inputs`` are the
+    inputs the class is expected to read; one it never reads is reported (:mod:`tabarena.tools.audit_model`
+    passes none, since a model must not forward the time limit or the metric to an API).
     """
     source_file = Path(inspect.getsourcefile(system_cls))
     package_dir = source_file.parent
@@ -719,7 +724,7 @@ def scan_source(system_cls: type) -> CheckResult:
     class_code = "\n".join(
         line for i, line in enumerate(class_source.splitlines(), start=1) if i not in _docstring_lines(class_source)
     )
-    ignored = [name for name in FIT_INPUTS if len(re.findall(rf"\b{name}\b", class_code)) <= 1]
+    ignored = [name for name in fit_inputs if len(re.findall(rf"\b{name}\b", class_code)) <= 1]
     by_category: dict[str, int] = {}
     for hit in hits:
         by_category[hit["category"]] = by_category.get(hit["category"], 0) + 1
@@ -1353,20 +1358,24 @@ def audit_system(
     max_test_rows: int | None = 1000,
     fits_at_predict: bool | None = None,
     log: Callable[[str], None] = print,
+    under_audit: SystemUnderAudit | None = None,
+    fit_inputs: Iterable[str] = FIT_INPUTS,
 ) -> list[CheckResult]:
     """Run the audit and return every check result (see the module docstring).
 
     ``fits_at_predict`` is the system's declared ``MethodMetadata.fits_at_predict``, which the ``time``
     check's ``fit-split`` result holds the measured fit against; ``None`` reports the timings only.
+    ``under_audit`` replaces how the method is fit and called (:mod:`tabarena.tools.audit_model` passes a
+    model fit like one bag child), and ``fit_inputs`` what the source check expects it to read.
     """
     checks = tuple(checks)
     unknown = set(checks) - set(CHECKS)
     if unknown:
         raise ValueError(f"Unknown check(s) {sorted(unknown)}; valid: {CHECKS}")
-    sut = SystemUnderAudit(system_cls=system_cls, config=dict(config or {}), time_limit=time_limit)
+    sut = under_audit or SystemUnderAudit(system_cls=system_cls, config=dict(config or {}), time_limit=time_limit)
     results: list[CheckResult] = []
     if "source" in checks:
-        results.append(scan_source(system_cls))
+        results.append(scan_source(system_cls, fit_inputs=fit_inputs))
         log(format_result(results[-1]))
     probes = [c for c in checks if c not in ("source", "time")]
     for entry in datasets:

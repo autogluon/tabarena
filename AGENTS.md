@@ -140,11 +140,30 @@ Two fields on `MethodMetadata` carry this, both orthogonal to `method_type` (whi
 - `method_class` — `"model"` (default) or `"system"`. Not inferable from raw results, which record a system exactly like any other `method_type="baseline"` run, so a system must declare it. Build the metadata with `MethodMetadata.system(...)`.
 - `tags` — from the `MethodTag` vocabulary, for what a reader must weigh before trusting a comparison. Keep it small; a tag earns its place only when someone would reasonably exclude a method because of it.
   - `with-llm` — an LLM is involved somewhere, agents included. Says nothing about whether the system is open-source.
-  - `closed-source-api` — the method runs behind a remote API we cannot inspect and whose behavior can change. Being an API implies closed-source here, so this is one tag rather than two.
+  - `closed-source-api` — the method runs behind a remote API we cannot inspect and whose behavior can change. Being an API implies closed-source here, so this is one tag rather than two. It says how a method is implemented, not what it is, so it is valid on models and systems alike (see "API models and API systems" below).
 
 Adding a system mirrors `add-model`: create `systems/<key>/` with `system.py`, `hpo.py` and `info.py`, and export a `<key>_info: SystemInfo` that `discover_systems()` picks up. Systems stay out of the AutoGluon model registry on purpose (no `ag_key`, no search space) and run through the experiment bundle's `system_experiments=True` mode. On BeyondArena a system gets an 8 h fit time limit, twice the 4 h its models get (`BeyondArenaExperimentBundle.DEFAULT_SYSTEM_TIME_LIMIT`, applied by `BeyondArenaResourcesSetup.system_time_limit` to every system job that sets no `time_limit` of its own). `SystemInfo.__post_init__` rejects metadata that is not `method_class="system"`, so a misdeclared system fails at import rather than misclassifying downstream. Runnable references: `examples/benchmarking/run_quickstart_tabarena_system.py` and `examples/beyondarena/run_quickstart_beyondarena_system.py`; their `_model` siblings are the model quick starts, and the README section "Contributing a Model or System" is the human-facing guide for both.
 
-A hosted API (`closed-source-api`) receives the training table and the test features in requests to
+### API models and API systems
+
+Model or system and local or API are two independent axes. An **API model** is a model like any other
+(`models/<key>/`, an AutoGluon wrapper, `MethodMetadata(..., tags=("closed-source-api",))`): TabArena
+preprocesses the data, bags it under the arena's validation protocol, collects its out-of-fold
+predictions and tunes it over its search space, and only its `_fit` / `_predict_proba` call a remote
+service. Its requests carry the fold's training rows, the rows to predict, the problem type and its
+hyperparameters, never the time limit or the metric. It reproduces how the local release of the same
+model will be used, at about nine fits per split. An **API system** (`systems/<key>/`,
+`MethodMetadata.system(..., tags=("closed-source-api",))`) hands the service the data and its
+constraints (time limit, metric) and records what comes back, for an endpoint that selects, tunes or
+ensembles inside its own budget (TabPFN-3.5-Thinking). An endpoint that fits one model on the rows it
+is sent is an API model. Chakra-Tab is an API model that was run as an API system, a mistake we will
+fix in the future. The `add-model` skill ("Models behind a closed-source API") has the API model's
+wrapper contract and the `add-system` skill (Step 1b) the API system's.
+
+`python -P -m tabarena.tools.audit_model --model <name>` runs the checks below on an API model, fit
+the way TabArena fits one bag child; it shares every check with `audit_system`.
+
+A hosted API (`closed-source-api`, model or system) receives the training table and the test features in requests to
 code nobody can inspect, while every TabArena dataset is public. Before it runs,
 `python -P -m tabarena.tools.audit_system --system <name>` reads the client (a static scan and every
 outbound request with its JSON outline and tables; `--offline` blocks the network, needs no key and
@@ -172,11 +191,13 @@ The website types a system from `method_class`, never from its name. `website_fo
 
 Every headline number is relative to who competed: Elo is pairwise over the participants, `improvability` is `1 - best_error_in_pool / error`, and the ranks are positions in the field. Narrowing the field therefore needs a recompute, not a row filter, which is why the entrant pool is a subset axis alongside imputation and splits rather than a toggle on the published table.
 
-`evaluation/entrants.py` groups systems into independently selectable `SYSTEM_CATEGORIES`: `open` (untagged, i.e. open-source and local), `llm` (`with-llm`), and `api` (`closed-source-api`). Every combination is published as its own pool, so there are `2 ** len(SYSTEM_CATEGORIES)` = 8, keyed `models`, `open`, `llm`, `api`, `open_llm`, `open_api`, `llm_api`, `open_llm_api`. Models always compete.
+`evaluation/entrants.py` holds the independently selectable `ENTRANT_CATEGORIES`: two for systems, `open` (📊 Systems: the systems without an LLM, local or API) and `llm` (🤖 Systems with LLMs, `with-llm`), and one for the implementation axis, `api` (🔒 Closed-source APIs, `closed-source-api`), which covers API models and API systems alike. Every combination is published as its own pool, so there are `2 ** len(ENTRANT_CATEGORIES)` = 8, keyed `models`, `open`, `llm`, `api`, `open_llm`, `open_api`, `llm_api`, `open_llm_api`. A method needs every category it belongs to: local models always compete, an API model needs `api`, a system needs `llm` when it carries `with-llm` and `open` otherwise, and an API system needs `api` on top. So `api` alone adds the API models and no system, `open` adds no API system, and an API system without an LLM appears from `open_api` on. The key `open` predates the API axis and stays for the published folder layout. `compare(exclude_systems=True, exclude_api=True)` reproduces the models-only pool locally.
 
 Every pool also has a twin without the methods that carry a leakage warning, keyed `<key>_noleak` (16 pools in all). `MethodMetadata.leakage_evidence` (a link to the evidence, set on the `ModelDescriptor` since it belongs to the weights) and `leakage_datasets` (the datasets it is proven on) mark a method whose training saw test data; LimiX-2 carries it per autogluon/tabarena#648. The website tables carry them as `Leakage` / `LeakageDatasets`, the converter writes the flagged methods into every chart it ships (each marks their names), and the leaderboard's "Include methods with a leakage warning" switch reads the twin. `compare(exclude_leakage=True)` builds any leaderboard or figure without them; BeyondArena's generator writes its twin under `subsets_noleak/` and `result_plots_noleak/`.
 
-Independent rather than a cumulative ladder because "LLM-based systems but not the plain open-source ones" is a question people actually have, and a ladder cannot express it. A system carrying several tags belongs to several categories and needs *all* of them selected, so a closed-API LLM system never appears on the strength of a property the reader excluded.
+Independent rather than a cumulative ladder because "LLM-based systems but not the plain ones" and "API models but no systems" are questions people actually have, and a ladder cannot express them. A method carrying several tags belongs to several categories and needs *all* of them selected, so a closed-API LLM system never appears on the strength of a property the reader excluded.
+
+The figures keep an API model in its family color and give every API method, model or system, a dashed marker outline (the `api` field of the explorer records, the `API` column of the static Pareto data); an API system additionally keeps its darker System shade. Tables show the 🔒 chip for any method that carries the tag.
 
 `evaluation/subset_grid.py` crosses the pools with the other axes into a 1920-cell grid and owns the folder layout (`entrants_<key>/imputation_.../splits_.../tasks_.../datasets_...`), which the leaderboard Space's `Subset.rel_path` mirrors segment for segment. Adding a fourth category doubles the artifact count and the generation time; that is the price of independent toggles.
 

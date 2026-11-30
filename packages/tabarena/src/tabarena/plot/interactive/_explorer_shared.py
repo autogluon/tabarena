@@ -422,8 +422,9 @@ EXPLORER_BASE_JS = r"""
   const famColor = (r) => SHADE_VAR[r.shade] || FAM_VAR[r.family];
   const famInk = (r) => SHADE_VAR[r.shade] || FAM_INK[r.family];
   const famEdge = (r) => SHADE_EDGE[r.shade] || FAM_EDGE[r.family];
-  // What a tooltip names as the record's kind: its shade's label, or its family.
-  const famLabel = (r) => SHADE_LABEL[r.shade] || r.family;
+  // What a tooltip names as the record's kind: its shade's label, or its family. A model behind a
+  // closed-source API (`api`) keeps its family and says so; an API system's shade already does.
+  const famLabel = (r) => SHADE_LABEL[r.shade] || (r.api ? `${r.family} · 🔒 closed-source API` : r.family);
 
   // The colours a family legend names for `records`: each family present, with the shade of each
   // kind of system present right after System, which itself appears only for an unshaded one.

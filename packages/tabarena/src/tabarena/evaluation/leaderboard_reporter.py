@@ -28,7 +28,12 @@ from tabarena.plot.interactive.winrate_explorer import build_winrate_explorer_ht
 from tabarena.plot.plot_ens_weights import create_heatmap
 from tabarena.plot.plot_pareto_focus import plot_pareto_focus
 from tabarena.utils.normalized_scorer import NormalizedScorer
-from tabarena.website.website_format import get_model_family, system_display_names, system_shades
+from tabarena.website.website_format import (
+    api_display_names,
+    get_model_family,
+    system_display_names,
+    system_shades,
+)
 
 MethodLabelStyle = str | Mapping[str, object]
 
@@ -2136,6 +2141,7 @@ class LeaderboardReporter:
                 get_model_family(m, system_names=systems) for m in leaderboard_pareto["Method"]
             ]
         leaderboard_pareto["Shade"] = leaderboard_pareto["Method"].map(system_shades(self.method_metadata_info))
+        leaderboard_pareto["API"] = leaderboard_pareto["Method"].isin(api_display_names(self.method_metadata_info))
 
         leaderboard_pareto[self.method_col] = leaderboard_pareto["Method"] + leaderboard_pareto["suffix"]
         fig_rename_dict = {
@@ -2353,6 +2359,7 @@ class LeaderboardReporter:
                 "variant": leaderboard["Type"],
                 "family": leaderboard["Family"],
                 "shade": leaderboard["Shade"] if "Shade" in leaderboard.columns else None,
+                "api": leaderboard["API"] if "API" in leaderboard.columns else False,
                 **{key: leaderboard[col] for key, col in x_columns.items()},
                 "imp": leaderboard["improvability"] * 100,
                 "elo": leaderboard["elo"],
@@ -3579,7 +3586,7 @@ class LeaderboardReporter:
     def _process_baselines(
         self,
         df_results: pd.DataFrame,
-        baselines: list[str] | None | str,
+        baselines: list[str] | str | None,
         baseline_colors: list[str] | None,
     ) -> tuple[list[str], list[str]]:
         methods = df_results[self.method_col].unique()

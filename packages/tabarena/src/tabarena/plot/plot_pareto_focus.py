@@ -127,6 +127,7 @@ def plot_pareto_focus(
     variant_col: str = "Type",
     family_col: str = "Family",
     shade_col: str = "Shade",
+    api_col: str = "API",
     max_X: bool = False,
     max_Y: bool = False,
     xlog: bool = True,
@@ -158,6 +159,9 @@ def plot_pareto_focus(
     shade_col
         Optional column naming a system's shade (a key of :data:`SYSTEM_SHADE_COLORS`), which
         replaces its family color; empty for everything else.
+    api_col
+        Optional boolean column marking a method behind a closed-source API, model or system.
+        Its emphasized markers get a dashed edge and the legend explains it.
     focus_methods
         Methods to emphasize *in addition to* the Pareto-front members. Focused
         methods get a boxed label; front members a plain colored label.
@@ -214,6 +218,7 @@ def plot_pareto_focus(
 
     method_family = data.groupby(method_col)[family_col].first().to_dict()
     method_shade = data.groupby(method_col)[shade_col].first().dropna().to_dict() if shade_col in data else {}
+    api_methods = set(data.loc[data[api_col].fillna(False).astype(bool), method_col]) if api_col in data else set()
 
     def _color_key(method: str) -> str:
         return method_shade.get(method) or method_family.get(method)
@@ -245,14 +250,16 @@ def plot_pareto_focus(
     for _, p in data.iterrows():
         method = p[method_col]
         emph = method in emphasized
+        dashed = emph and method in api_methods
         ax.scatter(
             p[x_col],
             p[y_col],
             marker=variant_markers.get(p[variant_col], "o"),
             s=130 if emph else muted_size,
             facecolor=to_rgba(_color(method), 0.95 if emph else muted_alpha),
-            edgecolor=marker_edge_color(_family_color(method)) if emph else "white",
-            linewidth=1.0 if emph else 0.4,
+            edgecolor="#0b0b0b" if dashed else marker_edge_color(_family_color(method)) if emph else "white",
+            linewidth=1.6 if dashed else 1.0 if emph else 0.4,
+            linestyles=(0, (2.0, 1.4)) if dashed else "solid",
             zorder=4 if emph else 3,
         )
 
@@ -337,6 +344,10 @@ def plot_pareto_focus(
         for v in variants_present
     ]
     handles.append(Line2D([0], [0], ls="--", color="#0b0b0b", lw=1.5, label="Pareto front"))
+    if api_methods & emphasized:
+        handles.append(
+            Patch(facecolor="white", edgecolor="#0b0b0b", linestyle=(0, (2.0, 1.4)), lw=1.4, label="Closed-source API")
+        )
     if len(emphasized) < data[method_col].nunique():
         handles.append(Patch(facecolor=MUTED_COLOR, edgecolor="none", label="Other methods"))
     legend = ax.legend(

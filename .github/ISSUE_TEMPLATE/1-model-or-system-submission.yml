@@ -8,7 +8,9 @@ body:
       value: |
         A submission adds one entrant to the TabArena leaderboard. There are two kinds.
 
-        A **model** is one method that TabArena tunes under its shared protocol: shared preprocessing, a validation split provided by TabArena, a search space of up to 200 configurations, bagging under the arena's official validation protocol, and default / tuned / tuned + ensembled variants. A **system** owns its whole pipeline (preprocessing, validation, tuning, ensembling) inside one budget: AutoML frameworks such as AutoGluon, TabFM+, LLM agents, hosted APIs. If you would have to invent a search space for it, it is a model. If that makes no sense because it searches for itself, it is a system.
+        A **model** is one method that TabArena tunes under its shared protocol: shared preprocessing, a validation split provided by TabArena, a search space of up to 200 configurations, bagging under the arena's official validation protocol, and default / tuned / tuned + ensembled variants. A **system** owns its whole pipeline (preprocessing, validation, tuning, ensembling) inside one budget: AutoML frameworks such as AutoGluon, TabFM+, LLM agents, hosted pipelines. If you would have to invent a search space for it, it is a model. If that makes no sense because it searches for itself, it is a system.
+
+        Either kind can run locally or behind a closed-source API. An **API model** is a model whose fit and predict call a remote service; TabArena still preprocesses, bags and tunes it like the local version. An **API system** gets the data and the constraints and does its own search behind the API. Both carry the 🔒 closed-source API tag on the leaderboard.
 
         TabArena is not a benchmarking service. Evaluate the method yourself on TabArena-Lite with the official pipeline (the arena context asserts the official validation protocol; every result records what it ran under), then open a pull request with the template. A maintainer verifies the submission and re-runs it on the benchmark hardware for the final entry; we are happy to help with both.
 
@@ -24,7 +26,9 @@ body:
       label: Kind of entrant
       options:
         - "Model (TabArena tunes it)"
+        - "API model (TabArena tunes it, fit and predict call a remote service)"
         - "System (it tunes and ensembles itself)"
+        - "API system (it tunes and ensembles itself behind a remote service)"
         - "Not sure"
     validations:
       required: true
