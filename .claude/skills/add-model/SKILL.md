@@ -202,9 +202,12 @@ small (often only the default) and agree the quota with the provider. What chang
   request a timeout, so a rate limit fails one call instead of a whole bag and a dead endpoint
   fails an item instead of hanging it. Fold models run in parallel, so the concurrency the provider
   allows caps `num_cpus` / the fold-fitting strategy; agree it before the run.
-- Record what the server reports in the wrapper's `get_metadata()` (or the fitted model's `info`):
-  the model or API version, server-side times, the hardware. A run takes days and the service can
-  change during it; a result without the version cannot be traced to what served it.
+- Record the version the service reports under the key `api_version` in the fitted model's info
+  (override `get_info()` to add `info["api_version"]`; bagging copies each child's info into the
+  result), next to the server-side times and the hardware. A run takes days and the service can
+  change during it: processing (`verify_method_metadata`) fails when a run's results record more than
+  one `api_version` and names the datasets and splits each version served, so the older ones can be
+  rerun before upload.
 - Import the HTTP client inside the method that calls it, like any optional dependency, and pin the
   client package in the extra.
 
