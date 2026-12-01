@@ -274,7 +274,7 @@ beyond_tabpack_metadata = tabpack_descriptor.method_metadata(
     method="TA-TabPack",
     ag_key="TA-TABPACK",
     config_default="TA-TabPack_c1_BAG_L1",
-    **{**_common_fm_kwargs, "suite": "beyondarena-2026-11-08", "date": "2026-11-08", "verified": False},
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-11-08", "date": "2026-11-08", "verified": True},
 )
 
 # -- Seldon and Seldon-Mini, run 2026-11-09 (`beyondarena_seldon_09112026` in BENCHMARK_LOG.md) -----------------
