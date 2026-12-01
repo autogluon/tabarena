@@ -10,7 +10,7 @@ import pytest
 import tabarena.nips2025_utils.compare as compare_module
 from tabarena.contexts import BeyondArenaContext
 from tabarena.contexts.beyondarena.methods import beyond_tabpfn35_metadata
-from tabarena.systems.tabpfn_3_5_thinking.info import tabpfn_3_5_thinking_max_metadata
+from tabarena.systems.tabpfn_thinking.info import tabpfn_3_5_thinking_max_metadata
 
 
 @pytest.fixture

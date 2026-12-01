@@ -66,6 +66,10 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 - **Upload:** processed and uploaded as suite `beyondarena-2026-11-30`, method `TabPFN-4-E2E`
   (`tabpfn_4_api_beyondarena_metadata` in `systems/tabpfn_4_api/info.py`, 2,000 splits, raw included),
   `verified=True`.
+- **Renamed 2026-12-01:** the system is TabPFN-4-Plus now (`systems/tabpfn_plus`). The hosted raw results were
+  downloaded, `framework` and the warm-up label renamed from `TabPFN-4-E2E` to `TabPFN-4-Plus` (nothing else changed),
+  processed again and uploaded as method `TabPFN-4-Plus` under the same suite (`tabpfn_4_plus_beyondarena_metadata`);
+  the results table matches the old one apart from the name.
 
 ```python
 TabArenaBenchmarkPlan(
@@ -106,6 +110,8 @@ TabArenaBenchmarkPlan(
   inference per 1K rows.
 - **Upload:** processed and uploaded as suite `tabarena-2026-11-30`, method `TabPFN-4-E2E`
   (`tabpfn_4_api_method_metadata` in `systems/tabpfn_4_api/info.py`, 816 splits, raw included), `verified=True`.
+- **Renamed 2026-12-01:** hosted again as method `TabPFN-4-Plus` under the same suite (`tabpfn_4_plus_method_metadata`
+  in `systems/tabpfn_plus/info.py`), the same way as the BeyondArena run above.
 
 ```python
 TabArenaV0pt1BenchmarkPlan(
