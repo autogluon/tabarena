@@ -144,6 +144,19 @@ def test_a_system_run_is_marked_as_a_system(monkeypatch, tmp_path):
     assert (model.method_class, model.tags, model.compute) == ("model", (), "cpu")
 
 
+def test_a_system_run_evaluated_by_config_name_resolves_to_its_system():
+    """A run named after a system's config (``<generator>_c1``) gets that system's registry entry."""
+    from tabarena.evaluation._eval_common import _system_info_of_run
+    from tabarena.systems import get_system_registry
+
+    info = get_system_registry()["Chakra-Tab"]
+    generator = info.config_generator.name
+    for name in ("Chakra-Tab", generator, f"{generator}_c1", f"{generator}_c12_default"):
+        assert _system_info_of_run(name) is info
+    for name in (f"{generator}_c", f"{generator}_cx", f"{generator}-KV_c1", "NoSuchSystem_c1"):
+        assert _system_info_of_run(name) is None
+
+
 def test_a_system_that_fits_at_predict_has_its_prediction_call_charged_to_the_train_time(monkeypatch, tmp_path):
     """A registry entry with ``fits_at_predict`` reaches the run's results the way loading a hosted method applies it:
     the prediction call is added to the train time, once.

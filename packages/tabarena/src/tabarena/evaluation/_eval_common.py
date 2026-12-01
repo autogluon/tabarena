@@ -13,6 +13,7 @@ Heavy imports (``end_to_end*``, model registry) are deferred to call time so imp
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -122,6 +123,22 @@ def _system_info(name: str):
     return None
 
 
+def _system_info_of_run(ag_name: str):
+    """The registered system a run's ``ag_name`` belongs to, else ``None``.
+
+    A run evaluated by config carries the config's name (``<generator>_c<i>``, or ``<generator>_c<i>_default``
+    as the raw results name it), which resolves to the system whose generator made it.
+    """
+    from tabarena.systems import get_system_registry
+
+    if (info := _system_info(ag_name)) is not None:
+        return info
+    for info in get_system_registry().values():
+        if re.fullmatch(rf"{re.escape(info.config_generator.name)}_c\d+(_default)?", ag_name):
+            return info
+    return None
+
+
 def is_system(name: str) -> bool:
     """Whether ``name`` resolves to a registered system (by method, display or generator name)."""
     return _system_info(name) is not None
@@ -226,7 +243,7 @@ def post_process_to_results(
     # Raw results record a system as a plain baseline without its hardware. The registry entry adds
     # what the leaderboard and figures read off the metadata: that it is a system (family color and
     # entrant pools), its tags (shade), its compute, and whether it fits inside its prediction call.
-    systems = {(ma.method_name, ma.suite): _system_info(ma.ag_name) for ma in method_artifacts if ma.system}
+    systems = {(ma.method_name, ma.suite): _system_info_of_run(ma.ag_name) for ma in method_artifacts if ma.system}
     for method_results in results.method_results_lst:
         mm = method_results.method_metadata
         key = (mm.method, mm.suite)
