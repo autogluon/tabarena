@@ -52,16 +52,21 @@ tabpfn_3_5_thinking_info = SystemInfo(
     prefetch_weights=None,
 )
 
-# TabPFN-4-Thinking: the registry entry (`--system TabPFN-4-Thinking`). The suite is a placeholder until the results
-# are hosted (upload-method). tabpfn-client 0.11.2 is the first release that runs v4 in thinking mode.
+# TabPFN-4-Thinking: the registry entry (`--system TabPFN-4-Thinking`) and one hosted entry per effort. `xhigh` holds
+# the TabArena run's `TabPFN-4-Thinking_c1_default` results (`tabpfn4thinking_01122026`, 1 h per fit, signed off by
+# Prior Labs). tabpfn-client 0.11.2 is the first release that runs v4 in thinking mode.
+_tabpfn_4_kwargs = dict(date_introduced="2026-12", verified=True, **_thinking_kwargs)
+_tabpfn_4_tabarena_kwargs = dict(suite="tabarena-2026-12-01", date="2026-12-01", **_tabpfn_4_kwargs)
 tabpfn_4_thinking_method_metadata = MethodMetadata.system(
     method="TabPFN-4-Thinking",
     name="TabPFN-4-Thinking",
-    suite="tabarena-2026-12-01",
-    date="2026-12-01",
-    date_introduced="2026-12",
-    verified=False,
-    **_thinking_kwargs,
+    **_tabpfn_4_tabarena_kwargs,
+)
+tabpfn_4_thinking_xhigh_metadata = MethodMetadata.system(
+    method="TabPFN-4-Thinking_xhigh",
+    name="TabPFN-4-Thinking (xhigh)",
+    **_tabpfn_4_tabarena_kwargs,
+    **_hosted_kwargs,
 )
 tabpfn_4_thinking_info = SystemInfo(
     system_cls=TabPFNThinkingSystemModel,

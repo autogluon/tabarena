@@ -8,6 +8,7 @@ from tabarena.systems.tabpfn_thinking.info import (
     tabpfn_3_5_thinking_xhigh_metadata,
     tabpfn_4_thinking_info,
     tabpfn_4_thinking_method_metadata,
+    tabpfn_4_thinking_xhigh_metadata,
 )
 from tabarena.systems.tabpfn_thinking.system import TabPFNThinkingSystemModel
 
@@ -21,4 +22,5 @@ __all__ = [
     "tabpfn_3_5_thinking_xhigh_metadata",
     "tabpfn_4_thinking_info",
     "tabpfn_4_thinking_method_metadata",
+    "tabpfn_4_thinking_xhigh_metadata",
 ]

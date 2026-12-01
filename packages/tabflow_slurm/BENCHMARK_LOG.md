@@ -34,6 +34,52 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-01 — tabpfn4thinking_01122026
+
+- **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c1`: `{"model_version": "v4", "effort": "xhigh"}`)
+  on all 816 TabArena-v0.1 splits, 816 items
+- **Git SHA:** `5cfe5c38` on the local branch `add-tabpfn-4-e2e` plus the then uncommitted Prior Labs layout (the
+  thinking wrapper as committed in `68d44e8c`, before the TabPFN-4-Plus rename), run from the detached worktree
+  `../tabarena-run-tabpfn4thinking` with tabpfn-client 0.11.2, venv `~/.venvs/tabarena_tabpfn4thinking_01122026`.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** TabArena run of TabPFN v4 in thinking mode through Prior Labs' API on its launch day; the BeyondArena
+  run with effort max is `beyondarena_tabpfn4thinking_core2k_01122026`.
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=50`, the concurrency Prior Labs
+  allowed that morning), 1 h time limit sent as `thinking_timeout_s` (the API caps xhigh at 4 h). Job 1495674
+  (2026-12-01 11:06 to 12:01 UTC): 816 of 816 OK, no call retried. Every result records `model_path="v4_default"`,
+  effort xhigh and the same service version. Server-side fit median 30 s, the longest 1361 s; prediction median
+  4.7 s. The key came from `TABPFN_TOKEN` with `TABPFN_CLIENT_DEDUP_DATASETS=false`. Live `audit_system` (effort
+  micro): 17 PASS, one WARN (shuffled labels on blood-transfusion-service-center keep 80% of the skill, seed
+  dependent and the same for TabPFN-4-Plus), `fit-split` PASS for `fits_at_predict=False`.
+- **Result:** (`TabArenaContext` with the run as an extra method, 51 datasets, 125 methods) #1, Elo 2081
+  (+167/-104); binary #1 (2014), multiclass #1 (2212), regression #2 (2500). Mean 35.6 s train and 7.7 s inference
+  per 1K rows.
+- **Upload:** processed and uploaded as suite `tabarena-2026-12-01`, method `TabPFN-4-Thinking_xhigh`
+  (`tabpfn_4_thinking_xhigh_metadata` in `systems/tabpfn_thinking/info.py`, 816 splits, raw included),
+  `verified=True` (signed off by Prior Labs).
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    model_jobs=[ModelJob(models=experiment, name="api", resources={"time_limit": 3600})],
+    # experiment: the `TabPFN-4-Thinking_c1_default` entry of
+    # TabArenaV0pt1ExperimentBundle(models=[(gen_tabpfn_4_thinking, 0)], system_experiments=True,
+    #     model_verbosity=2).build_experiments(time_limit=3600)
+    task_subset=TaskSubset(),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    benchmark_name="tabpfn4thinking_01122026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4thinking_01122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=50, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
+
 ## 2026-11-30 — beyondarena_tabpfn4api_system_30112026
 
 - **Model(s):** TabPFN-4 (E2E) (system, config `TabPFN-4-E2E_c1`: `create_default_for_version(ModelVersion.V4)`) on
