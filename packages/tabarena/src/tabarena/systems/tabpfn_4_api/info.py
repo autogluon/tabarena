@@ -14,20 +14,28 @@ from tabarena.systems.tabpfn_4_api.system import TabPFN4APISystemModel
 # call to `time_train_s` as well, and the leaderboard marks that train time with a dagger. License and commercial use
 # follow TabPFN-3.5-Thinking (same API and terms). The registry key (`--system TabPFN-4-E2E`, config
 # `TabPFN-4-E2E_c1`) stays path-safe; the leaderboard shows `name`.
-tabpfn_4_api_method_metadata = MethodMetadata.system(
+_common_kwargs = dict(
     method="TabPFN-4-E2E",
     name="TabPFN-4 (E2E)",
-    suite="tabarena-2026-11-29",
     compute="gpu",
-    date="2026-11-29",
-    date_introduced="2026-11",
+    date_introduced="2026-12",
     reference_url="https://github.com/PriorLabs/tabpfn-client/blob/v0.11.1/CHANGELOG.md",
     organization="Prior Labs",
     license="Proprietary (hosted API; Prior Labs terms of service)",
     commercial_use=False,
     tags=("closed-source-api",),
     fits_at_predict=True,
-    verified=False,
+    verified=True,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
+)
+# The TabArena-v0.1 run (`tabpfn4api_system_30112026`) and the BeyondArena core2k run
+# (`beyondarena_tabpfn4api_system_30112026`), each hosted under its own suite.
+tabpfn_4_api_method_metadata = MethodMetadata.system(suite="tabarena-2026-11-30", date="2026-11-30", **_common_kwargs)
+tabpfn_4_api_beyondarena_metadata = MethodMetadata.system(
+    suite="beyondarena-2026-11-30",
+    date="2026-11-30",
+    **_common_kwargs,
 )
 
 # tabpfn-client 0.11.1, the first PyPI release that selects v4.

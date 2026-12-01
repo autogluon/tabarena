@@ -34,6 +34,98 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-11-30 — beyondarena_tabpfn4api_system_30112026
+
+- **Model(s):** TabPFN-4 (E2E) (system, config `TabPFN-4-E2E_c1`: `create_default_for_version(ModelVersion.V4)`) on
+  all 2,000 BeyondArena `core2k` splits, 2,000 items
+- **Git SHA:** `9620038a` on the local branch `add-tabpfn-v4-api` (base main `694e52d6`), clean, run from the detached
+  worktree `../tabarena-run-tabpfn4api` with tabpfn-client 0.11.1, venv `~/.venvs/tabarena_tabpfn4api_29112026`. The
+  system code equals `systems/tabpfn_4_api` as merged, up to comments and error messages.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** Pre-launch run of TabPFN v4 end to end through Prior Labs' API (v4 launched 2026-12-01). The pipeline
+  gets the raw table with `group_col` and returns predictions; an API model arm of the same endpoint was run as well
+  (`beyondarena_tabpfn4api_model_30112026`) and parked unhosted.
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=3`, three requests in flight next
+  to 17 of the other arms, 20 allowed in total), the job file interleaved so the tables over 20M cells are spread over
+  the first half of the run. The key came from `TABPFN_TOKEN` in the launching shell (read from the TabPFN-3.5-Thinking
+  run venv's `tabpfn_client` login cache, never written to a file), plus `TABPFN_CLIENT_DEDUP_DATASETS=false`.
+  - Job 1453265 (2026-11-30 21:29 to 21:41 UTC, at `c4e97365`) was cancelled after 21 items, none of them grouped, to
+    rerun the rest with row blocks that keep whole groups in one prediction call (the server computes the group
+    aggregates per call). Job 1453984 (21:42 to 2026-12-01 00:07 UTC, at `9620038a`) ran the other 1,979: 2,000 of
+    2,000 OK, no call retried. 264 items had a group column; none of them needed more than one prediction call.
+  - The server reported tabpfn 10.3.0 with checkpoint `tabpfn-v4-20261116` on all 2,000 splits, and again on
+    2026-12-01 after the launch, before the upload. Server-side prediction median 0.93 s, the longest 781 s.
+- **Result:** (`BeyondArenaContext(extra_methods=..., only_valid_tasks=True)`, 142 datasets, 2,000 splits)
+  - `core2k`, models only: #1 of 46, Elo 1516 (+43/-40). With the hosted systems: #1 of 47, Elo 1518, ahead of
+    TabPFN-3.5-Thinking (max).
+  - Models only, #1 on 14 of 15 slices (small #2): binary 1468, multiclass 1580, regression 1583, tiny 1529, small
+    1646, medium 1634, large 1573 (of 40), iid 1606, temporal 1404, grouped 1402, low-dim 1529, high-dim 1549, text
+    1686, high-cardinality 1544.
+  - Mean 7.5 s train (prediction call included, `fits_at_predict=True`) and 8.1 s inference per 1K rows, wall-clock at
+    the client.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-11-30`, method `TabPFN-4-E2E`
+  (`tabpfn_4_api_beyondarena_metadata` in `systems/tabpfn_4_api/info.py`, 2,000 splits, raw included),
+  `verified=True`.
+
+```python
+TabArenaBenchmarkPlan(
+    model_jobs=[ModelJob(models=(gen_tabpfn_4_api, 0), name="api")],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    resources_setup=BeyondArenaResourcesSetup(),
+    benchmark_name="beyondarena_tabpfn4api_system_30112026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4api_29112026/bin/python",
+    ),
+    experiment_bundle=BeyondArenaExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=3, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# The job file was reordered with tmp_scripts/interleave_jobs.py (`..._api_interleaved.json`) before the sbatch,
+# launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
+
+## 2026-11-30 — tabpfn4api_system_30112026
+
+- **Model(s):** TabPFN-4 (E2E) (system, config `TabPFN-4-E2E_c1`: `create_default_for_version(ModelVersion.V4)`) on
+  all 816 TabArena-v0.1 splits, 816 items
+- **Git SHA:** `c4e97365` on the local branch `add-tabpfn-v4-api` (base main `694e52d6`), clean, run from the detached
+  worktree `../tabarena-run-tabpfn4api` with tabpfn-client 0.11.1, venv `~/.venvs/tabarena_tabpfn4api_29112026`.
+  TabArena has no grouped tasks, so the later group-aware row blocks (`9620038a`) do not change this run.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** Pre-launch TabArena run of TabPFN v4 end to end through Prior Labs' API, next to
+  `beyondarena_tabpfn4api_system_30112026` (same notes on the key and the API arm).
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=1`), 1 h time limit. Job
+  1453266 (2026-11-30 21:29 to 2026-12-01 00:00 UTC): 816 of 816 OK, no call retried. The server reported tabpfn
+  10.3.0 with checkpoint `tabpfn-v4-20261116` on all 816 splits. Server-side prediction median 1.1 s, the longest 8 s.
+- **Result:** (`TabArenaContext` with the run as an extra method, 51 datasets, 124 methods) #3, Elo 2007 (+152/-83);
+  binary #3 (1955), multiclass #4 (2074), regression #5 (2398). Mean 1.7 s train (prediction call included) and 1.9 s
+  inference per 1K rows.
+- **Upload:** processed and uploaded as suite `tabarena-2026-11-30`, method `TabPFN-4-E2E`
+  (`tabpfn_4_api_method_metadata` in `systems/tabpfn_4_api/info.py`, 816 splits, raw included), `verified=True`.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    model_jobs=[ModelJob(models=(gen_tabpfn_4_api, 0), name="api", resources={"time_limit": 3600})],
+    task_subset=TaskSubset(),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    benchmark_name="tabpfn4api_system_30112026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4api_29112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=1, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
+
 ## 2026-11-26 — beyondarena_causilo15cat_25112026 (classification rerun)
 
 - **Model(s):** Causilo-1.5 (default config only) on the 1,446 classification items of BeyondArena `core2k`
