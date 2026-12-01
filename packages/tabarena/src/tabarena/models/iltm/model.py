@@ -4,6 +4,7 @@ import math
 import os
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
@@ -27,6 +28,26 @@ HF_REVISION = "ef783ec2a246686ad4bd43f35b590c196e70a1ba"
 CKPT_DIR_ENV = "ILTM_CKPT_DIR"
 #: The checkpoint names the library resolves (``iltm.AVAILABLE_CHECKPOINTS``); ``<name>.pth`` in the repository.
 CHECKPOINT_NAMES: tuple[str, ...] = ("xgbrconcat", "cbrconcat", "r128bn", "rnobn", "xgb", "catb", "rtr", "rtrcb")
+
+
+@contextmanager
+def _catboost_on_cpu():
+    """Train iLTM's CatBoost tree embeddings on the CPU for the duration of the block.
+
+    Developer fix (iltm 0.1.8): ``TreeEmbedding`` puts CatBoost on the GPU whenever the model's device is
+    one and sets ``gpu_ram_part=0.9`` (``iltm.utils.pick_gpu_ram_part`` returns 0.9 whatever the free
+    memory), which leaves no room for the other bagged folds on the card. iltm has no parameter for the
+    trees' device, so the block replaces the two methods that choose it and restores them afterwards.
+    """
+    from iltm.tree_embedding import TreeEmbedding
+
+    task_type, devices = TreeEmbedding._catboost_task_type, TreeEmbedding._catboost_devices
+    TreeEmbedding._catboost_task_type = lambda self: "CPU"
+    TreeEmbedding._catboost_devices = lambda self: ""
+    try:
+        yield
+    finally:
+        TreeEmbedding._catboost_task_type, TreeEmbedding._catboost_devices = task_type, devices
 
 
 def checkpoint_dir() -> Path:
@@ -120,6 +141,14 @@ class ILTMModel(AbstractTorchModel):
     instead of the library's 32768, which the authors accepted in autogluon/tabarena#687. On BeyondArena
     Lite it fit 1.66x faster with the same Elo; it also shrinks the frozen random-feature matrix, the
     saved model and the VRAM per fold.
+
+    Tree embedding on the CPU: members with a CatBoost tree embedding (checkpoint ``cbrconcat``, and the
+    ``checkpoint_mix`` recipes, which include it) train CatBoost on the CPU (:func:`_catboost_on_cpu`).
+    On a GPU, iltm 0.1.8 gives CatBoost ``gpu_ram_part=0.9``, so its first fit reserves about 86 GB of
+    the 96 GB card whatever the table size, and the other bagged folds sharing the card run out of
+    memory. The library takes the same CPU path itself on small categorical or wide tables and when
+    little VRAM is free; on the CPU, CatBoost also applies ``tree_feature_fraction`` below 1, which it
+    ignores on a GPU. XGBoost trees (``xgbrconcat``) stay on the GPU.
 
     Known gaps (iltm 0.1.8):
 
@@ -317,12 +346,13 @@ class ILTMModel(AbstractTorchModel):
         self.model.set_params(patience_epochs=self._patience_epochs_for(n_rows=len(X)))
 
         remaining_time = None if time_limit is None else max(0.0, time_limit - (time.monotonic() - fit_start))
-        self.model = self.model.fit(
-            X=X,
-            y=y,
-            eval_set=eval_set,
-            fit_max_time=remaining_time,
-        )
+        with _catboost_on_cpu():
+            self.model = self.model.fit(
+                X=X,
+                y=y,
+                eval_set=eval_set,
+                fit_max_time=remaining_time,
+            )
 
     def _predict_proba(self, X: pd.DataFrame, **kwargs):
         X = self.preprocess(X, **kwargs)
