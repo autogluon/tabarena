@@ -32,11 +32,16 @@ and compares what the published order buys. The checks:
     ensemble member can read a column position; a hand-chosen column order carries a little information),
     so the verdict is an across-dataset outlier rule on top of a fixed floor: ``d_mean`` is compared with
     the median and MAD of the same model over every dataset of the run, and a dataset is suspect when it
-    stands ``ORDER_MAD_MULTIPLIER`` MADs above the median and above ``ORDER_LOG_RATIO_WARN``. FAIL needs the
-    effect on nearly every permutation (``d_low`` above ``ORDER_LOG_RATIO_FAIL``) and the confirmation stage
-    (on by default, ``--no-confirm`` skips it), which reruns every suspect dataset with ``ORDER_N_RANDOM_CONFIRM`` random orders on every split,
-    and a FAIL needs ``rank_p`` at or below ``ORDER_RANK_P_CONFIRM`` there (or a positive ``d_low`` on every
-    one of several splits). A ``d_low`` above ``ORDER_LOG_RATIO_FAIL`` is at least a WARN whatever the run's
+    stands ``ORDER_MAD_MULTIPLIER`` MADs above the median and above ``ORDER_LOG_RATIO_WARN``. A FAIL needs the
+    confirmation stage (on by default, ``--no-confirm`` skips it), which reruns every suspect dataset with
+    ``ORDER_N_RANDOM_CONFIRM`` random orders on every split, and the published order winning nearly every race
+    there (``rank_p`` at or below ``ORDER_RANK_P_CONFIRM``). Over ``ORDER_RANK_MIN_SPLITS`` splits or more that
+    rank decides, with an effect of WARN size on nearly every permutation (``d_low`` above
+    ``ORDER_LOG_RATIO_WARN``); on fewer splits the effect must also reach ``ORDER_LOG_RATIO_FAIL``. Without the
+    confirmation, a FAIL needs ``d_low`` above ``ORDER_LOG_RATIO_FAIL`` and a positive ``d_low`` on every one of
+    several splits. The rank carries the verdict because the size of the effect moves with hardware and seed
+    (LimiX-2 on blood-transfusion: d_low 0.36 on a T4, 0.21 on an A100) while a memory makes the published order
+    win on every split either way. A ``d_low`` above ``ORDER_LOG_RATIO_FAIL`` is at least a WARN whatever the run's
     median, and a run whose median ``d_mean`` is itself above ``ORDER_LOG_RATIO_WARN`` cannot calibrate (the
     model prefers the published order on most of its datasets): it gets a run-level WARN row and the floors
     apply alone. Fewer than ``CALIBRATION_MIN_DATASETS`` datasets give no calibration: the probe then reports
@@ -166,10 +171,13 @@ SUPPORT_CHECK = "support"
 #: tool stayed within it too (largest honest ``d_mean`` 0.22 on anneal is the one exception, which the outlier
 #: rule and the confirmation handle). Provisional.
 ORDER_LOG_RATIO_WARN = 0.12
-#: ``d_low`` a FAIL needs: between the strongest honest case (TabPFN-3 on anneal, d_low 0.14 over 30 splits,
-#: an honest preference for the curated column order) and the weakest proven case (LimiX-2 on
-#: blood-transfusion-service-center, 0.1770 vs 0.2604 over 30 splits, d_low 0.36). Both cases were known when
-#: the floor was set, so it separates them by construction; it has not been checked on a held-out positive.
+#: ``d_low`` a FAIL needs on fewer than ``ORDER_RANK_MIN_SPLITS`` splits: between the strongest honest case
+#: (TabPFN-3 on anneal, d_low 0.14 over 30 splits, an honest preference for the curated column order) and the
+#: weakest proven case (LimiX-2 on blood-transfusion-service-center, 0.1770 vs 0.2604 over 30 splits on a T4,
+#: d_low 0.36). Both cases were known when
+#: the floor was set, so it separates them by construction. It does not hold across hardware and seeds: the
+#: blood-transfusion case gave d_low 0.21 on an A100 with seed 20261202, which is why the rank decides a FAIL
+#: once the confirmation has ``ORDER_RANK_MIN_SPLITS`` splits.
 ORDER_LOG_RATIO_FAIL = 0.25
 #: MADs above the model's own median ``d_mean`` (over the run's datasets) for a dataset to stand out.
 ORDER_MAD_MULTIPLIER = 3.0
@@ -178,6 +186,11 @@ ORDER_MIN_MAD = 0.03
 #: Random orders in the screen and in the confirmation rerun (plus published and reversed in both).
 ORDER_N_RANDOM = 3
 ORDER_N_RANDOM_CONFIRM = 9
+#: Splits the confirmation needs before the published order's rank decides a FAIL at a ``d_low`` of WARN size
+#: (``ORDER_LOG_RATIO_WARN``); with fewer, a FAIL also needs ``d_low`` at ``ORDER_LOG_RATIO_FAIL``. Under the null
+#: (column order carries no information) ``rank_p`` at or below ``ORDER_RANK_P_CONFIRM`` over 3 splits of 11
+#: orders has a probability of about 1%, and over 9 or 30 splits it is negligible.
+ORDER_RANK_MIN_SPLITS = 3
 #: Percentile of the permutations' ``d`` that the verdict reads (``d_low``); the minimum is reported only.
 ORDER_LOW_PERCENTILE = 25
 #: Absolute correlation above which two numeric columns count as collinear (a swap of them is no permutation).
@@ -214,6 +227,7 @@ THRESHOLDS = (
     "ORDER_N_RANDOM",
     "ORDER_N_RANDOM_CONFIRM",
     "ORDER_RANK_P_CONFIRM",
+    "ORDER_RANK_MIN_SPLITS",
     "ORDER_INVARIANT_SPREAD",
     "CALIBRATION_MIN_DATASETS",
     "CALIBRATION_MIN_PER_TYPE",
@@ -953,18 +967,31 @@ def calibrate_order(
         effect = big_effect and stands_out
         several_splits = d["n_splits"] > 1 and all(v > 0 for v in d["d_low_per_split"].values())
         is_confirmed = r.dataset in confirmed and d["rank_p"] <= ORDER_RANK_P_CONFIRM
-        if effect and (is_confirmed or several_splits):
+        # The rank decides when the confirmation has enough splits: the published order wins nearly every race
+        # on every split, which an honest preference for a curated order does not do (anneal under TabPFN-3:
+        # rank 3.8 / 11), at an effect of WARN size. One split cannot carry that, so it needs the FAIL floor.
+        rank_decides = (
+            is_confirmed
+            and stands_out
+            and d["n_splits"] >= ORDER_RANK_MIN_SPLITS
+            and d["d_low"] >= ORDER_LOG_RATIO_WARN
+        )
+        if rank_decides or (effect and (is_confirmed or several_splits)):
             r.verdict = FAIL
-            note = "the published order beats every permutation" + (
-                ", confirmed" if is_confirmed else f" on all {d['n_splits']} splits"
-            )
+            if is_confirmed:
+                note = (
+                    f"the published order ranks {d['rank_pub']:.1f} of {d['n_orders']} over {d['n_splits']} "
+                    "split(s), confirmed"
+                )
+            else:
+                note = f"the published order beats every permutation on all {d['n_splits']} splits"
         elif big_effect or (d["d_mean"] >= ORDER_LOG_RATIO_WARN and stands_out):
             r.verdict = WARN
             note = "suspect"
             if big_effect and not stands_out:
                 note += "; within the run's own spread (most datasets move with the column order)"
-            if effect and r.dataset not in confirmed:
-                note += "; rerun with --confirm"
+            if stands_out and d["d_low"] >= ORDER_LOG_RATIO_WARN and r.dataset not in confirmed:
+                note += "; run the confirmation stage (without --no-confirm) to settle it"
         elif order_invariant:
             r.verdict = INFO
             note = "order-invariant model: the probe cannot see a memory here"
@@ -1449,7 +1476,8 @@ def main(argv: list[str] | None = None) -> int:
         summary += f", {raised} fit(s) raised"
     print(f"audit_contamination summary: {summary}")
     print(
-        f"leakage_datasets={leakage_tuple(results)!r}  # candidates: a maintainer reviews the report before setting them"
+        f"leakage_datasets={leakage_tuple(results)!r}"
+        "  # candidates: a maintainer reviews the report before setting them"
     )
     print(f"warn_datasets={leakage_tuple(results, WARN)!r}")
     if args.json:

@@ -462,7 +462,7 @@ def test_order_memorizer_without_confirmation_is_a_warning():
         _OrderMemorizer, datasets=datasets, checks=("order",), confirm=False, num_gpus=0, seed=3
     )
     assert _by_check(results, "order")["synth-b"].verdict == WARN
-    assert "--confirm" in _by_check(results, "order")["synth-b"].summary
+    assert "confirmation stage" in _by_check(results, "order")["synth-b"].summary
     assert leakage_tuple(results) == ()
     assert leakage_tuple(results, WARN) == ("synth-b",)
 
@@ -501,6 +501,51 @@ def test_column_orders_on_a_narrow_table_never_repeat():
     assert len(orders) == 6  # 3! permutations in all
     assert len({tuple(o) for o in orders.values()}) == 6
     assert column_orders(["a", "b"], n_random=3, seed=1, dataset="x") == {PUBLISHED: ["a", "b"], REVERSED: ["b", "a"]}
+
+
+def _confirmed_row(name: str, *, d_mean: float, d_low: float, rank_pub: float, n_splits: int) -> CheckResult:
+    n_orders = 11
+    return CheckResult(
+        "order",
+        name,
+        INFO,
+        f"x over {n_splits} split(s)",
+        {
+            "d_perm": {REVERSED: d_mean},
+            "d_mean": d_mean,
+            "d_low": d_low,
+            "d_min": d_low,
+            "d_low_per_split": {str(i): d_low for i in range(n_splits)},
+            "d_min_per_split": {str(i): d_low for i in range(n_splits)},
+            "rank_pub": rank_pub,
+            "rank_p": rank_pub / n_orders,
+            "n_orders": n_orders,
+            "n_splits": n_splits,
+            "metric": "roc_auc",
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("d_low", "rank_pub", "n_splits", "expected"),
+    [
+        (0.21, 1.0, 30, FAIL),  # LimiX-2 on blood-transfusion (A100): the rank decides below the FAIL floor
+        (0.14, 3.8, 30, WARN),  # TabPFN-3 on anneal: an honest order preference loses the races
+        (0.21, 1.0, 1, WARN),  # one split cannot carry the rank: it needs the FAIL floor
+        (0.30, 1.0, 1, FAIL),  # ... which it then reaches
+        (0.08, 1.0, 30, WARN),  # under the WARN-size minimum effect the rank alone does not fail
+    ],
+)
+def test_confirmed_rank_decides_a_fail_over_enough_splits(d_low, rank_pub, n_splits, expected):
+    neutral = [
+        _confirmed_row(f"n{i}", d_mean=d, d_low=d, rank_pub=6.0, n_splits=1)
+        for i, d in enumerate([0.02, -0.02, 0.01, -0.01, 0.015])
+    ]
+    suspect = _confirmed_row("s", d_mean=0.25, d_low=d_low, rank_pub=rank_pub, n_splits=n_splits)
+    rows = [*neutral, suspect]
+    calibrate_order(rows, {r.dataset: "binary" for r in rows}, confirmed={"s"})
+    assert suspect.verdict == expected, suspect.summary
+    assert all(r.verdict == PASS for r in neutral)
 
 
 def test_calibration_is_unreliable_when_most_datasets_move_with_the_order():
