@@ -200,4 +200,4 @@ on request). Questions go through the issue forms in `.github/ISSUE_TEMPLATE/`.
 
 ## What happens on the leaderboard
 
-The system appears under the 📊 **System** family, typed from `method_class` rather than from its name, with a chip per tag (🔒 for `closed-source-api`, the same chip an API model gets). In the figures an API system keeps its darker System shade and, like every API method, a dashed marker outline. It shows up in whichever entrant pools admit it, and its presence changes every other entrant's Elo and Improvability in those pools, since both are measured against the field.
+The system appears under the 📊 **System** family, typed from `method_class` rather than from its name, with a chip per tag (🔒 for `closed-source-api`, the same chip an API model gets). In the figures an API system keeps the System colour (the darker `with-llm` shade if it uses LLMs) and, like every API method, gets a dashed marker outline. It shows up in whichever entrant pools admit it, and its presence changes every other entrant's Elo and Improvability in those pools, since both are measured against the field.
