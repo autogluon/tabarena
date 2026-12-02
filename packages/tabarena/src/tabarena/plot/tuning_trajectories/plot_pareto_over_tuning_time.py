@@ -88,6 +88,7 @@ def plot_hpo(
     focus_mode: bool = False,
     family_map: dict[str, str] | None = None,
     focus_methods: list[str] | None = None,
+    api_methods: frozenset[str] = frozenset(),
 ):
     """Plot HPO trajectories for multiple methods.
 
@@ -128,6 +129,9 @@ def plot_hpo(
     focus_methods : list[str] | None, default=None
         Methods to emphasize in ``focus_mode`` in addition to the
         Pareto-front members.
+    api_methods : frozenset[str], default=frozenset()
+        Methods behind a closed-source API, model or system. Their emphasized
+        bold marker gets a dashed edge, which the ``focus_mode`` legend explains.
     clip_title : bool, default=False
         When True, truncate a long ``title`` to ``max_title_chars`` (with an
         ellipsis) so it doesn't widen the ``bbox_inches="tight"`` output canvas
@@ -298,6 +302,7 @@ def plot_hpo(
                 color=color,
                 edgecolor="black",
                 linewidth=1.3,
+                linestyle=(0, (2.0, 1.4)) if method_name in api_methods else "solid",
                 alpha=0.9,
                 zorder=5,
             )
@@ -559,6 +564,12 @@ def plot_hpo(
             Patch(facecolor=color, edgecolor="none", label=label)
             for color, label in legend_swatches(emphasized_families)
         ]
+        if any(emphasized_methods is None or m in emphasized_methods for m in api_methods & set(sorted_methods)):
+            focus_handles.append(
+                Patch(
+                    facecolor="white", edgecolor="#0b0b0b", linestyle=(0, (2.0, 1.4)), lw=1.4, label="Closed-source API"
+                )
+            )
         if emphasized_methods is not None and len(emphasized_methods) < len(method_names):
             focus_handles.append(Patch(facecolor=MUTED_COLOR, edgecolor="none", label="Other methods"))
         legend1 = ax.legend(
@@ -1911,6 +1922,7 @@ def plot_tuning_trajectories_from_leaderboard(
                 for m in leaderboard[method_col].unique()
             },
         )
+        plot_kwargs.setdefault("api_methods", api_names)
 
     # Interactive explorer + underlying data export: the trajectories of the
     # ``pareto_n_configs_imp`` figure, with an Elo y-axis toggle and the time

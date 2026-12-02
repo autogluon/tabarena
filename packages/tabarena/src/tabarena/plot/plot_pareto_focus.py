@@ -34,18 +34,16 @@ FAMILY_COLORS: dict[str, str] = {
     "Other": "#9e9e9e",  # gray
 }
 
-#: A system's color by the tag that shades it (see ``website_format.system_shade``): the System
-#: orange, one step darker the less of the system can be inspected. An untagged system keeps
-#: ``FAMILY_COLORS["System"]``.
+#: A system's color by the tag that shades it (see ``website_format.system_shade``): a darker
+#: System orange. A system without a shade keeps ``FAMILY_COLORS["System"]``; a closed-source
+#: API keeps its color and gets a dashed outline instead.
 SYSTEM_SHADE_COLORS: dict[str, str] = {
     "with-llm": "#dc8540",  # darker orange
-    "closed-source-api": "#b85c22",  # rust
 }
 
 #: Legend label of each system shade.
 SYSTEM_SHADE_LABELS: dict[str, str] = {
     "with-llm": "System with LLMs",
-    "closed-source-api": "Closed-source API system",
 }
 
 

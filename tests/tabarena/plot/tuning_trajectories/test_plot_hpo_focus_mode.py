@@ -37,6 +37,30 @@ def test_plot_hpo_focus_mode_writes_figure(tmp_path):
     assert save_path.stat().st_size > 0
 
 
+def test_plot_hpo_focus_mode_explains_the_api_outline(tmp_path):
+    def legend_svg(api_methods: frozenset[str]) -> str:
+        save_path = tmp_path / f"api_{len(api_methods)}.svg"
+        with matplotlib.rc_context({"svg.fonttype": "none"}):
+            plot_hpo(
+                df=_toy_trajectories(),
+                xlabel="time",
+                ylabel="imp",
+                save_path=save_path,
+                max_Y=False,
+                method_col="name",
+                sort_col="n_configs",
+                focus_mode=True,
+                family_map={"A": "Tree-based", "B": "System", "C": "Neural Network"},
+                focus_methods=["A", "B", "C"],
+                api_methods=api_methods,
+            )
+        return save_path.read_text()
+
+    # An API system keeps the System color; the dashed outline marks it and the legend says so.
+    assert "Closed-source API" in legend_svg(frozenset({"B"}))
+    assert "Closed-source API" not in legend_svg(frozenset())
+
+
 def test_plot_hpo_classic_mode_still_works(tmp_path):
     save_path = tmp_path / "trajectories_classic.png"
     plot_hpo(

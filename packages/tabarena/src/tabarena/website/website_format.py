@@ -217,10 +217,10 @@ def system_display_names(method_metadata_info: pd.DataFrame | None) -> frozenset
 
 
 #: Tags that shade a system's color, in precedence order: a system carrying several takes the
-#: first. Each step darkens the System orange, the less of the system can be inspected, and an
-#: untagged system keeps the plain family color. The colors are
-#: :data:`tabarena.plot.plot_pareto_focus.SYSTEM_SHADE_COLORS`.
-SYSTEM_SHADE_TAGS: tuple[str, ...] = ("closed-source-api", "with-llm")
+#: first. A shade darkens the System orange, and a system without one keeps the plain family
+#: color. The colors are :data:`tabarena.plot.plot_pareto_focus.SYSTEM_SHADE_COLORS`. A
+#: closed-source API is no shade: :func:`is_api` marks it, model or system, with a dashed outline.
+SYSTEM_SHADE_TAGS: tuple[str, ...] = ("with-llm",)
 
 
 def system_shade(tags: Iterable[str] | str | None) -> str | None:

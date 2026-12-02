@@ -84,17 +84,19 @@ def test_system_display_names_without_the_column_is_empty(info):
 @pytest.mark.parametrize(
     ("tags", "shade"),
     [
-        (("with-llm", "closed-source-api"), "closed-source-api"),
+        (("with-llm", "closed-source-api"), "with-llm"),
         (("with-llm",), "with-llm"),
+        # A closed-source API is no shade: the dashed outline marks it instead.
+        (("closed-source-api",), None),
         ((), None),
         # The two CSV forms: a website frame's Tags cell and a method_info.csv tuple repr.
-        ("with-llm;closed-source-api", "closed-source-api"),
-        ("('closed-source-api',)", "closed-source-api"),
+        ("with-llm;closed-source-api", "with-llm"),
+        ("('closed-source-api',)", None),
         (float("nan"), None),
         (None, None),
     ],
 )
-def test_system_shade_puts_the_api_before_the_llm(tags, shade):
+def test_system_shade_comes_from_llm_use_only(tags, shade):
     assert system_shade(tags) == shade
 
 
@@ -104,9 +106,10 @@ def test_system_shades_maps_only_the_shaded_systems():
             {"display_name": "TabM", "method_class": "model", "tags": ()},
             {"display_name": "TabFM+", "method_class": "system", "tags": ()},
             {"display_name": "Chakra-Tab (full)", "method_class": "system", "tags": ("closed-source-api",)},
+            {"display_name": "Agent", "method_class": "system", "tags": ("with-llm",)},
         ]
     )
-    assert system_shades(info) == {"Chakra-Tab (full)": "closed-source-api"}
+    assert system_shades(info) == {"Agent": "with-llm"}
     assert system_shades(info.drop(columns="tags")) == {}
 
 

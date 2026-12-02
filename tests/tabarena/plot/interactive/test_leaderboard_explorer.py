@@ -39,10 +39,12 @@ def test_build_leaderboard_explorer(tmp_path):
 def test_points_carry_a_system_shade_from_its_tags():
     df = _website_leaderboard().assign(
         TypeName=["System", "System", "Foundation Model"],
-        Tags=["closed-source-api", float("nan"), "closed-source-api"],
+        Tags=["with-llm;closed-source-api", "closed-source-api", "with-llm"],
     )
-    # Only a system is shaded; an untagged one keeps the System color.
-    assert leaderboard_explorer_points(df)["shade"].tolist() == ["closed-source-api", None, None]
+    points = leaderboard_explorer_points(df)
+    # Only a system using LLMs is shaded; an API system keeps the System color and is marked as an API.
+    assert points["shade"].tolist() == ["with-llm", None, None]
+    assert points["api"].tolist() == [True, True, False]
 
 
 def test_edge_labels_are_kept_inside_the_viewport(tmp_path):

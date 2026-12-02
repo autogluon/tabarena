@@ -184,9 +184,10 @@ def test_method_records_name_variant_and_family():
 
 def test_method_records_shade_a_tagged_system():
     # method_info.csv holds the tags as a tuple repr.
-    info = _METHOD_INFO.assign(tags=["()", "()", "('closed-source-api',)"])
+    info = _METHOD_INFO.assign(tags=["()", "()", "('with-llm', 'closed-source-api')"])
     records = method_records(info).set_index("method")
-    assert records.loc["AutoGluon 1.6 (extreme, 4h)", "shade"] == "closed-source-api"
+    assert records.loc["AutoGluon 1.6 (extreme, 4h)", "shade"] == "with-llm"
+    assert records.loc["AutoGluon 1.6 (extreme, 4h)", "api"]
     assert records.loc["CAT (default)", "shade"] is None
 
 
