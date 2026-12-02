@@ -49,7 +49,7 @@ from tabarena.systems.tabpfn_plus.info import tabpfn_4_plus_beyondarena_metadata
 
 # Systems (whole pipelines rather than single models) have their own per-system `info.py`, whose metadata carries the
 # system's own `validation_protocol="system"` instead of the arena protocol of `_common_kwargs` below.
-from tabarena.systems.tabpfn_thinking.info import tabpfn_3_5_thinking_max_metadata
+from tabarena.systems.tabpfn_thinking.info import tabpfn_3_5_thinking_max_metadata, tabpfn_4_thinking_max_metadata
 
 if TYPE_CHECKING:
     from tabarena.models._method_metadata import MethodMetadata
@@ -334,6 +334,9 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     tabpfn_3_5_thinking_max_metadata,
     # TabPFN-4-Plus, run 2026-11-30 (`beyondarena_tabpfn4api_system_30112026` in BENCHMARK_LOG.md)
     tabpfn_4_plus_beyondarena_metadata,
+    # TabPFN-4-Thinking at effort max, run 2026-12-01 with the 8 h time limit for systems
+    # (`beyondarena_tabpfn4thinking_core2k_01122026` in BENCHMARK_LOG.md)
+    tabpfn_4_thinking_max_metadata,
     # Models
     beyond_linear_2026_09_metadata,
     beyond_random_forest_metadata,

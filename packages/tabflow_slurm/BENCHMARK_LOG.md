@@ -34,6 +34,60 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-01 — beyondarena_tabpfn4thinking_core2k_01122026
+
+- **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c2`: `{"model_version": "v4", "effort": "max"}`)
+  on BeyondArena `core2k`, 142 datasets, 2000 items
+- **Git SHA:** `5cfe5c38` on the local branch `add-tabpfn-4-e2e` plus the then uncommitted Prior Labs layout as
+  committed in `68d44e8c` (merged in #767), run from the detached worktree `../tabarena-run-tabpfn4thinking` with
+  tabpfn-client 0.11.2, venv `~/.venvs/tabarena_tabpfn4thinking_01122026`.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** BeyondArena run of TabPFN v4 in thinking mode through Prior Labs' API, the counterpart of the TabArena
+  run `tabpfn4thinking_01122026`, at effort max with the 8 h time limit for systems (sent as `thinking_timeout_s`;
+  the API caps max at 16 h).
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`), the concurrency Prior Labs allowed at each
+  point. Job 1500404 (2026-12-01 12:38 to 13:45 UTC, 50 in flight): 1636 OK, cancelled before Prior Labs' production
+  deploy; no item was in flight during it. Job 1505618 (14:08 to 17:56 UTC, 15 in flight) ran the other 364: 361 OK,
+  3 failed after about 3 h with a server-side `FitFailedError` (home_credit_default_stability_1m r0,
+  ieee_fraud_detection r0 and r1). A second server deploy at 16:52 UTC stalled the service until about 17:15 UTC;
+  the 21 items in flight at any point of that window (consumer_complaints_1m, lending_club_1m and splits of
+  sf_permit_time, parkinsons_biomedical_voice_measurements, early_learning_predictors and 5g_energy_consumption) were
+  discarded, as Prior Labs advised, and rerun in job 1512581 (21:18 UTC to 00:35 UTC, 21 OK). The three failed
+  items were rerun in job 1512379 (19:19 to 00:25 UTC, 3 OK, the longest 5.1 h). Job 1512578 was a cancelled
+  rerun of all 182 results finished after the deploy, which ran no item to the end. Every result records
+  `model_path="v4_default"`, effort max and the same service version. The key came from `TABPFN_TOKEN` with
+  `TABPFN_CLIENT_DEDUP_DATASETS=false`.
+- **Result:** (`BeyondArenaContext` with the run as an extra method, core2k) #1/48 with the other systems, Elo 1574
+  (+54/-41), ahead of TabPFN-4-Plus (1514) and TabPFN-3.5-Thinking (max) (1504); #1/46 among the models, Elo 1565.
+  #1 on every core2k subset in both pools. Mean 66.5 s train and 23.9 s inference per 1K rows.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-12-01`, method `TabPFN-4-Thinking_max`
+  (`tabpfn_4_thinking_max_metadata` in `systems/tabpfn_thinking/info.py`, 2000 splits, raw included),
+  `verified=True` (signed off by Prior Labs).
+
+```python
+TabArenaBenchmarkPlan(
+    model_jobs=[ModelJob(models=experiment, name="api", resources={"time_limit": 28800})],
+    # experiment: the `TabPFN-4-Thinking_c2` entry of
+    # BeyondArenaExperimentBundle(models=[(gen_tabpfn_4_thinking, 0)], system_experiments=True,
+    #     model_verbosity=2).build_experiments(time_limit=28800)
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    resources_setup=BeyondArenaResourcesSetup(time_limit=28800),
+    benchmark_name="beyondarena_tabpfn4thinking_core2k_01122026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4thinking_01122026/bin/python",
+    ),
+    experiment_bundle=BeyondArenaExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=50, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported; the later
+# jobs reran setup with num_workers=15 (and 3 for the three failed items), which keeps only the missing items.
+```
+
+---
+
 ## 2026-12-01 — tabpfn4thinking_01122026
 
 - **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c1`: `{"model_version": "v4", "effort": "xhigh"}`)

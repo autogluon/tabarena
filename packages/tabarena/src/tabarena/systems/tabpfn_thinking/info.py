@@ -53,8 +53,9 @@ tabpfn_3_5_thinking_info = SystemInfo(
 )
 
 # TabPFN-4-Thinking: the registry entry (`--system TabPFN-4-Thinking`) and one hosted entry per effort. `xhigh` holds
-# the TabArena run's `TabPFN-4-Thinking_c1_default` results (`tabpfn4thinking_01122026`, 1 h per fit, signed off by
-# Prior Labs). tabpfn-client 0.11.2 is the first release that runs v4 in thinking mode.
+# the TabArena run's `TabPFN-4-Thinking_c1_default` results (`tabpfn4thinking_01122026`, 1 h per fit). `max` holds the
+# BeyondArena run's `TabPFN-4-Thinking_c2` results (`beyondarena_tabpfn4thinking_core2k_01122026`, 8 h per fit). Both
+# are signed off by Prior Labs. tabpfn-client 0.11.2 is the first release that runs v4 in thinking mode.
 _tabpfn_4_kwargs = dict(date_introduced="2026-12", verified=True, **_thinking_kwargs)
 _tabpfn_4_tabarena_kwargs = dict(suite="tabarena-2026-12-01", date="2026-12-01", **_tabpfn_4_kwargs)
 tabpfn_4_thinking_method_metadata = MethodMetadata.system(
@@ -66,6 +67,14 @@ tabpfn_4_thinking_xhigh_metadata = MethodMetadata.system(
     method="TabPFN-4-Thinking_xhigh",
     name="TabPFN-4-Thinking (xhigh)",
     **_tabpfn_4_tabarena_kwargs,
+    **_hosted_kwargs,
+)
+tabpfn_4_thinking_max_metadata = MethodMetadata.system(
+    method="TabPFN-4-Thinking_max",
+    name="TabPFN-4-Thinking (max)",
+    suite="beyondarena-2026-12-01",
+    date="2026-12-01",
+    **_tabpfn_4_kwargs,
     **_hosted_kwargs,
 )
 tabpfn_4_thinking_info = SystemInfo(
