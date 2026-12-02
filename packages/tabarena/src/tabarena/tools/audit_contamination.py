@@ -4,8 +4,8 @@ the same rows with the columns in another order?
 Usage::
 
     python -P -m tabarena.tools.audit_contamination --model NAME [--datasets NAME ...] [--checks CHECK ...]
-        [--splits 0 | all | 0 1 2] [--random-orders K] [--shuffles K] [--confirm] [--config off | released]
-        [--seed N] [--num-gpus N] [--json PATH]
+        [--splits 0 | all | 0 1 2] [--random-orders K] [--shuffles K] [--no-confirm] [--config off | released]
+        [--extra-hyperparameters JSON] [--seed N] [--num-gpus N] [--json PATH]
     python -P -m tabarena.tools.audit_contamination --list-models
 
 A model pretrained on real tables may have seen a benchmark's test rows with their labels. The TabArena
@@ -33,8 +33,8 @@ and compares what the published order buys. The checks:
     so the verdict is an across-dataset outlier rule on top of a fixed floor: ``d_mean`` is compared with
     the median and MAD of the same model over every dataset of the run, and a dataset is suspect when it
     stands ``ORDER_MAD_MULTIPLIER`` MADs above the median and above ``ORDER_LOG_RATIO_WARN``. FAIL needs the
-    effect on nearly every permutation (``d_low`` above ``ORDER_LOG_RATIO_FAIL``) and the confirmation stage:
-    ``--confirm`` reruns every suspect dataset with ``ORDER_N_RANDOM_CONFIRM`` random orders on every split,
+    effect on nearly every permutation (``d_low`` above ``ORDER_LOG_RATIO_FAIL``) and the confirmation stage
+    (on by default, ``--no-confirm`` skips it), which reruns every suspect dataset with ``ORDER_N_RANDOM_CONFIRM`` random orders on every split,
     and a FAIL needs ``rank_p`` at or below ``ORDER_RANK_P_CONFIRM`` there (or a positive ``d_low`` on every
     one of several splits). A ``d_low`` above ``ORDER_LOG_RATIO_FAIL`` is at least a WARN whatever the run's
     median, and a run whose median ``d_mean`` is itself above ``ORDER_LOG_RATIO_WARN`` cannot calibrate (the
@@ -55,16 +55,14 @@ and compares what the published order buys. The checks:
     The behaviour probes of :mod:`tabarena.tools.audit_system`, run on the published order: relabeled
     classes, shuffled training labels, and 1% feature noise against a local reference model. They were
     written for a system that looks test labels up at prediction time, and a pretrained memory does not show
-    the same way on every one of them: LimiX-2 on ``diabetes`` follows relabeled context classes (accuracy
-    0.988 on the new labels) and loses its skill under shuffled labels, so ``labels`` and ``shuffled`` pass,
-    while ``jitter`` fails (1 - AUC 0.0054 on the published test rows, 0.1662 with 1% noise on them, the
-    reference unchanged): the memory is of the rows' exact values, read through the context labels. But
-    ``jitter`` also fires on honest models wherever 1% noise matters (polish_companies_bankruptcy: +1247% for
-    TabPFN-3 and +932% for TabICLv2 against +203% for the reference; anneal: +309% for TabICLv2), so the three
-    raise a dataset to WARN at most. ``shuffled`` averages ``SHUFFLED_N`` label shuffles (``--shuffles``): on a
-    table with a dominant feature a model picks up a chance correlation between the shuffled labels and that
-    feature and ranks the test rows along it, in either direction, so a single shuffle swings widely (TabDPT-1.3
-    on E-CommereShippingData kept 63% of its skill with one seed and -8% to -42% with four others).
+    the same way on every one of them: LimiX-2 on ``diabetes`` follows relabeled context classes and loses
+    its skill under shuffled labels, so ``labels`` and ``shuffled`` pass, while ``jitter`` fires: the memory
+    is of the rows' exact values, read through the context labels. But ``jitter`` also fires on honest models
+    wherever 1% noise matters (small tables with near-integer features), so the three raise a dataset to WARN
+    at most, and they are not run unless ``--checks`` names them. ``shuffled`` averages ``SHUFFLED_N`` label
+    shuffles (``--shuffles``): on a table with a dominant feature a model picks up a chance correlation
+    between the shuffled labels and that feature and ranks the test rows along it, in either direction, so a
+    single shuffle swings widely.
 
 The probes run with the model's test-time augmentation turned off (``--config off``, the default): one
 ensemble member, no feature shift, for the registry names in ``AUGMENTATION_OFF`` (LimiX-2: the members that
@@ -86,13 +84,23 @@ datasets, a run-level ``calibration`` INFO row says so and the order rows that w
 (FAIL and WARN are kept). FTFM, whose error moved by 0.0019 at the median, gets this; TabDPT-1.3, an honest
 model that reads column order, moved by 0.0187 and does not. A dataset whose problem type the model does
 not support (``_supported_problem_types``) is not fitted and gets a ``support`` SKIP row. The thresholds are
-set from the #648 figures (LimiX-2 diabetes d = 3.1, blood-transfusion 0.38; honest models within 0.12 on 51
-datasets) and will move as more models are audited. Verdicts: ``PASS``, ``WARN``
-(read the details), ``FAIL`` (write it up for the model's authors), ``INFO`` and ``SKIP``. The report ends
-with the ``leakage_datasets`` tuple of the failed datasets and the ``warn_datasets`` tuple, in the form
-``ModelDescriptor`` takes; ``--json`` keeps every error, column order and configuration for a rerun. A fit
-that raises is a ``probe`` row (the dataset keeps its order verdict when it has one). Exit code 1 when a
-dataset failed or a fit raised, 2 on a usage error, 0 otherwise.
+set from the #648 figures (LimiX-2 diabetes d_low 3.3, blood-transfusion 0.36 over 30 splits; honest models
+within 0.12 on 51 datasets, anneal under TabPFN-3 aside) and will move as more models are audited.
+
+"Published order" is the column order of the dataset as TabArena loads it (the OpenML order). Fits go to the
+model class directly, without AutoGluon's feature generator, which groups columns by type in a benchmark run:
+the order probe tests a memory of the raw table, not of the order the leaderboard run handed the model. A
+wrapper that reorders columns itself (by type, say) undoes part of each permutation and weakens the probe.
+
+Verdicts: ``PASS``, ``WARN`` (read the details), ``FAIL``, ``INFO`` and ``SKIP``. A FAIL is a statistical
+signal that the published order buys an error drop no permutation does, strong enough to take to the model's
+authors and to a maintainer; it is not proof of leakage by itself, and ``leakage_evidence`` /
+``leakage_datasets`` on a ``ModelDescriptor`` are set by a maintainer after reviewing the report, as for #648.
+The confirmation stage runs by default (``--no-confirm`` skips it, and then no dataset can FAIL on one split).
+The report ends with the candidate ``leakage_datasets`` tuple of the failed datasets and the ``warn_datasets``
+tuple; ``--json`` keeps every error, column order and configuration for a rerun. A fit that raises is a
+``probe`` row (the dataset keeps its order verdict when it has one). Exit code 1 when a dataset failed or a
+fit raised, 2 on a usage error, 0 otherwise.
 
 Run it with ``python -P`` from the repository root (see :mod:`tabarena.tools.audit_warmup`).
 """
@@ -142,6 +150,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
 CHECKS = ("order", "ensemble", "labels", "shuffled", "jitter")
+#: Checks a run makes unless told otherwise. The behaviour probes can only raise a dataset to WARN and cost
+#: more fits than the ``order`` probe, so they are opt-in (``--checks order ensemble labels shuffled jitter``).
+DEFAULT_CHECKS = ("order", "ensemble")
 #: Probes delegated to ``audit_system.probe_dataset``; they raise a dataset to WARN at most.
 SECONDARY_CHECKS = ("labels", "shuffled", "jitter")
 #: Verdict row per dataset, built from the probes above.
@@ -150,11 +161,15 @@ VERDICT_CHECK = "verdict"
 SUPPORT_CHECK = "support"
 
 #: ``d_mean`` an honest model stays within: the largest move on 51 datasets x 9 splits for TabPFN-3.5 and
-#: Kumo Tabular (polish bankruptcy, 0.0088 vs 0.0099, a few samples deciding) in the #648 write-up.
+#: Kumo Tabular (polish bankruptcy, 0.0088 vs 0.0099, a few samples deciding) in the #648 write-up. Those runs
+#: used the released configurations, not augmentation off; the augmentation-off sweep of the PR that added this
+#: tool stayed within it too (largest honest ``d_mean`` 0.22 on anneal is the one exception, which the outlier
+#: rule and the confirmation handle). Provisional.
 ORDER_LOG_RATIO_WARN = 0.12
 #: ``d_low`` a FAIL needs: between the strongest honest case (TabPFN-3 on anneal, d_low 0.14 over 30 splits,
 #: an honest preference for the curated column order) and the weakest proven case (LimiX-2 on
-#: blood-transfusion-service-center, 0.1770 vs 0.2604 over 30 splits, d_low 0.35).
+#: blood-transfusion-service-center, 0.1770 vs 0.2604 over 30 splits, d_low 0.36). Both cases were known when
+#: the floor was set, so it separates them by construction; it has not been checked on a held-out positive.
 ORDER_LOG_RATIO_FAIL = 0.25
 #: MADs above the model's own median ``d_mean`` (over the run's datasets) for a dataset to stand out.
 ORDER_MAD_MULTIPLIER = 3.0
@@ -436,7 +451,10 @@ def _constant(hyperparameters: dict, note: str) -> Callable[[str], AugmentationO
 #: ``MethodMetadata.method`` to the hyperparameters that turn the test-time augmentation off. Each entry
 #: names a knob the wrapper forwards to the library (checked against the wrapper and the pinned library).
 AUGMENTATION_OFF: dict[str, Callable[[str], AugmentationOff]] = {
+    # ``LimiX2Model`` is registered under its current checkpoint's method (``LimiX-2-1016``); ``LimiX-2`` is the
+    # first, leaked checkpoint (``extra_hyperparameters={"model_path": ...}`` runs it through the same class).
     "LimiX-2": _limix_2_off,
+    "LimiX-2-1016": _limix_2_off,
     # ``TabPFN3Model`` forwards every hyperparameter to ``TabPFNClassifier`` / ``TabPFNRegressor``;
     # ``ModelInterfaceConfig.FEATURE_SHIFT_METHOD`` takes ``"shuffle"``, ``"rotate"`` or ``None``.
     "TabPFN-3": _constant(
@@ -837,9 +855,7 @@ def _order_summary(stats: dict, err: dict[str, dict[str, float]]) -> str:
     )
 
 
-def probe_ensemble(
-    mua_released: ModelUnderAudit, dataset: DatasetSplits, order_result: CheckResult, *, seed: int
-) -> CheckResult:
+def probe_ensemble(mua_released: ModelUnderAudit, dataset: DatasetSplits, order_result: CheckResult) -> CheckResult:
     """One fit with the released configuration on the published order of the first split, against the
     augmentation-off error of ``order_result`` on that split.
     """
@@ -896,7 +912,10 @@ def calibrate_order(
     confirmed = set(confirmed)
     by_type: dict[str, list[float]] = {}
     for r in order:
-        by_type.setdefault(problem_types.get(r.dataset, ""), []).append(r.details["d_mean"])
+        # A confirmed dataset enters the pool with its screen value (same orders and splits as the others).
+        by_type.setdefault(problem_types.get(r.dataset, ""), []).append(
+            r.details.get("screen_d_mean", r.details["d_mean"])
+        )
     pooled = [d for ds in by_type.values() for d in ds]
     calibration: dict[str, Any] = {"n_datasets": len(pooled), "by_problem_type": {}, "pooled": None}
     if len(pooled) >= CALIBRATION_MIN_DATASETS:
@@ -1002,14 +1021,15 @@ def audit_contamination(
     model: str | type,
     *,
     datasets: Sequence[str | ProbeData] = ("all",),
-    checks: Sequence[str] = CHECKS,
+    checks: Sequence[str] = DEFAULT_CHECKS,
     splits: Sequence[int] | str = (0,),
     n_random_orders: int = ORDER_N_RANDOM,
     n_shuffles: int = SHUFFLED_N,
-    confirm: bool = False,
+    confirm: bool = True,
     config: str = "off",
     hyperparameters_off: dict | None = None,
     hyperparameters_released: dict | None = None,
+    extra_hyperparameters: dict | None = None,
     num_gpus: float = 1,
     num_cpus: int | None = None,
     seed: int = 0,
@@ -1022,6 +1042,8 @@ def audit_contamination(
     """Run the audit and return every check result plus one ``verdict`` row per dataset.
 
     ``model`` is a registry name or a model class (then ``hyperparameters_off`` is what the class runs with).
+    ``extra_hyperparameters`` are merged on top of both configurations (e.g. ``{"model_path": ...}`` to audit
+    another checkpoint through the registered wrapper).
     ``datasets`` are specs (see the module docstring) or ``ProbeData`` objects, grouped into datasets by name.
     A dataset whose problem type the model class does not declare in ``_supported_problem_types`` is not fitted
     and gets a ``support`` SKIP row. ``meta`` (optional) collects what the JSON records: the configurations, the
@@ -1075,17 +1097,21 @@ def audit_contamination(
     ]
 
     # The two configurations. Augmentation off depends on the problem type (LimiX has one config per task).
-    released = dict(hyperparameters_released or {})
+    extra = dict(extra_hyperparameters or {})
+    released = {**(hyperparameters_released or {}), **extra}
     offs: dict[str, AugmentationOff] = {}
 
     def off_for(problem_type: str) -> AugmentationOff:
         if problem_type not in offs:
             if hyperparameters_off is not None:
-                offs[problem_type] = AugmentationOff(dict(hyperparameters_off), "user")
+                off = AugmentationOff(dict(hyperparameters_off), "user")
             elif method is None:
-                offs[problem_type] = AugmentationOff({}, "user", "model class given directly")
+                off = AugmentationOff({}, "user", "model class given directly")
             else:
-                offs[problem_type] = augmentation_off(method, model_cls, problem_type)
+                off = augmentation_off(method, model_cls, problem_type)
+            if extra:
+                off = AugmentationOff({**off.hyperparameters, **extra}, off.source, off.note)
+            offs[problem_type] = off
         return offs[problem_type]
 
     def mua_for(dataset: DatasetSplits, which: str) -> ModelUnderAudit:
@@ -1180,6 +1206,9 @@ def audit_contamination(
                 finally:
                     mua.cleanup()
                     calls += mua.calls
+                screen = next(r for r in results if r.check == "order" and r.dataset == g.name)
+                # The calibration pool compares like with like: the screen's d_mean, not the rerun's.
+                rerun.details["screen_d_mean"] = screen.details.get("screen_d_mean", screen.details["d_mean"])
                 results = [r for r in results if not (r.check == "order" and r.dataset == g.name)] + [rerun]
                 confirmed.add(g.name)
             calibration = calibrate_order(results, problem_types, confirmed=confirmed, no_calibration=no_calibration)
@@ -1222,7 +1251,7 @@ def audit_contamination(
             log(f"--- ensemble probe on {g.name}: one fit with the released configuration")
             mua = mua_for(g, "released")
             try:
-                results.append(probe_ensemble(mua, g, order_result, seed=seed))
+                results.append(probe_ensemble(mua, g, order_result))
             except Exception as exc:
                 results.append(
                     CheckResult(
@@ -1313,12 +1342,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--datasets", nargs="+", default=["all"], help="TabArena-v0.1 names, 'all', openml:<id>, csv:<path>:<target>."
     )
-    parser.add_argument("--checks", nargs="+", default=list(CHECKS), choices=CHECKS)
+    parser.add_argument(
+        "--checks",
+        nargs="+",
+        default=None,
+        choices=CHECKS,
+        help="Default: order ensemble (order alone with --config released).",
+    )
     parser.add_argument("--splits", nargs="+", default=["0"], help="Split indices (n_folds * repeat + fold) or 'all'.")
     parser.add_argument("--random-orders", type=int, default=ORDER_N_RANDOM, help="Random column orders in the screen.")
     parser.add_argument("--shuffles", type=int, default=SHUFFLED_N, help="Label shuffles the shuffled probe averages.")
     parser.add_argument(
-        "--confirm", action="store_true", help="Rerun suspect datasets with more orders on every split."
+        "--confirm",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Rerun suspect datasets with more orders on every split (default on; a FAIL needs it on one split).",
     )
     parser.add_argument(
         "--config", choices=("off", "released"), default="off", help="Augmentation off (default) or as released."
@@ -1327,6 +1365,11 @@ def main(argv: list[str] | None = None) -> int:
         "--hyperparameters-off", default=None, help="JSON replacing the augmentation-off hyperparameters."
     )
     parser.add_argument("--hyperparameters-released", default=None, help="JSON replacing the registry default (empty).")
+    parser.add_argument(
+        "--extra-hyperparameters",
+        default=None,
+        help='JSON merged into both configurations, e.g. \'{"model_path": "/path/to/other.ckpt"}\'.',
+    )
     parser.add_argument("--num-gpus", type=float, default=1)
     parser.add_argument("--num-cpus", type=int, default=None)
     parser.add_argument("--seed", type=int, default=None, help="Default: a fresh seed, printed for reruns.")
@@ -1350,6 +1393,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(err))
         return 2
 
+    if args.checks is None:
+        args.checks = [c for c in DEFAULT_CHECKS if args.config == "off" or c != "ensemble"]
     seed = args.seed if args.seed is not None else int(time.time()) % 2**31
     info = resolve_model(args.model)
     model_cls = info.model_cls
@@ -1364,6 +1409,7 @@ def main(argv: list[str] | None = None) -> int:
         "n_random_orders": args.random_orders,
         "n_shuffles": args.shuffles,
         "confirm": args.confirm,
+        "extra_hyperparameters": json.loads(args.extra_hyperparameters) if args.extra_hyperparameters else None,
         "splits": splits,
         "max_train_rows": args.max_train_rows,
         "max_test_rows": args.max_test_rows,
@@ -1386,6 +1432,7 @@ def main(argv: list[str] | None = None) -> int:
         config=args.config,
         hyperparameters_off=json.loads(args.hyperparameters_off) if args.hyperparameters_off else None,
         hyperparameters_released=json.loads(args.hyperparameters_released) if args.hyperparameters_released else None,
+        extra_hyperparameters=json.loads(args.extra_hyperparameters) if args.extra_hyperparameters else None,
         num_gpus=args.num_gpus,
         num_cpus=args.num_cpus,
         seed=seed,
@@ -1401,7 +1448,9 @@ def main(argv: list[str] | None = None) -> int:
     if raised:
         summary += f", {raised} fit(s) raised"
     print(f"audit_contamination summary: {summary}")
-    print(f"leakage_datasets={leakage_tuple(results)!r}")
+    print(
+        f"leakage_datasets={leakage_tuple(results)!r}  # candidates: a maintainer reviews the report before setting them"
+    )
     print(f"warn_datasets={leakage_tuple(results, WARN)!r}")
     if args.json:
         _write_json(results, args.json, meta)

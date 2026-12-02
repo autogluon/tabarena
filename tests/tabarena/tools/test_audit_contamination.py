@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from tabarena.tools.audit_contamination import (
+    AUGMENTATION_OFF,
     FAIL,
     INFO,
     PASS,
@@ -300,6 +301,16 @@ def test_strip_limix_config_keeps_order_preserving_members():
         strip_limix_config(regression, classification=True)
 
 
+def test_augmentation_off_covers_the_registered_limix_method():
+    """``LimiX2Model`` is registered under its current checkpoint's method; both names get the #648 recipe."""
+    from tabarena.models import get_model_registry
+
+    methods = [m for m, info in get_model_registry().items() if info.model_cls.__name__ == "LimiX2Model"]
+    assert methods
+    for method in [*methods, "LimiX-2"]:
+        assert AUGMENTATION_OFF[method] is AUGMENTATION_OFF["LimiX-2-1016"]
+
+
 def test_augmentation_off_registry_and_fallback():
     off = augmentation_off("TabPFN-3", _HonestModel, "binary")
     assert off.source == "registry"
@@ -400,10 +411,56 @@ def test_order_memorizer_fails_only_the_memorized_dataset():
     assert leakage_tuple(results) == ("synth-b",)
 
 
+def test_order_memorizer_fails_with_the_default_settings():
+    """The confirmation stage runs by default, so the documented command can reach FAIL on one split."""
+    datasets = _five_datasets()
+    _memorize(_OrderMemorizer, datasets[1], as_received=True)
+    results = audit_contamination(_OrderMemorizer, datasets=datasets, num_gpus=0, seed=3)
+    assert leakage_tuple(results) == ("synth-b",)
+    assert {r.check for r in results} <= {
+        "order",
+        "ensemble",
+        "calibration",
+        VERDICT_CHECK,
+    }  # behaviour probes are opt-in
+
+
+def test_confirmed_dataset_enters_the_calibration_with_its_screen_value():
+    datasets = _five_datasets()
+    _memorize(_OrderMemorizer, datasets[1], as_received=True)
+    meta: dict = {}
+    results = audit_contamination(_OrderMemorizer, datasets=datasets, checks=("order",), num_gpus=0, seed=3, meta=meta)
+    rerun = _by_check(results, "order")["synth-b"]
+    assert rerun.details["n_orders"] == 11
+    assert "screen_d_mean" in rerun.details
+    others = [r.details["d_mean"] for name, r in _by_check(results, "order").items() if name != "synth-b"]
+    pooled = [*others, rerun.details["screen_d_mean"]]
+    assert meta["calibration"]["pooled"]["median_d"] == pytest.approx(float(np.median(pooled)))
+
+
+def test_extra_hyperparameters_reach_both_configurations():
+    datasets = _five_datasets()
+    _memorize(_OrderMemorizer, datasets[1], as_received=True)
+    meta: dict = {}
+    audit_contamination(
+        _OrderMemorizer,
+        datasets=datasets,
+        hyperparameters_off={"a": 1},
+        extra_hyperparameters={"model_path": "/x.ckpt"},
+        num_gpus=0,
+        seed=3,
+        meta=meta,
+    )
+    assert meta["hyperparameters_off"]["binary"] == {"a": 1, "model_path": "/x.ckpt"}
+    assert meta["hyperparameters_released"] == {"model_path": "/x.ckpt"}
+
+
 def test_order_memorizer_without_confirmation_is_a_warning():
     datasets = _five_datasets()
     _memorize(_OrderMemorizer, datasets[1], as_received=True)
-    results = audit_contamination(_OrderMemorizer, datasets=datasets, checks=("order",), num_gpus=0, seed=3)
+    results = audit_contamination(
+        _OrderMemorizer, datasets=datasets, checks=("order",), confirm=False, num_gpus=0, seed=3
+    )
     assert _by_check(results, "order")["synth-b"].verdict == WARN
     assert "--confirm" in _by_check(results, "order")["synth-b"].summary
     assert leakage_tuple(results) == ()
@@ -498,10 +555,10 @@ def test_ensemble_probe_warns_when_stripping_helps():
     _memorize(_OrderMemorizer, data, as_received=True)
     off = probe_order(ModelUnderAudit(_OrderMemorizer, num_gpus=0), group, n_random=1, seed=1)
     released = ModelUnderAudit(_HonestModel, num_gpus=0)  # the "released" model forgets: its error is honest
-    result = probe_ensemble(released, group, off, seed=1)
+    result = probe_ensemble(released, group, off)
     assert result.verdict == WARN
     assert result.details["d"] > 1.0
-    same = probe_ensemble(ModelUnderAudit(_OrderMemorizer, num_gpus=0), group, off, seed=1)
+    same = probe_ensemble(ModelUnderAudit(_OrderMemorizer, num_gpus=0), group, off)
     assert same.verdict == INFO
 
 
