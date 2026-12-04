@@ -201,8 +201,16 @@ class FirePFNModel(AbstractTorchModel):
 
     def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
         import numpy as np
+        import pandas as pd
 
         X = super()._preprocess(X, **kwargs)
+        # Developer fix (firepfn 0.0.1a0): the library's ordinal encoder indexes an empty level array for a
+        # category column without categories (`encoding._OrdinalEncoder.transform`, IndexError), which BeyondArena's
+        # audiology_diagnosis reaches. Such a column can only hold missing values, so dropping it loses nothing. The
+        # encoder could skip the lookup when a column has no levels.
+        empty = [c for c in X.columns if isinstance(X[c].dtype, pd.CategoricalDtype) and len(X[c].cat.categories) == 0]
+        if empty:
+            X = X.drop(columns=empty)
         numeric = X.select_dtypes(include="number")
         if numeric.empty or not np.isinf(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
             return X
