@@ -18,7 +18,11 @@ from typing import TYPE_CHECKING, Self
 
 import yaml
 
-from tabarena.models._method_metadata import MethodMetadata, charge_prediction_to_train_time
+from tabarena.models._method_metadata import (
+    MethodMetadata,
+    charge_prediction_to_train_time,
+    collapse_to_system_rows,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -243,7 +247,10 @@ class InMemoryMethodMetadata(MethodMetadata):
     # ------------------------------------------------------------------ in-memory artifacts
     # `download` is accepted for signature parity with `MethodMetadata`; there is nothing to fetch.
     def load_results(self, download: str | bool = "auto") -> pd.DataFrame:
-        return self._results.copy(deep=True)
+        results = self._results.copy(deep=True)
+        if self.is_config_system:
+            results = collapse_to_system_rows(results, display_name=self.display_name)
+        return results
 
     def load_model_results(self, download: str | bool = "auto") -> pd.DataFrame:
         return self._results.copy(deep=True)

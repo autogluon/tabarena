@@ -900,7 +900,8 @@ class AbstractArenaContext:
         method_rename_map = dict()
         method_metadatas = self.method_metadata_collection.method_metadata_lst
         for m in method_metadatas:
-            if m.method_type == "config":
+            # A config-system's rows already carry its display name (`collapse_to_system_rows`).
+            if m.method_type == "config" and not m.is_config_system:
                 display_name = m.display_name
                 if display_name is not None:
                     if m.config_type in method_rename_map:
@@ -924,6 +925,8 @@ class AbstractArenaContext:
         for m in self.method_metadata_collection.method_metadata_lst:
             if not m.display_name:
                 continue
+            if m.is_config_system:
+                continue  # its rows already carry the display name (`collapse_to_system_rows`)
             if m.method_type == "config" and m.config_type and m.config_type != m.display_name:
                 for suffix in suffixes:
                     rename_map[f"{m.config_type}{suffix}"] = f"{m.display_name}{suffix}"
@@ -1049,7 +1052,7 @@ class AbstractArenaContext:
         value = method.validation_protocol
         if value is None:
             return "unrecorded"
-        if value == "system" or (method.method_class == "system" and method.method_type != "portfolio"):
+        if value == "system" or not method.follows_model_protocol:
             return "system"
         reference = self._reference_validation_protocol()
         if reference is None:
@@ -2774,7 +2777,8 @@ class AbstractArenaContext:
             method_metadata_lst = self.method_metadata_collection.method_metadata_lst
         df_results_configs_lst = []
         for method_metadata in method_metadata_lst:
-            if method_metadata.method_type == "config":
+            # A config-system is shown as one system result, so its configs are left out of per-config plots.
+            if method_metadata.method_type == "config" and not method_metadata.is_config_system:
                 df_results_configs_lst.append(method_metadata.load_model_results())
         return pd.concat(df_results_configs_lst, ignore_index=True)
 

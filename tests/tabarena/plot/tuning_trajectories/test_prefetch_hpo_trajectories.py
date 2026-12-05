@@ -19,6 +19,7 @@ def test_each_missing_trajectory_is_downloaded_once(tmp_path):
             method=name,
             method_type=method_type,
             has_hpo_trajectories=has_hpo_trajectories,
+            is_config_system=False,
             has_remote_cache=remote,
             path_results_hpo_trajectories=lambda: path,
             method_downloader=lambda: SimpleNamespace(download_results_hpo_trajectories=lambda: downloads.append(name)),

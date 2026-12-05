@@ -139,6 +139,20 @@ def _system_info_of_run(ag_name: str):
     return None
 
 
+def _config_system_metadata_of_run(ag_name: str):
+    """The registered config-system metadata of the model a run's ``ag_name`` names, else ``None``.
+
+    A config-system (``MethodMetadata.config_system``) is registered as a model and run config by config,
+    so its raw results look like any model's; the registry entry says to report it as a system.
+    """
+    from tabarena.models import get_model_registry
+
+    for info in get_model_registry().values():
+        if info.model_cls.ag_name == ag_name and info.method_metadata.is_config_system:
+            return info.method_metadata
+    return None
+
+
 def is_system(name: str) -> bool:
     """Whether ``name`` resolves to a registered system (by method, display or generator name)."""
     return _system_info(name) is not None
@@ -244,6 +258,11 @@ def post_process_to_results(
     # what the leaderboard and figures read off the metadata: that it is a system (family color and
     # entrant pools), its tags (shade), its compute, and whether it fits inside its prediction call.
     systems = {(ma.method_name, ma.suite): _system_info_of_run(ma.ag_name) for ma in method_artifacts if ma.system}
+    config_systems = {
+        (ma.method_name, ma.suite): md
+        for ma in method_artifacts
+        if not ma.system and (md := _config_system_metadata_of_run(ma.ag_name)) is not None
+    }
     for method_results in results.method_results_lst:
         mm = method_results.method_metadata
         key = (mm.method, mm.suite)
@@ -257,6 +276,12 @@ def post_process_to_results(
                 mm.compute = info.method_metadata.compute
                 if info.method_metadata.fits_at_predict and not mm.fits_at_predict:
                     _set_fits_at_predict(method_results)
+        elif (md := config_systems.get(key)) is not None and mm.can_hpo:
+            # Reported as its tuned + ensemble rows only (`MethodResults.get_results`); a one-config run (a
+            # smoke fit) has none and stays a model.
+            mm.method_class = "system"
+            mm.tags = md.tags
+            mm.compute = md.compute
     return results
 
 
