@@ -98,6 +98,7 @@ class LGBMPrepModel(AbstractModel):
             num_cpus=threads,
             num_gpus=0,
             random_seed=self.random_seed,  # the seed TabArena assigns to this bag child
+            num_classes=self.num_classes,  # the bag's class count, not the classes this fold's rows hold
             verbosity=0,
         )
 
