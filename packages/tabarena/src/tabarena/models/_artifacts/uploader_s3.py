@@ -21,8 +21,9 @@ class MethodUploaderS3(MethodUploader):
         s3_bucket: str,
         s3_prefix: str = "cache",
         upload_as_public: bool = False,
+        overwrite: bool = False,
     ):
-        super().__init__(method_metadata, bucket=s3_bucket, prefix=s3_prefix)
+        super().__init__(method_metadata, bucket=s3_bucket, prefix=s3_prefix, overwrite=overwrite)
         self.upload_as_public = upload_as_public
 
     def _make_client(self):

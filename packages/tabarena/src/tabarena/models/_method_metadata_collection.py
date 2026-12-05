@@ -134,7 +134,10 @@ class MethodMetadataCollection:
 
         return pd.DataFrame(info_lst)
 
-    def upload_method_metadata_to_s3(self):
+    def upload_method_metadata_to_s3(self, *, overwrite: bool = False):
+        """Upload the metadata of every method. ``overwrite`` lets a changed metadata file replace the stored
+        one, which is first copied to the store's backup folder.
+        """
         for method_metadata in self.method_metadata_lst:
-            method_uploader = method_metadata.method_uploader()
+            method_uploader = method_metadata.method_uploader(overwrite=overwrite)
             method_uploader.upload_metadata()
