@@ -124,6 +124,15 @@ class TabArenaEvalConfig:
     stays visible even when another method dominates it. Forwarded to
     :meth:`~tabarena.contexts.AbstractArenaContext.compare`'s ``pareto_focus_new_methods``;
     plotting-only, no leaderboard number changes."""
+    exclude_systems: bool = True
+    """If True (default), the arena's systems (AutoGluon, TabPFN-3.5-Thinking, ...) stay out of every
+    number and figure, so the run's methods are compared with individual models only, as the
+    leaderboard's default view does. A run's own method that is a system stays in. Forwarded to
+    :meth:`~tabarena.contexts.AbstractArenaContext.compare`."""
+    exclude_api: bool = True
+    """If True (default), the arena's models and systems behind a closed-source API stay out of every
+    number and figure, as the leaderboard's pools without the API category do. A run's own API
+    method stays in. Forwarded to :meth:`~tabarena.contexts.AbstractArenaContext.compare`."""
 
     @property
     def path_raw(self) -> Path:
@@ -160,6 +169,8 @@ def _compare_subset(
     figure_output_dir: Path,
     figure_file_types: tuple[str, ...] = ("pdf",),
     pareto_focus_new_methods: bool = True,
+    exclude_systems: bool = True,
+    exclude_api: bool = True,
 ):
     """Leaderboard for one subset: the run's registered methods vs the TabArena-v0.1 baselines.
 
@@ -170,7 +181,8 @@ def _compare_subset(
     ``figure_file_types`` selects the figure format(s) to write into the subset dir; each extra
     format re-runs ``compare`` purely to re-emit the same figures in that extension. The leaderboard
     is identical across formats, so the first one computed is returned. ``pareto_focus_new_methods``
-    box-labels the run's methods in the Pareto figures (see :class:`TabArenaEvalConfig`).
+    box-labels the run's methods in the Pareto figures, and ``exclude_systems`` / ``exclude_api`` leave
+    the arena's systems and API methods out of the field (see :class:`TabArenaEvalConfig`).
     """
     from tabarena.evaluation._eval_common import subset_label
 
@@ -182,6 +194,8 @@ def _compare_subset(
             subset=subset or None,
             figure_file_type=figure_file_type,
             pareto_focus_new_methods=pareto_focus_new_methods,
+            exclude_systems=exclude_systems,
+            exclude_api=exclude_api,
         )
         if leaderboard is None:
             leaderboard = result
@@ -265,6 +279,8 @@ def run_eval(config: TabArenaEvalConfig) -> dict[str, pd.DataFrame]:
             figure_output_dir=figure_output_dir,
             figure_file_types=config.figure_file_types(),
             pareto_focus_new_methods=config.pareto_focus_new_methods,
+            exclude_systems=config.exclude_systems,
+            exclude_api=config.exclude_api,
         )
 
         print(f"\n##### Leaderboard [{label}]")
