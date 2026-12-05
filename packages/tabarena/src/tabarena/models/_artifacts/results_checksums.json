@@ -63,6 +63,8 @@
  "artifacts/beyondarena-2026-11-09/methods/TA-Seldon/results/model_results.parquet": "0f593c057f41627bb08291444192cde7",
  "artifacts/beyondarena-2026-11-12/methods/TA-LimiX-2-1016/results/hpo_results.parquet": "8a8910db8e2d57e40fdad80176882994",
  "artifacts/beyondarena-2026-11-12/methods/TA-LimiX-2-1016/results/model_results.parquet": "840b79a773c0ed9ee6f2a51d27c8bbdd",
+ "artifacts/beyondarena-2026-11-30/methods/TA-iLTM/results/hpo_results.parquet": "12cb46140e60426877a86281f3514380",
+ "artifacts/beyondarena-2026-11-30/methods/TA-iLTM/results/model_results.parquet": "6815a9b33b4e863265795c81e79ed0a5",
  "artifacts/tabarena-2025-06-12/methods/AutoGluon_v130/results/model_results.parquet": "3525df816c4fd01467362a8b856b4111",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/hpo_results.parquet": "0cb9272dd7bae3df34b61aa176d9c4e0",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/model_results.parquet": "3877455d95edfe52d8b32e3c97feb4da",

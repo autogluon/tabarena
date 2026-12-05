@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tabarena.models._method_metadata import MethodMetadata
+from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.iltm.hpo import gen_iltm
 from tabarena.models.iltm.model import ILTMModel
@@ -24,21 +24,24 @@ from tabarena.models.iltm.model import ILTMModel
 #   rossmann_store_sales, santander_customer_satisfaction, seismic_bumps, south_africa_coronary_heart_disease,
 #   student_portuguese_performance, thyroid_discordant, wine_quality,
 #   online_shoppers_purchasing_intention_dataset, otto_group_product_classification_challenge
-iltm_method_metadata = MethodMetadata.config(
+iltm_descriptor = ModelDescriptor(
+    display_name="iLTM",
+    compute="gpu",
+    is_bag=True,
+    reference_url="https://arxiv.org/abs/2511.15941",
+    organization="Stanford University",
+    license="Apache-2.0",
+    date_introduced="2025-11",
+)
+
+iltm_method_metadata = iltm_descriptor.method_metadata(
     method="iLTM",
     suite="tabarena-2026-05-13",
     ag_key="TA-ILTM",
     config_default="iLTM_c1_BAG_L1",
-    compute="gpu",
-    is_bag=True,
     cache_type="r2",
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
     date="2026-05-29",
-    date_introduced="2025-11",
-    reference_url="https://arxiv.org/abs/2511.15941",
-    organization="Stanford University",
-    license="Apache-2.0",
-    display_name="iLTM",
 )
 
 
