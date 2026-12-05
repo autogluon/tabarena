@@ -47,7 +47,9 @@ def test_build_scatter_explorer(tmp_path):
     assert f"--fam-foundation-edge: {edge};" in html
     assert "const edge = on ? famEdge(p) : null;" in html
     # The system shades get the same color and edge pair.
-    assert f"--fam-system-api: {SYSTEM_SHADE_COLORS['closed-source-api']};" in html
+    assert f"--fam-system-llm: {SYSTEM_SHADE_COLORS['with-llm']};" in html
+    # A closed-source API is no shade; its marks get the dashed outline instead.
+    assert "--fam-system-api" not in html
 
 
 def test_time_axes_are_offered_on_a_grouped_selector(tmp_path):

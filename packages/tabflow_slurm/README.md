@@ -145,7 +145,7 @@ With `SkyPilotSetup` the lower half becomes:
 ```
                        prints:  sky check gcp
                                 sky jobs launch -y -d -n <launch_id> --num-jobs N <job.yaml>
-                                (pool mode: sky jobs pool apply / pool status first, pool down after)
+                                (pool mode: sky jobs pool apply first, pool down after)
                                           │  you run this
                                           ▼
                        N managed jobs, each a spot VM (or a pool worker):
@@ -262,7 +262,9 @@ Knobs: `bucket` / `prefix` (defaults to the org's EU sky-cache bucket and `<user
 `api_server_endpoint` (printed as an export; unset means the shell must provide it), `dataset_cache_uri` /
 `weights_cache_uri` / `seed_dataset_cache` / `seed_model_weights` (the static cache above; `weights_cache_uri`
 defaults to `dataset_cache_uri` and keeps the weights in the shared cache when the datasets go to a private prefix), `infra` (unset by
-default: the shared server's admin policy expands the regions and rejects an explicit one), `workers`
+default: the shared server's admin policy orders the spot zones by expected uptime, then price; a region
+string or a tuple of regions, rendered as `any_of`, pins the pool to cheaper spot regions for short items,
+see the benchmark-model skill's "Spot region"), `workers`
 (concurrent worker jobs, the `%N` analogue, and the pool size), `use_pool` / `pool_name`,
 `gpu_accelerator` (`RTXPRO6000:1`, a `g4-standard-48` with 96 GB VRAM, 48 vCPU, 180 GB RAM; pair with
 `fake_memory_for_estimates=96`),

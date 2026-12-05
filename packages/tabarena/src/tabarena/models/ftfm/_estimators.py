@@ -16,6 +16,10 @@ slices need no copy of their own.
 fitted contexts, about 68 KB per support row per ensemble member, which only the next predictions
 read. A bagged fold model predicts its out-of-fold rows once and is dropped, so it keeps the support
 rows instead and builds the contexts inside that predict, releasing them right after.
+
+With more than ten classes the library fits one sibling ensemble per codeword, each a shallow copy of
+the parent. The copy carries the kept support rows along, so ``_ecoc_sibling`` drops them: a sibling
+is fitted on its codeword's labels and must not refit on the original classes when it predicts.
 """
 
 from __future__ import annotations
@@ -34,6 +38,11 @@ class FTFMClassifier(_FTFMEnsembleClassifier):
         self.member._ensure_model()
         self.deferred_support_ = (X, y)
         return self
+
+    def _ecoc_sibling(self, word: int) -> FTFMClassifier:
+        sibling = super()._ecoc_sibling(word)
+        sibling.__dict__.pop("deferred_support_", None)
+        return sibling
 
     def predict_proba(self, X, batch_size=None):
         support = getattr(self, "deferred_support_", None)

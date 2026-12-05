@@ -34,6 +34,764 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-01 — beyondarena_tabpfn4thinking_core2k_01122026
+
+- **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c2`: `{"model_version": "v4", "effort": "max"}`)
+  on BeyondArena `core2k`, 142 datasets, 2000 items
+- **Git SHA:** `5cfe5c38` on the local branch `add-tabpfn-4-e2e` plus the then uncommitted Prior Labs layout as
+  committed in `68d44e8c` (merged in #767), run from the detached worktree `../tabarena-run-tabpfn4thinking` with
+  tabpfn-client 0.11.2, venv `~/.venvs/tabarena_tabpfn4thinking_01122026`.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** BeyondArena run of TabPFN v4 in thinking mode through Prior Labs' API, the counterpart of the TabArena
+  run `tabpfn4thinking_01122026`, at effort max with the 8 h time limit for systems (sent as `thinking_timeout_s`;
+  the API caps max at 16 h).
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`), the concurrency Prior Labs allowed at each
+  point. Job 1500404 (2026-12-01 12:38 to 13:45 UTC, 50 in flight): 1636 OK, cancelled before Prior Labs' production
+  deploy; no item was in flight during it. Job 1505618 (14:08 to 17:56 UTC, 15 in flight) ran the other 364: 361 OK,
+  3 failed after about 3 h with a server-side `FitFailedError` (home_credit_default_stability_1m r0,
+  ieee_fraud_detection r0 and r1). A second server deploy at 16:52 UTC stalled the service until about 17:15 UTC;
+  the 21 items in flight at any point of that window (consumer_complaints_1m, lending_club_1m and splits of
+  sf_permit_time, parkinsons_biomedical_voice_measurements, early_learning_predictors and 5g_energy_consumption) were
+  discarded, as Prior Labs advised, and rerun in job 1512581 (21:18 UTC to 00:35 UTC, 21 OK). The three failed
+  items were rerun in job 1512379 (19:19 to 00:25 UTC, 3 OK, the longest 5.1 h). Job 1512578 was a cancelled
+  rerun of all 182 results finished after the deploy, which ran no item to the end. Every result records
+  `model_path="v4_default"`, effort max and the same service version. The key came from `TABPFN_TOKEN` with
+  `TABPFN_CLIENT_DEDUP_DATASETS=false`.
+- **Result:** (`BeyondArenaContext` with the run as an extra method, core2k) #1/48 with the other systems, Elo 1574
+  (+54/-41), ahead of TabPFN-4-Plus (1514) and TabPFN-3.5-Thinking (max) (1504); #1/46 among the models, Elo 1565.
+  #1 on every core2k subset in both pools. Mean 66.5 s train and 23.9 s inference per 1K rows.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-12-01`, method `TabPFN-4-Thinking_max`
+  (`tabpfn_4_thinking_max_metadata` in `systems/tabpfn_thinking/info.py`, 2000 splits, raw included),
+  `verified=True` (signed off by Prior Labs).
+
+```python
+TabArenaBenchmarkPlan(
+    model_jobs=[ModelJob(models=experiment, name="api", resources={"time_limit": 28800})],
+    # experiment: the `TabPFN-4-Thinking_c2` entry of
+    # BeyondArenaExperimentBundle(models=[(gen_tabpfn_4_thinking, 0)], system_experiments=True,
+    #     model_verbosity=2).build_experiments(time_limit=28800)
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    resources_setup=BeyondArenaResourcesSetup(time_limit=28800),
+    benchmark_name="beyondarena_tabpfn4thinking_core2k_01122026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4thinking_01122026/bin/python",
+    ),
+    experiment_bundle=BeyondArenaExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=50, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported; the later
+# jobs reran setup with num_workers=15 (and 3 for the three failed items), which keeps only the missing items.
+```
+
+---
+
+## 2026-12-01 — tabpfn4thinking_01122026
+
+- **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c1`: `{"model_version": "v4", "effort": "xhigh"}`)
+  on all 816 TabArena-v0.1 splits, 816 items
+- **Git SHA:** `5cfe5c38` on the local branch `add-tabpfn-4-e2e` plus the then uncommitted Prior Labs layout (the
+  thinking wrapper as committed in `68d44e8c`, before the TabPFN-4-Plus rename), run from the detached worktree
+  `../tabarena-run-tabpfn4thinking` with tabpfn-client 0.11.2, venv `~/.venvs/tabarena_tabpfn4thinking_01122026`.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** TabArena run of TabPFN v4 in thinking mode through Prior Labs' API on its launch day; the BeyondArena
+  run with effort max is `beyondarena_tabpfn4thinking_core2k_01122026`.
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=50`, the concurrency Prior Labs
+  allowed that morning), 1 h time limit sent as `thinking_timeout_s` (the API caps xhigh at 4 h). Job 1495674
+  (2026-12-01 11:06 to 12:01 UTC): 816 of 816 OK, no call retried. Every result records `model_path="v4_default"`,
+  effort xhigh and the same service version. Server-side fit median 30 s, the longest 1361 s; prediction median
+  4.7 s. The key came from `TABPFN_TOKEN` with `TABPFN_CLIENT_DEDUP_DATASETS=false`. Live `audit_system` (effort
+  micro): 17 PASS, one WARN (shuffled labels on blood-transfusion-service-center keep 80% of the skill, seed
+  dependent and the same for TabPFN-4-Plus), `fit-split` PASS for `fits_at_predict=False`.
+- **Result:** (`TabArenaContext` with the run as an extra method, 51 datasets, 125 methods) #1, Elo 2081
+  (+167/-104); binary #1 (2014), multiclass #1 (2212), regression #2 (2500). Mean 35.6 s train and 7.7 s inference
+  per 1K rows.
+- **Upload:** processed and uploaded as suite `tabarena-2026-12-01`, method `TabPFN-4-Thinking_xhigh`
+  (`tabpfn_4_thinking_xhigh_metadata` in `systems/tabpfn_thinking/info.py`, 816 splits, raw included),
+  `verified=True` (signed off by Prior Labs).
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    model_jobs=[ModelJob(models=experiment, name="api", resources={"time_limit": 3600})],
+    # experiment: the `TabPFN-4-Thinking_c1_default` entry of
+    # TabArenaV0pt1ExperimentBundle(models=[(gen_tabpfn_4_thinking, 0)], system_experiments=True,
+    #     model_verbosity=2).build_experiments(time_limit=3600)
+    task_subset=TaskSubset(),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    benchmark_name="tabpfn4thinking_01122026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4thinking_01122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=50, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
+
+## 2026-11-30 — beyondarena_tabpfn4api_system_30112026
+
+- **Model(s):** TabPFN-4 (E2E) (system, config `TabPFN-4-E2E_c1`: `create_default_for_version(ModelVersion.V4)`) on
+  all 2,000 BeyondArena `core2k` splits, 2,000 items
+- **Git SHA:** `9620038a` on the local branch `add-tabpfn-v4-api` (base main `694e52d6`), clean, run from the detached
+  worktree `../tabarena-run-tabpfn4api` with tabpfn-client 0.11.1, venv `~/.venvs/tabarena_tabpfn4api_29112026`. The
+  system code equals `systems/tabpfn_4_api` as merged, up to comments and error messages.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** Pre-launch run of TabPFN v4 end to end through Prior Labs' API (v4 launched 2026-12-01). The pipeline
+  gets the raw table with `group_col` and returns predictions; an API model arm of the same endpoint was run as well
+  (`beyondarena_tabpfn4api_model_30112026`) and parked unhosted.
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=3`, three requests in flight next
+  to 17 of the other arms, 20 allowed in total), the job file interleaved so the tables over 20M cells are spread over
+  the first half of the run. The key came from `TABPFN_TOKEN` in the launching shell (read from the TabPFN-3.5-Thinking
+  run venv's `tabpfn_client` login cache, never written to a file), plus `TABPFN_CLIENT_DEDUP_DATASETS=false`.
+  - Job 1453265 (2026-11-30 21:29 to 21:41 UTC, at `c4e97365`) was cancelled after 21 items, none of them grouped, to
+    rerun the rest with row blocks that keep whole groups in one prediction call (the server computes the group
+    aggregates per call). Job 1453984 (21:42 to 2026-12-01 00:07 UTC, at `9620038a`) ran the other 1,979: 2,000 of
+    2,000 OK, no call retried. 264 items had a group column; none of them needed more than one prediction call.
+  - The server reported tabpfn 10.3.0 with checkpoint `tabpfn-v4-20261116` on all 2,000 splits, and again on
+    2026-12-01 after the launch, before the upload. Server-side prediction median 0.93 s, the longest 781 s.
+- **Result:** (`BeyondArenaContext(extra_methods=..., only_valid_tasks=True)`, 142 datasets, 2,000 splits)
+  - `core2k`, models only: #1 of 46, Elo 1516 (+43/-40). With the hosted systems: #1 of 47, Elo 1518, ahead of
+    TabPFN-3.5-Thinking (max).
+  - Models only, #1 on 14 of 15 slices (small #2): binary 1468, multiclass 1580, regression 1583, tiny 1529, small
+    1646, medium 1634, large 1573 (of 40), iid 1606, temporal 1404, grouped 1402, low-dim 1529, high-dim 1549, text
+    1686, high-cardinality 1544.
+  - Mean 7.5 s train (prediction call included, `fits_at_predict=True`) and 8.1 s inference per 1K rows, wall-clock at
+    the client.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-11-30`, method `TabPFN-4-E2E`
+  (`tabpfn_4_api_beyondarena_metadata` in `systems/tabpfn_4_api/info.py`, 2,000 splits, raw included),
+  `verified=True`.
+- **Renamed 2026-12-01:** the system is TabPFN-4-Plus now (`systems/tabpfn_plus`). The hosted raw results were
+  downloaded, `framework` and the warm-up label renamed from `TabPFN-4-E2E` to `TabPFN-4-Plus` (nothing else changed),
+  processed again and uploaded as method `TabPFN-4-Plus` under the same suite (`tabpfn_4_plus_beyondarena_metadata`);
+  the results table matches the old one apart from the name.
+
+```python
+TabArenaBenchmarkPlan(
+    model_jobs=[ModelJob(models=(gen_tabpfn_4_api, 0), name="api")],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    resources_setup=BeyondArenaResourcesSetup(),
+    benchmark_name="beyondarena_tabpfn4api_system_30112026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4api_29112026/bin/python",
+    ),
+    experiment_bundle=BeyondArenaExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=3, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# The job file was reordered with tmp_scripts/interleave_jobs.py (`..._api_interleaved.json`) before the sbatch,
+# launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
+
+## 2026-11-30 — tabpfn4api_system_30112026
+
+- **Model(s):** TabPFN-4 (E2E) (system, config `TabPFN-4-E2E_c1`: `create_default_for_version(ModelVersion.V4)`) on
+  all 816 TabArena-v0.1 splits, 816 items
+- **Git SHA:** `c4e97365` on the local branch `add-tabpfn-v4-api` (base main `694e52d6`), clean, run from the detached
+  worktree `../tabarena-run-tabpfn4api` with tabpfn-client 0.11.1, venv `~/.venvs/tabarena_tabpfn4api_29112026`.
+  TabArena has no grouped tasks, so the later group-aware row blocks (`9620038a`) do not change this run.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** Pre-launch TabArena run of TabPFN v4 end to end through Prior Labs' API, next to
+  `beyondarena_tabpfn4api_system_30112026` (same notes on the key and the API arm).
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=1`), 1 h time limit. Job
+  1453266 (2026-11-30 21:29 to 2026-12-01 00:00 UTC): 816 of 816 OK, no call retried. The server reported tabpfn
+  10.3.0 with checkpoint `tabpfn-v4-20261116` on all 816 splits. Server-side prediction median 1.1 s, the longest 8 s.
+- **Result:** (`TabArenaContext` with the run as an extra method, 51 datasets, 124 methods) #3, Elo 2007 (+152/-83);
+  binary #3 (1955), multiclass #4 (2074), regression #5 (2398). Mean 1.7 s train (prediction call included) and 1.9 s
+  inference per 1K rows.
+- **Upload:** processed and uploaded as suite `tabarena-2026-11-30`, method `TabPFN-4-E2E`
+  (`tabpfn_4_api_method_metadata` in `systems/tabpfn_4_api/info.py`, 816 splits, raw included), `verified=True`.
+- **Renamed 2026-12-01:** hosted again as method `TabPFN-4-Plus` under the same suite (`tabpfn_4_plus_method_metadata`
+  in `systems/tabpfn_plus/info.py`), the same way as the BeyondArena run above.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    model_jobs=[ModelJob(models=(gen_tabpfn_4_api, 0), name="api", resources={"time_limit": 3600})],
+    task_subset=TaskSubset(),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    benchmark_name="tabpfn4api_system_30112026",
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn4api_29112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(system_experiments=True, model_verbosity=2),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=1, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
+
+## 2026-11-26 — beyondarena_causilo15cat_25112026 (classification rerun)
+
+- **Model(s):** Causilo-1.5 (default config only) on the 1,446 classification items of BeyondArena `core2k`
+- **Git SHA:** `33a48e9f` on `causilo-1.5` (autogluon/tabarena#754), clean. causilo 1.5.1 from PyPI, torch 2.14.1,
+  AutoGluon 1.6.4b20261125, env `e88df49bb1de`.
+- **Validation protocol:** `8x1+tiny5x5<=500+task-specific+adapt-classes`
+- **Purpose:** Classification with the 1.5 preset of 4 members (causilo 1.5.1), replacing the 8-member classification
+  results of the 2026-11-25 run; its 554 regression results are kept, since 1.5.0 and 1.5.1 predict bit-identically at
+  8 members.
+- **Notes:** The 1,446 classification results of the 2026-11-25 run were deleted from the bucket and the workspace
+  before this launch. SkyPilot pool `causilo15c-by-2611` (32 spot RTX PRO 6000 workers, `min_workers: 0`,
+  `max_workers: 32`, `upscale_delay_seconds: 30`, `downscale_delay_seconds: 120` as generated), one item per bundle,
+  `fake_memory_for_estimates=96`. Two launches on the pool: the medium and large tables with a 16 h limit
+  (`beyondarena_causilo15cat_25112026_gpu_16h-20261126-102407-ebcd`, 126 items, launched first), then the rest with
+  4 h (`beyondarena_causilo15cat_25112026_gpu-20261126-102635-3a82`, 1,320 items, launched after the first nine results
+  of the long group, amazon_employee_access among them, matched the other foundation models' errors). Run venv
+  `~/.venvs/tabarena_causilo15_25112026`.
+  - 1,446 of 1,446 items, 0 failed. The short group ran from about 10:40 to 11:25 UTC, the long group to 16:54 UTC.
+    The four long-group jobs still running at about 12:45 were preempted and restarted their items from scratch. The
+    slowest item was home_credit_default_stability_1m (12,852 s fit, 1,698 s predict), then
+    pva_revenue_prediction_kddcup98 (10,457 s) and ieee_fraud_detection (about 7,900 s per split). `audit_warmup
+    --results` over all 2,000: warm-up `ok` on every one, no package imported and no CUDA initialized inside a timed
+    fit or predict.
+- **Result:** Eval (`BeyondArenaContext(only_valid_tasks=True)`, `compare(exclude_systems=True)`, 2,000 splits, 0%
+  imputed for Causilo-1.5), compared with the 45 models of the roster, no system in the field:
+  - `core2k`: rank 1 of 45, Elo 1446 (+49/-49), ahead of Kumo-Tabular (1427), Kumo-Tabular-Medium (1374) and
+    TabPFN-3.5 (1370); Causilo (1.0) is 7th (1320). With 8 members for classification it was rank 1 of 44 at 1438.
+  - Rank 1 on every slice but the large tables: without the large tables 1536, binary 1407, multiclass 1486,
+    regression 1512 (the same results as before), and tiny, small, medium, iid, temporal, grouped, low-dim, high-dim,
+    text and high-cardinality. Large tables: 5 of 39 (1170, behind the tuned and ensembled RealMLP among others).
+  - With the systems in the field (46 methods) it is second on every slice but the large tables, behind
+    TabPFN-3.5-Thinking max, a closed-source API system (`core2k` 1513 against 1449).
+  - Median per 1K rows on `core2k`: 4.15 s train and 0.59 s inference (5.15 s and 0.87 s with 8 members; Kumo-Tabular
+    7.99 / 0.77, TabPFN-3.5 5.72 / 1.31). Figures for 16 slices under
+    `tmp_scripts/eval_output/beyondarena_causilo15cat_25112026/`.
+- **Hosted:** processed and uploaded to r2 on 2026-11-26 as suite `beyondarena-2026-11-26`
+  (`beyond_causilo15_metadata` in `contexts/beyondarena/methods.py`, `verified=True`), all 2,000 results with the
+  regression ones of the 2026-11-25 run.
+
+```python
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_causilo15cat_25112026",
+    model_jobs=[
+        ModelJob(
+            models=[("Causilo-1.5", 0)],
+            name="gpu_16h",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96, "time_limit": 16 * 3600},
+            tasks=TaskSubset(subset=["core2k", "classification", "medium|large"]),
+        ),
+        ModelJob(
+            models=[("Causilo-1.5", 0)],
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96, "time_limit": 4 * 3600},
+            tasks=TaskSubset(subset=["core2k", "classification", "!medium", "!large"]),
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_causilo15_25112026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name="causilo15c-by-2611"),
+).setup_jobs()
+```
+
+---
+
+## 2026-11-26 — causilo15_25112026 (classification rerun)
+
+- **Model(s):** Causilo-1.5 (default config only) on the 594 classification splits of TabArena-v0.1
+- **Git SHA:** `33a48e9f` on `causilo-1.5` (autogluon/tabarena#754), clean. causilo 1.5.1 from PyPI, torch 2.14.1,
+  AutoGluon 1.6.4b20261125, env `e88df49bb1de`.
+- **Validation protocol:** `8x1`
+- **Purpose:** Classification with the 1.5 preset of 4 members, which causilo 1.5.1 and the authors' follow-up on #754
+  make the default for classification (the 2026-11-25 run used 8). Regression keeps 8 members, so the 222 regression
+  results of the 2026-11-25 run are kept: 1.5.0 and 1.5.1 give bit-identical predictions at 8 members on the CPU and on
+  an RTX PRO 6000.
+- **Notes:** The 594 classification results of the 2026-11-25 run were deleted from the bucket and the workspace before
+  this launch. SkyPilot pool `causilo15c-2611` (16 spot RTX PRO 6000 workers, `min_workers: 0`, `max_workers: 16`,
+  `upscale_delay_seconds: 30`, `downscale_delay_seconds: 120` as generated), one item per bundle,
+  `fake_memory_for_estimates=96`, the 1 h default time limit, launch `causilo15_25112026_gpu-20261126-102019-c99a`.
+  The wrapper still shares the network through the registry workaround (`causilo/_estimators.py`): with
+  `SharedWeights` declared on 1.5.1 every saved fit pickled about 1.2 GB of the network's child modules, which
+  autogluon/autogluon#6100 fixes.
+  - 594 of 594 items, 0 failed, about 10:24 to 11:05 UTC; one job recovered from a spot preemption. `audit_warmup
+    --results` over all 816: warm-up `ok` on every one, no package imported and no CUDA initialized inside a timed fit
+    or predict.
+- **Result:** Eval over all 816 splits (594 new classification, 222 regression from the 2026-11-25 run), nothing
+  imputed for Causilo-1.5:
+  - Full: rank 1 of 123, Elo 2044 (+166/-104), ahead of LimiX-2 (2016) and TabPFN-3.5-Thinking xhigh (2009); Causilo
+    (1.0) is at 1783. With 8 members for classification it was 2053 of 121.
+  - Binary: rank 1 of 121 (1967; 1977 with 8 members). Multiclass: rank 2 of 121 (2119, tied with TabPFN-3.5-Thinking
+    xhigh at 2119; 2140 and rank 1 with 8 members). Regression: rank 1 of 119 (2577, the same results as before).
+  - Median per 1K rows: 0.88 s train and 0.27 s inference (1.16 s and 0.43 s with 8 members).
+- **Hosted:** processed and uploaded to r2 on 2026-11-26 as suite `tabarena-2026-11-26` (`causilo15_method_metadata`
+  in `models/causilo/info.py`, `verified=True`), all 816 results with the regression ones of the 2026-11-25 run.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="causilo15_25112026",
+    model_jobs=[
+        ModelJob(
+            models=("Causilo-1.5", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(subset="classification"),  # the classification rerun; regression results are kept
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_causilo15_25112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=16, use_pool=True, pool_name="causilo15c-2611"),
+).setup_jobs()
+```
+
+---
+
+## 2026-11-25 — beyondarena_causilo15cat_25112026
+
+- **Model(s):** Causilo-1.5 (default config only, no search space), the 2,000 splits of the BeyondArena `core2k`
+  protocol at every table size
+- **Git SHA:** `820ff642` on `causilo-1.5` (autogluon/tabarena#754), clean; causilo 1.5.0, PyPI torch 2.14.1 (CUDA 13.0
+  build) with triton 3.8.0, AutoGluon 1.6.4b20261125 from PyPI. The wrapper defaults to `max_context=200_000`: on
+  tables above 200k training rows each of the 8 members samples its own 200k-row context (the authors' BeyondArena
+  setting); smaller tables use the full context.
+- **Validation protocol:** BeyondArena `8x1+tiny5x5<=500+task-specific+adapt-classes`
+- **Purpose:** First BeyondArena run of Causilo-1.5, next to the TabArena run below.
+- **Notes:** SkyPilot pool `causilo15-bycat-2511` (32 spot RTX PRO 6000 workers, env `94e2c8afe603`), one item per
+  bundle, `fake_memory_for_estimates=96`, the pool YAML edited for the admin policy as in the TabArena run. Two launches
+  on the pool, the long group first: `..._gpu_16h-20261125-214946-d1c1` (medium and large tables, 184 items, 16 h
+  limit) and `..._gpu-20261125-215129-baf8` (tiny and small tables, 1,816 items, BeyondArena's 4 h default), the
+  time-limit split of the TFM, Kumo-Tabular and Seldon campaigns. The short group was launched after the long group's
+  first nine results, amazon_employee_access among them, were checked. Run venv `~/.venvs/tabarena_causilo15_25112026`.
+  - Two earlier launches were cancelled and their results must not be used: `beyondarena_causilo15_25112026` (code
+    `456ec378`) and `beyondarena_causilo15fix_25112026` (`b28ec798`). Causilo-1.5 predicted a constant on
+    amazon_employee_access (AUC error 0.5 on every split). The wrapper gives integer category labels string labels (the
+    1.5 runtime interpolates numeric categories) and decided per call from the dtype; BeyondArena's preprocessing keeps a
+    dataset's integer IDs and hands fit an `int64` index but predict an `object` index of Python ints for the same
+    column, so fit saw string labels and predict raw ints, and every category was unseen. A full BeyondArena item on
+    the CPU reproduced it (validation AUC 0.526) and confirmed the fix (`820ff642`, the labelled columns are decided at
+    fit: AUC 0.874 with one member). TabArena's category dtypes are `int64` at fit and predict, so the TabArena run is
+    unaffected. The stale outputs of both launches are still in the bucket and the workspace.
+  - 2,000 of 2,000 items, 0 failed, 0 recoveries. The short group ran from about 22:45 to 00:00 UTC; the long group
+    ended at 09:33 UTC on 2026-11-26. The slowest items were the 1M-row tables: maps_router_eta_1m took 36,071 s to fit,
+    35,003 s of it on the out-of-fold predictions (Causilo 1.0 took 5.6 h on it, TabPFN-3.5 7.4 h). `audit_warmup
+    --results`: warm-up `ok` on all 2,000, no package imported and no CUDA initialized inside the timed sections.
+- **Result:** Eval (`BeyondArenaContext(only_valid_tasks=True)`, 44 methods, 0% imputed for Causilo-1.5):
+  - `core2k`: rank 1 of 44, Elo 1438 (+54/-46), ahead of Kumo-Tabular (1425), Kumo-Tabular-Medium (1372) and
+    TabPFN-3.5 (1369); Causilo (1.0) is 7th (1318). The authors reported 1446 for one fit per split without bagging.
+  - Without the large tables: rank 1 (1525). Binary 1 (1386), multiclass 1 (1502), regression 1 (1510); tiny, small,
+    iid, temporal, grouped, low-dim, high-dim and text 1; medium and high-cardinality 2 (behind Kumo-Tabular); large
+    6 of 38 (1169, behind the tuned and ensembled RealMLP, GBM and TabM and Kumo-Tabular).
+  - Median per 1K rows on `core2k`: 5.15 s train and 0.87 s inference (Kumo-Tabular 7.99 / 0.77, TabPFN-3.5
+    5.72 / 1.31). Figures for 16 slices under `tmp_scripts/eval_output/beyondarena_causilo15cat_25112026/`.
+
+```python
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_causilo15cat_25112026",
+    model_jobs=[
+        ModelJob(
+            models=[("Causilo-1.5", 0)],
+            name="gpu_16h",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96, "time_limit": 16 * 3600},
+            tasks=TaskSubset(subset=["core2k", "medium|large"]),
+        ),
+        ModelJob(
+            models=[("Causilo-1.5", 0)],
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96, "time_limit": 4 * 3600},
+            tasks=TaskSubset(subset=["core2k", "!medium", "!large"]),
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_causilo15_25112026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name="causilo15-bycat-2511"),
+).setup_jobs()
+# The generated pool YAML then edited to pool: {min_workers: 0, max_workers: 32, upscale_delay_seconds: 30,
+# downscale_delay_seconds: 120} for the admin policy.
+```
+
+---
+
+## 2026-11-25 — causilo15_25112026
+
+- **Model(s):** Causilo-1.5 (default config only, no search space) on all 816 TabArena-v0.1 splits
+- **Git SHA:** `e1f10c26` on `causilo-1.5`, the head of autogluon/tabarena#754 at the launch, clean. causilo 1.5.0 from
+  PyPI (checkpoint `nums-ai/causilo-1.5@4ca2275b`, public), PyPI torch 2.14.1 (CUDA 13.0 build) with triton 3.8.0,
+  AutoGluon 1.6.4b20261125 from PyPI. The later commits of #754 (`456ec378` the 200k-row `max_context` default,
+  `b28ec798` and `820ff642` the category labels) do not change a TabArena fit: the largest TabArena training split has
+  100k rows, and TabArena's category dtypes are the same `int64` codes at fit and predict.
+- **Validation protocol:** `8x1`
+- **Purpose:** First maintainer run of Causilo-1.5 (Nums AI), added next to Causilo in #754.
+- **Notes:** SkyPilot pool `causilo15-2511` (16 spot RTX PRO 6000 workers, `g4-standard-48`, env `7e7d53a60428`), one
+  item per bundle, `fake_memory_for_estimates=96`, the 1 h default time limit. The generated pool YAML (`workers: 16`)
+  was edited to `min_workers: 0`, `max_workers: 16`, `upscale_delay_seconds: 30`, `downscale_delay_seconds: 120` for
+  the admin policy; one job was launched first and its first result checked (warm-up `ok`, registry 1 miss in the
+  warm-up and 9 hits in the timed fits), then the other 15 under the same launch
+  (`causilo15_25112026_gpu-20261125-201826-0f7d`). Run venv `~/.venvs/tabarena_causilo15_25112026`.
+  - Before the launch: the add-model review (three reviewer lenses on the wrapper and causilo 1.5.0; findings fixed in
+    #754), and on one RTX PRO 6000 the registry fit, shared-weights and warm-up-coverage tests, the model's tests and
+    1.0.2 against 1.5.0 with `model_version="1.0"` (bit-identical on 9 fits). On the CPU: the smoke fit (52 s),
+    `audit_pickle`, `audit_transduction` and `audit_warmup`, all OK. The wrapper shares the 1.5 network per process
+    through a developer fix (`causilo/_estimators.py`), since causilo 1.5.0 has no loader `SharedWeights` can take over.
+  - 816 of 816 items, 0 failed, 0 recoveries, from about 20:22 to 21:19 UTC. The warm-up audit over the results found
+    816 of 816 warm-ups ok and no import or CUDA initialization inside a timed fit or predict.
+  - Reproduction: every one of the 51 datasets within 2% of the authors' mean errors at
+    `nums-ai/causilo-1.5@4ca2275b/benchmarks/tabarena/dataset-results.csv` (8 members), median relative difference
+    0.05%. The authors fixed `random_state=42` for every fold; this run takes the bag's per-fold seeds.
+- **Result:**
+  - Full: Causilo-1.5 rank 1 of 121, Elo 2053 (+169/-102), ahead of LimiX-2 (2015) and Kumo-Tabular (1992); Causilo
+    (1.0) is at 1786. Nothing imputed. The authors reported 2037 on their board.
+  - Binary: rank 1 of 119 (1977). Multiclass: rank 1 of 119 (2140). Regression: rank 1 of 117 (2569).
+  - Median per 1K rows: 1.16 s train and 0.43 s inference (authors: 1.27 s and 0.45 s).
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="causilo15_25112026",
+    model_jobs=[
+        ModelJob(
+            models=("Causilo-1.5", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),  # the full task set, all splits
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_causilo15_25112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=16, use_pool=True, pool_name="causilo15-2511"),
+).setup_jobs()
+# The generated pool YAML then edited to pool: {min_workers: 0, max_workers: 16, upscale_delay_seconds: 30,
+# downscale_delay_seconds: 120} for the admin policy.
+```
+
+---
+
+## 2026-11-25 — tabsil_25112026
+
+- **Model(s):** TabSil (default config only, no search space) on all 816 TabArena-v0.1 splits, 816 items
+- **Git SHA:** `37b393b2` on `pr-753-add-tabsil`, the head of autogluon/tabarena#753 after the maintainers took it
+  over: the authors' `1360e0e8` plus `f87f9f75` (the fixes below) and a merge of `main` at `cf2c145f`, clean.
+  tabsil 0.1.0 from PyPI, weights `aiden-jeon/tabsil@bc7c0d9b` (the commit of the `v1` tag), AutoGluon
+  1.6.4b20261122 and torch 2.14.1 from PyPI.
+- **Validation protocol:** `8x1`
+- **Purpose:** Stage-2 run of the TabSil submission (#753).
+- **Notes:** SkyPilot pool `tabsil-2511` (spot RTX PRO 6000 workers, env `5b1ac78d3d71`), one item per bundle,
+  `fake_memory_for_estimates=96`, the 1 h default time limit. The generated pool YAML (`workers: 32`) was edited to
+  `min_workers: 0`, `max_workers: 32`, `upscale_delay_seconds: 30`, `downscale_delay_seconds: 120` for the admin
+  policy; one job was launched first and checked (warm-up ok, results in the bucket), then the other 31 under the
+  same launch (`tabsil_25112026_gpu-20261125-195500-7720`). Run venv `~/.venvs/tabarena_iltm_22112026` with
+  `tabsil==0.1.0` added.
+  - Before the launch: three reviewer lenses on the PR and the tabsil 0.1.0 wheel (identical to the repository's
+    `v0.1.0` tag), plus `audit_transduction` (clean on all three problem types, largest difference 4e-7),
+    `audit_warmup` and `audit_pickle` on the CPU. No blocker. Fixed in `f87f9f75`: `HF_REVISION` pinned the `v1`
+    tag object (`41bf9bd3`) instead of its commit; the members' encoded training rows (`X_trains_`, eight float64
+    NumPy copies in `model.pkl`, 8x the frame on float64 tables and about 157x on categorical ones) are stored in
+    float32 with bit-identical predictions (a developer fix; 640 to 352 B per row on the audit table); the
+    shared-weights loader runs on the fit's CPU budget. Notes without action: the authors chose the stage-1
+    training length partly on TabArena-Lite (150k vs 225k steps, 1429 vs 1423 Elo, disclosed in the PR; the
+    shipped checkpoint is the end of the schedule, not the Lite argmax); category codes follow the string order of
+    AutoGluon's integer categories for columns kept as codes (more than 20 levels); the weights were trained in
+    the authors' earlier `minipfn` code, so "synthetic data only" rests on their statement.
+  - Smoke fit on the CPU passed for all three problem types (1 min 42 s).
+  - 816 of 816 items, 0 failed, 0 recoveries, from 20:02 to about 20:35 UTC. The warm-up audit found 816 of 816
+    warm-ups ok (2.7 s on average) and no import or CUDA initialization inside a timed fit or predict. The slowest
+    item, customer_satisfaction_in_airline, took about 397 s to train and 74 s to predict.
+  - Against the authors' TabArena-Lite results (51 `results.pkl`, HF dataset `aiden-jeon/tabsil-tabarena-lite` at
+    `1c4beda3`, scanned with the restricted unpickler): split indices and labels hash-identical to this run on all
+    51 splits; test errors on split 0 within 0.47% on every dataset (median 0.0016%, 23 better and 28 worse, GPU
+    noise); our median fit and inference were 1.18x and 1.22x theirs (RTX PRO 6000 against H100). On Lite this run
+    scores 1754 (+89/-73), rank 19 of 121; the authors reported 1755 (+88/-73).
+- **Result:**
+  - Full (models and systems): rank 20 of 121, Elo 1732 (+75/-57), between AutoGluon 1.6 (extreme, 4h) (1738) and
+    Lattice-tiny (1680). Nothing imputed.
+  - Binary: rank 21 of 119 (1708). Multiclass: rank 18 of 119 (1763). Regression: rank 18 of 117 (2002).
+  - Median per 1K rows: 1.89 s train and 0.637 s inference.
+- **Upload:** processed and uploaded as suite `tabarena-2026-11-25` (`tabsil_method_metadata` in
+  `models/tabsil/info.py`, 816 splits, raw included), `verified=True` on the maintainer's sign-off, registered in
+  the TabArena collection.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="tabsil_25112026",
+    model_jobs=[
+        ModelJob(
+            models=("TabSil", 0),
+            name="gpu",
+            resources={
+                "num_gpus": 1,
+                "fake_memory_for_estimates": 96,
+            },
+        ),
+    ],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_iltm_22112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="tabsil-2511",
+    ),
+).setup_jobs()
+```
+
+---
+
+## 2026-11-24 — beyondarena_tababax_23112026
+
+- **Model(s):** TabAbax (default config only, no search space) on every split of BeyondArena `core2k` (142 datasets,
+  2000 items): 1869 results reused from `beyondarena_tababax_10112026`, 131 fit in this run
+- **Git SHA:** `3da1d928` (PR #744 head, `tababax-research:tababax-corrected`, archive clean) for 130 items;
+  `f428fe10` for the one item rerun after the wrapper fix, pushed to the PR as `c7080a86` (same tree). The reused
+  results ran at main `aed22c87` with tababax `125d2685`. AutoGluon `1.6.4b20261110` and torch 2.15.0 (CUDA 13.2)
+  in both runs.
+- **Validation protocol:** BeyondArena `[8x1+tiny5x5<=500+task-specific+adapt-classes]`
+- **Purpose:** Stage-2 maintainer run of PR #744 (tababax `125d2685` to `1de24dd9`, a per-machine memory and disk
+  budget that row-samples each member's context and chunks the test set when the column embedding exceeds the
+  machine). The 2026-11-10 run `beyondarena_tababax_10112026` (never evaluated or logged) failed on the three
+  datasets with more than 10 classes (device mismatch, 50 items) and on the 1M-row and wide tables (memory or
+  disk, or unfinished, 18 items).
+- **Notes:**
+  - Reuse. A dataset is reused whole or rerun whole. Rerun: what the old run left missing, the datasets with more
+    than 10 classes, and every dataset whose column embedding ((train + test rows) x (columns + 4) x 512 bytes)
+    is above 4.5 GB. The cut was first set at the offload threshold (20 GB and up, 21 datasets, 74 items, plus 9
+    canary splits of reused datasets). The canaries then showed the new pin fits and predicts about 2x slower from
+    about 12 GB on (labour_inspection_compliance 1.86x train, kickstarter 1.97x), so 12 more reused datasets
+    above 4.5 GB (48 items) were removed from the run and relaunched (`setup_timing`). Before the reuse, a CPU A/B
+    on three sklearn datasets gave old-vs-new differences equal to the new code's own run-to-run noise (at most
+    5e-7 on probabilities).
+  - Old vs new on the 63 items both runs fit (`tmp_scripts/eval_output/beyondarena_tababax_23112026/old_vs_new.csv`):
+    metric error within 2e-3 relative on all but prostate_cancer_detection (1.2e-2 on a 108-row test fold).
+    Train time unchanged up to about 10 GB (0.97x to 0.99x), then rossmann 1.16x, california_house_prices 1.22x,
+    porto_seguro 1.38x, allstate, wids_diabetes, labour, sf_permit_time and kickstarter 1.8x to 2.0x; inference
+    also 1.6x to 1.7x on early_learning_predictors and santander_customer_satisfaction.
+  - Wrapper fix. sberbank_housing_market_forecasting r3f0 crashed (`TypeError` in the library's `OrdinalEncoder`):
+    the PR's `_predict_proba` / `_predict` overrides skipped `self.preprocess`, so the model-specific feature
+    generator never ran on the rows being predicted. With the maintainer's go-ahead the overrides were deleted
+    (`f428fe10`), the item rerun on its own pool, and the commit pushed to the PR as `c7080a86`. On every other item
+    the override and the default path give the same inputs to the library (TabArena's generator keeps category
+    values), so no other item was rerun.
+  - SkyPilot: the API server's admin policy now rejects fixed-size pools, and `SkyPilotSetup` still wrote
+    `pool: workers: N`; the generated pool YAMLs were patched by hand to `min_workers: 0`, `max_workers: 32`
+    (`4` for the fix pool), `downscale_delay_seconds: 120`, which `SkyPilotSetup` writes itself since this PR. Pools `tababax-beyond-2311` (env `bcca8d52ee2b`,
+    launches `..._gpu_16h-20261123-234223-8b3d`, `..._gpu-20261123-234347-db8a`,
+    `..._gpu_16h_timing-20261124-185211-915e`, `..._gpu_16h_timing_rossmann-20261124-185251-606e`) and
+    `tababax-fix-2411` (env `49fef2e1bf45`, `..._gpu_fix_sberbank_housing_market_forecast-20261124-194345-3cac`),
+    spot RTX PRO 6000 (`g4-standard-48`, 128 GB disk), one item per bundle, `fake_memory_for_estimates=96`,
+    16 h per item on medium and large datasets, 4 h on the rest. Launched 2026-11-24 18:11 UTC; the last item
+    (maps_router_eta_1m, preempted twice and restarted from scratch each time) finished 2026-11-25 11:19 UTC after
+    10.6 h of training. 0 failed items apart from the sberbank crash.
+  - The planner's decision line logs at INFO and does not show at `model_verbosity=2`; the 1M-row tables' column
+    buffers came out at 80 to 90 GB (CPU offload), the size the budget caps them at, instead of 130 to 640 GB.
+  - `audit_warmup --results`: warm-up ok on all 2000, no packages imported inside the timed fit or predict.
+  - Eval (`core2k`, 44 methods, 0% imputed): #12, Elo 1236 (+28/-26), median 7.8 s train and 1.1 s inference
+    per 1K rows; TabICLv2 (default) #18 with 1167. Binary #13, multiclass #12, regression #10, large #26 of 38.
+  - Processed and uploaded as suite `beyondarena-2026-11-24` (`beyond_tababax_metadata` in
+    `contexts/beyondarena/methods.py`), `verified=True` on the maintainer's sign-off.
+  - Venv `~/.venvs/tabarena_tababax_pr744_23112026` (build script in the worktree's `tmp_scripts/logs/`), worktree
+    `tabarena-run-tababax-pr744`.
+
+```python
+from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.contexts import BeyondArenaContext
+from tabflow_slurm import BeyondArenaResourcesSetup, ModelJob, PathSetup, SkyPilotSetup, TabArenaBenchmarkPlan
+
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+
+
+def job(name, tasks, time_limit):
+    return ModelJob(
+        models=("TabAbax", 0), name=name, resources={**gpu, "time_limit": time_limit}, tasks=TaskSubset(subset=tasks)
+    )
+
+
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_tababax_23112026",
+    model_jobs=[
+        job("gpu_16h", ["core2k", "medium|large"], 16 * 3600),
+        job("gpu", ["core2k", "!medium", "!large"], 4 * 3600),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tababax_pr744_23112026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name="tababax-beyond-2311"),
+).setup_jobs()
+# The timing and fix launches used the same plan with ModelJob(tasks=TaskSubset(dataset_names=[...],
+# split_indices=[...])) restricted to their items, all at 16 h; the fix launch on pool "tababax-fix-2411" (workers=4).
+```
+
+---
+
+## 2026-11-24 — lattice_24112026
+
+- **Model(s):** Lattice and Lattice-tiny (default config only, no search space) on all 816 TabArena-v0.1 splits each,
+  1,632 items
+- **Git SHA:** `90b915af` on `lattice-rerun-24112026`, the head of autogluon/tabarena#745 (the authors' `5943e3a8`:
+  Lattice `4ab2558`, torch 2.14.1, triton 3.8.0, `use_amp=True`, Lattice-tiny at 4 members instead of 8) plus the
+  maintainer's commit that drops `place_caches` from `prepare_for_inference`, pushed to the PR branch, clean.
+  Checkpoints unchanged (`hachure-ai/Lattice@38d704ff`, `hachure-ai/Lattice-tiny@c0ea3161`). AutoGluon
+  1.6.4b20261124 from PyPI.
+- **Validation protocol:** `8x1`
+- **Purpose:** Rerun of Lattice after the authors' update in #745 (categorical preprocessing, cache reuse, the fast
+  path on torch 2.9+), to replace lattice_19112026.
+- **Notes:** SkyPilot pool `lattice-2411` (spot RTX PRO 6000 workers, env `247c541adf06`), one item per bundle,
+  `fake_memory_for_estimates=96`, the 1 h default time limit. The generated pool YAML (`workers: 32`) was edited to
+  `min_workers: 0`, `max_workers: 32`, `upscale_delay_seconds: 30`, `downscale_delay_seconds: 120` for the admin
+  policy; one job was launched first and checked, then the other 31 under the same launch
+  (`lattice_24112026_gpu-20261124-230933-cbd6`). Run venv `~/.venvs/tabarena_lattice_24112026` (PyPI torch
+  2.14.1+cu130, which carries `sm_120` kernels, so no direct-URL wheel this time).
+  - Before the launch: three reviewer lenses on the PR diff and the Lattice delta `e106f9f..4ab2558`. One protocol
+    finding: the PR's `prepare_for_inference` called `place_caches(model)`, which moved the refit's KV cache (the
+    encoded training context, about 400 KiB per training row in float32 for Lattice) to the GPU in the untimed
+    `pre_predict`, while the library's own `predict_proba` / `predict` places it inside the predict timer. The run
+    drops that call so the staging stays timed like every other in-context model; predictions are unchanged. The
+    hook contract in `exec_models/base.py` now notes the alternative (place such caches untimed for every
+    in-context model, after a rerun of their hosted results). Notes without action: the wrapper's explicit
+    `categorical_indices` still switch off Lattice's low-cardinality rule on tables with a `category` column (as in
+    #737); the library's new download counter (`hf_hub_download(..., "config.json", revision="main")`) is not reached
+    because the wrapper always passes `model_path`; fold-model pickles keep redundant training-support copies.
+  - Smoke fit on the CPU passed for both sizes (25 s).
+  - 1,632 of 1,632 items, 0 failed, 0 recoveries, from 23:12 to about 23:40 UTC. The warm-up audit found 816 of 816
+    warm-ups ok per model and no import or CUDA initialization inside a timed fit or predict. The slowest item,
+    APSFailure, took about 96 s (Lattice) and 37 s (Lattice-tiny).
+- **Result:**
+  - Full: Lattice rank 12 of 122, Elo 1806 (+79/-58), between Kumo-Tabular-Small (1807) and TabFM (1805); Lattice-tiny
+    rank 22, Elo 1680 (+60/-41). Nothing imputed. The hosted #737 rows sit at 1802 and 1692; the authors reported
+    1803.1 and 1681.6 for their local run.
+  - Binary: ranks 16 (1769) and 26 (1642) of 120. Multiclass: ranks 14 (1818) and 19 (1770) of 120. Regression: ranks
+    9 (2162) and 22 (1936) of 118.
+  - Median per 1K rows: Lattice 0.934 s train and 0.0703 s inference, Lattice-tiny 0.470 s and 0.0304 s (authors:
+    0.880 / 0.0472 and 0.441 / 0.0242, with the KV staging untimed). Lattice-tiny is on the Pareto front of Elo
+    against inference time.
+- **Upload:** processed and uploaded as suite `tabarena-2026-11-24` (`lattice_method_metadata` and
+  `lattice_tiny_method_metadata` in `models/lattice/info.py`, 816 splits each, raw included), `verified=True`. They
+  replace the 19.11 run in the TabArena collection; that run stays reachable as `lattice_1911_method_metadata` and
+  `lattice_tiny_1911_method_metadata` in `methods_superseded`.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="lattice_24112026",
+    model_jobs=[
+        ModelJob(
+            models=[("Lattice", 0), ("Lattice-tiny", 0)],
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),  # the full task set, all splits
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lattice_24112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name="lattice-2411"),
+).setup_jobs()
+# The generated pool YAML then edited to pool: {min_workers: 0, max_workers: 32, upscale_delay_seconds: 30,
+# downscale_delay_seconds: 120} for the admin policy.
+```
+
+---
+
+## 2026-11-19 — beyondarena_tabpfn35thinking_core2k_19112026
+
+- **Model(s):** TabPFN-3.5-Thinking (system, config `TabPFN-3.5-Thinking_c2`: thinking mode, effort `max`) on all
+  2,000 BeyondArena `core2k` splits, 2,000 items
+- **Git SHA:** `95d324f1` on `tabpfn-3-5-thinking-system` (autogluon/tabarena#732 head `eebb0b0c` plus the `max`
+  config, base main `9f985c0f`), clean, run from the detached worktree `../tabarena-run-tabpfn35thinking-beyond`
+  with tabpfn-client 0.8.0. The reruns ran at `e1700d83` (the pin bump to tabpfn-client 0.10.1). AutoGluon
+  1.6.4b20261116 from PyPI, venv `~/.venvs/tabarena_tabpfn35thinking_beyond_19112026` (a copy of the TabArena run's).
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** BeyondArena run of TabPFN-3.5-Thinking at effort `max` with the 8 h time limit BeyondArena gives
+  systems (#739). The leaderboards name the two entries "TabPFN-3.5-Thinking (xhigh)" (TabArena) and
+  "TabPFN-3.5-Thinking (max)" (BeyondArena).
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=5`, five requests in flight,
+  `--time` 336 h), the job file sorted largest tables first. The wrapper sends the 28,800 s limit as
+  `thinking_timeout_s` (the server's cap for `max` is 57,600 s). The key came from `TABPFN_TOKEN` in the launching
+  shell (read from the TabArena run venv's `tabpfn_client` login cache, never written to a file), plus
+  `TABPFN_CLIENT_DEDUP_DATASETS=false`. The server reported tabpfn 10.2.0 on all 2,000 splits. Smoke 3 of 3
+  (grouped, temporal and text splits; `group_col` / `time_col` reach the API).
+  - Job 1397736 (2026-11-19 17:26 to 2026-11-20 11:57 UTC, 18 h 31 min): 1,994 OK, 6 FAILED. Client side, two:
+    tabpfn-client 0.8.0 checked thinking fits against the non-thinking v3.5 upload limit of 500M cells and refused
+    maps_router_eta_1m r0f0 (988M) and home_credit_default_stability_1m r0f0 (711M). Server side, four:
+    ieee_fraud_detection r1f0 ("The worker failed to process this request", fit `01a1f4da-1f8b-79a1-a4f4-2aedb51cdab9`,
+    after 2.1 h), lending_club_1m r0f0 (the same, fit `01a1f5a4-0c41-7350-9c58-ce2cfa929501`, 1.9 h),
+    climate_model_weather_forecasting_1m r0f0 ("abandoned by the worker queue", fit
+    `01a1f55e-99e6-7283-91bf-701dc702a905`, 3.1 h) and consumer_complaints_1m r0f0 (about 209M text tokens over the
+    server's 50M limit, fit `01a1f674-e666-78f1-b5b5-0b34cf32cb0b`).
+  - Job 1400872 (2026-11-20 14:05 to 20:54 UTC, client 0.10.1, a job file of the 5 fixable items): 4 OK. climate
+    failed again, this time in the prediction after a successful fit (`PredictFailedError`, prediction
+    `01a1f994-1410-78a3-a54e-94a96b6ad684`, `DEADLINE_EXCEEDED`, after 4.1 h). Job 1402397 (2026-11-22 11:19 to
+    13:49 UTC) reran it alone: OK, server fit 5,155 s and predict 3,756 s.
+  - After Prior Labs raised the text limit, job 1409429 (2026-11-24 18:10 to 2026-11-25 01:22 UTC) ran
+    consumer_complaints_1m r0f0: OK, text transform 1,863 s, fit 21,436 s, predict 2,204 s. 2,000 of 2,000 items.
+  - Server-side fit time median 12.2 s, 77.7 h in total; 15 fits over 1 h, 3 over 4 h, the longest 21,436 s
+    (consumer_complaints_1m). No fit reached the 28,800 s limit.
+- **Result:** (`BeyondArenaContext(extra_methods=..., only_valid_tasks=True)`, 142 datasets, 2,000 splits, 43
+  methods, nothing imputed)
+  - `core2k`: #1 of 43, Elo 1516 (+46/-29), ahead of Kumo-Tabular (1428); the open-weights TabPFN-3.5 is #4 (1369).
+  - #1 on all 15 slices: binary 1471, multiclass 1599, regression 1563, tiny 1539, small 1655, medium 1678, large
+    1424 (of 37), iid 1609, temporal 1316, grouped 1466, low-dim 1551, high-dim 1490, text 1596, high-cardinality
+    1457. On small and iid the lead over the runner-up is inside the 95% interval.
+  - Median 22.2 s train and 8.89 s inference per 1K rows, wall-clock at the client. Figures for the 15 slices under
+    `tmp_scripts/eval_output/beyondarena_tabpfn35thinking_core2k_19112026/subsets/`.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-11-19`, method `TabPFN-3.5-Thinking_max`
+  (`tabpfn_3_5_thinking_max_metadata` in `systems/tabpfn_3_5_thinking/info.py`, 2,000 splits, raw included),
+  `verified=True`.
+
+```python
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_tabpfn35thinking_core2k_19112026",
+    model_jobs=[
+        # The `TabPFN-3.5-Thinking_c2` (effort="max") experiment of
+        # BeyondArenaExperimentBundle(models=[(gen_tabpfn_3_5_thinking, 0)], system_experiments=True,
+        # model_verbosity=2).build_experiments(time_limit=8 * 3600)
+        ModelJob(models=experiment_c2, name="api", resources={"time_limit": 8 * 3600}),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2, system_experiments=True),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn35thinking_beyond_19112026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(time_limit=8 * 3600),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=5, time_limit_hours=14 * 24),
+    prefetch_model_weights=False,  # nothing local to prefetch for an API
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported; the job file
+# was re-sorted largest tables first (`..._api_sorted.json`) before the sbatch.
+```
+
+---
+
 ## 2026-11-19 — lattice_19112026
 
 - **Model(s):** Lattice and Lattice-tiny (default config only, no search space) on all 816 TabArena-v0.1 splits each,
@@ -95,6 +853,71 @@ TabArenaV0pt1BenchmarkPlan(
 # The generated pool YAML then edited to pool: {min_workers: 0, max_workers: 32, upscale_delay_seconds: 30,
 # downscale_delay_seconds: 120} for the admin policy.
 ```
+
+---
+
+## 2026-11-17 — tabpfn35thinking_17112026
+
+- **Model(s):** TabPFN-3.5-Thinking (system, one config `TabPFN-3.5-Thinking_c1_default`: thinking mode, effort
+  `xhigh`) on all 816 TabArena-v0.1 splits, 816 items
+- **Git SHA:** `eebb0b0c` on `tabpfn-3-5-thinking-system`, the head of autogluon/tabarena#732 (base main `9f985c0f`),
+  clean, run from the detached worktree `../tabarena-run-tabpfn35thinking`. tabpfn-client 0.8.0, AutoGluon
+  1.6.4b20261116 from PyPI, venv `~/.venvs/tabarena_tabpfn35thinking_17112026`.
+- **Validation protocol:** `system` (the system validates inside its own fit)
+- **Purpose:** First maintainer run of TabPFN-3.5-Thinking, Prior Labs' hosted tabular prediction system, submitted
+  in #732 as a `closed-source-api` system.
+- **Notes:** One on-demand `cpuhighmem16` node (`SlurmSingleNodeSetup`, `num_workers=5`, five requests in flight), the
+  1 h default time limit, which the wrapper sends as `thinking_timeout_s=3600` (the server's cap for `xhigh` is
+  14400 s; the submitter's run with client 0.7.1 sent none). The key came from `TABPFN_TOKEN` in the launching
+  shell (read from the run venv's `tabpfn_client` login cache, never written to a file), plus
+  `TABPFN_CLIENT_DEDUP_DATASETS=false` so every split uploads its tables fresh. The server reported tabpfn 9.2.0 and
+  checkpoint `tabpfn-v3.5-20260909.safetensors` (`api_server_info` in each `results.pkl`) on all 816 splits.
+  - Before the launch: `audit --offline` (`tmp_scripts/eval_output/tabpfn35thinking_17112026/audit_offline.json`),
+    then the live audit (`audit_live.json`): 2 FAIL, 1 WARN. Both FAILs were the jitter probe casting `uint8` test
+    columns to float against a `uint8` training schema, which the server refuses; the probe now casts the training
+    table too (#733), and the re-run with that tool (`audit_live_733.json`) gave 18 PASS, 1 WARN (egress to two hosts,
+    `api.priorlabs.ai` and the provider's GCS upload bucket). The earlier maternal_health_risk jitter WARN (+31% error
+    with 1% feature noise) is the model's: the local open-weights TabPFN-3.5 degrades +45% on the same probe, and the
+    re-run passes it (+23.7% against +16.1% for the reference). Smoke 3 of 3. No per-split results from the
+    submitter, so no reproduction check.
+  - Job 1390803 (2026-11-17 08:55 UTC) was cancelled after 5 minutes: 2 items OK, 30 failed with HTTP 429 on the
+    account's 5M-token daily limit. After Prior Labs lifted the limit, the same `sbatch` ran as job 1391060
+    (14:26 to 21:08 UTC, 6 h 41 min): 815 OK (2 of them the cached results of 1390803) and 1 FAILED, SDSS17 r1f1 with
+    `FitFailedError: ... request failed after 2 retries and was abandoned by the worker queue` (server side, fit
+    `01a1eb27-0349-7213-870e-1a4804eee090`). A job file holding only that item ran as job 1391772 (11 min, OK).
+  - Server-side fit time median 18 s, max 1258 s; the slowest split (GiveMeSomeCredit) took 1270 s at the client,
+    so no fit reached the 3600-s thinking limit. The account counted about 99M tokens for the live audit re-run and
+    the full run together.
+- **Result:**
+  - Full: #2 of 118, Elo 2008 (+145/-98), nothing imputed, between LimiX-2-1016 (2011) and Kumo-Tabular (1989).
+  - Binary: #2 of 116, Elo 1938. Multiclass: #1 of 116, Elo 2123 (+282/-118). Regression: #2 of 114, Elo 2452.
+  - Median 19.1 s train and 2.72 s inference per 1K rows, wall-clock at the client (upload, network and the
+    provider's queue included), on the Pareto front of Elo against inference time.
+  - +141 Elo over the open-weights TabPFN-3.5 default (1867).
+- **Upload:** processed and uploaded as suite `tabarena-2026-11-17`, method `TabPFN-3.5-Thinking_xhigh`
+  (`tabpfn_3_5_thinking_xhigh_metadata` in `systems/tabpfn_3_5_thinking/info.py`, 816 splits, raw included),
+  `verified=True`, registered in `contexts/tabarena/methods.py` as "TabPFN-3.5-Thinking (xhigh)".
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="tabpfn35thinking_17112026",
+    model_jobs=[
+        ModelJob(models=(_info().config_generator, 0), name="api", resources={"time_limit": 3600}),  # _info() = the system's SystemInfo
+    ],
+    task_subset=TaskSubset(),  # the full task set (all splits)
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpfn35thinking_17112026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2, system_experiments=True),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SlurmSingleNodeSetup(partition="cpuhighmem16", num_workers=5),
+    prefetch_model_weights=False,  # nothing local to prefetch for an API
+).setup_jobs()
+# Launched from the worktree root with TABPFN_TOKEN and TABPFN_CLIENT_DEDUP_DATASETS=false exported.
+```
+
+---
 
 ---
 

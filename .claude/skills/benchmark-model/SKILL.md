@@ -67,6 +67,7 @@ Resolving `MODEL`:
 | task scope | full / lite / regression | `TaskSubset()`, the full task set, all splits. `TaskSubset(subset="lite")` only when the maintainer asks for a first-split trial. A regression-only model gets `TaskSubset(subset="regression")`, a classification-only one `TaskSubset(subset="classification")`. |
 | `--scheduler` | `skypilot-pool`, `skypilot`, `slurm` | `skypilot-pool`: a SkyPilot job pool of spot VMs, the venv built once per worker. A GPU model gets an RTX PRO 6000 (`g4-standard-48`, 96 GB VRAM), the card of the SLURM GPU partition; a CPU model the 16 vCPU / 64 GB shape of the SLURM CPU partition. `skypilot` runs the same plan as one managed job per spot VM, `slurm` as an array on the GCP SLURM cluster (`GCPSlurmSetup`, partitions below); take either only when the maintainer asks. SkyPilot needs the cluster's `sky` CLI with `SKYPILOT_API_SERVER_ENDPOINT` set (login nodes preset it) and `sky check gcp` once per machine; `HF_TOKEN` in the shell only for gated weights that the setup could not seed into the bucket. |
 | pool name, workers | `"tabm-2606"`, `32` | a pool name of its own per run, `<model key>-<DDMM>`, at most 22 characters (Step 5); 32 workers for a GPU model with one item per bundle, 100 workers with `bundle_size=10` for a CPU sweep |
+| spot region | `("gcp/us-east1", "gcp/us-west1")` | SkyPilot only: the template's `CHEAP_SPOT_REGIONS`, the cheapest spot regions for an RTX PRO 6000 (about 35% below the regions the cluster picks by itself), pinned with `SkyPilotSetup(infra=...)` for jobs of short items. A job of multi-hour items (BeyondArena tables above 100k training rows) keeps the default placement in a pool of its own. Check the prices before the launch (Step 5, "Spot region"). |
 | GPU partition | `"gpurtxpro6000flex"` | `--scheduler slurm` only: the `GCPSlurmSetup` default (RTX PRO 6000, 96 GB). `gpurtxpro6000spotinteractive` is the same card on spot capacity. Ask only when a bigger card is needed. |
 | CPU partition | `"cpun416mtspotinteractive"` | `--scheduler slurm` only: 16 vCPUs / 64 GB, the partition the CPU tree boosters were timed on; `bundle_size=2` |
 | `fake_memory_for_estimates` | `96` | required for every GPU model: the card's VRAM in GB (Step 1a), 96 for the RTX PRO 6000 of both schedulers. Ask when another card is used and its VRAM cannot be determined from context. |
@@ -320,12 +321,46 @@ number of `results.pkl` files the run will add. Also count the results already c
 SkyPilot (`skypilot-pool`, the default, and `skypilot`): `setup` also freezes the run venv, archives
 the checkouts it installs and copies the batch plus one task file per bundle into the bucket, then
 prints a command block: an endpoint guard, `sky check gcp` (once per machine), then
-`sky jobs pool apply -y -p <pool> <pool.yaml>` (the YAML carries the worker count),
-`sky jobs pool status --all <pool>` (wait for READY) and `sky jobs launch -y -d --pool <pool> ...`
-in pool mode, or one `sky jobs launch -y -d -n <launch_id> --num-jobs N <job.yaml>` in per-job mode.
+`sky jobs pool apply -y -p <pool> <pool.yaml>` (the YAML carries `min_workers: 0` and the worker count as
+`max_workers`) and `sky jobs launch -y -d --pool <pool> ...` in pool mode, or one
+`sky jobs launch -y -d -n <launch_id> --num-jobs N <job.yaml>` in per-job mode.
 The block's first line names the launch id, the bucket queue and the bundle count, which Step 6
 needs. It ends with the eval reminder and, in pool mode, with `sky jobs pool down -y <pool>`, which
-must run when the benchmark is finished (a pool bills while idle).
+removes the pool when the benchmark is finished. The cluster's admin policy rejects a pool that does not
+scale to zero, so the pool starts with no workers, adds them as jobs wait, and stops an idle worker after
+`pool_downscale_delay_seconds` (120 by default, at most 600).
+
+### Spot region (SkyPilot)
+
+The cluster's admin policy places a request that names no region: it tries the spot zones of every region
+with a subnet, ordered by GCP's estimate of how long a spot VM survives there, and by price only within the
+same estimate. The longer-lived zones are often the expensive ones: the iLTM runs of November 2026 landed in
+europe-north1 and asia-northeast1 at $2.10 to $2.14 per RTX PRO 6000 hour, while us-east1 and us-west1
+cost $1.36. The policy accepts an explicit region that has a subnet, so `SkyPilotSetup(infra=...)` pins the
+workers. A tuple renders `any_of` over its regions in order, and the pool's workers land wherever one of
+them has capacity. Both forms passed the policy on 2026-11-29 (`sky launch --dryrun` and an empty test pool).
+A pool's jobs ask for the hardware only; the pool spec carries the regions.
+
+Pin the cheapest regions (the template's `CHEAP_SPOT_REGIONS`) for jobs of short items, which is most of a
+run: every TabArena-v0.1 item (its time limit is 1 h), a CPU sweep, and the BeyondArena tables with up to
+100k training rows. A cheap spot region tends to preempt more often, and a preempted worker repeats only
+the item it was fitting, so the loss is minutes. Keep the default placement for a job of multi-hour items,
+such as the BeyondArena tables above 100k training rows, where a preemption repeats hours of work. Give
+that job a pool of its own through its `ModelJob.scheduler` override, since one pool has one placement:
+
+```python
+ModelJob(models=(MODEL, NUM_CONFIGS), name="gpu_large", resources=gpu, tasks=TaskSubset(subset=["core2k", "large"]),
+         scheduler={"infra": None, "pool_name": f"{POOL_NAME}-l"}),
+```
+
+Before the launch, compare the current prices (`sky gpus list RTXPRO6000:1 --infra gcp --all-regions`; for
+a CPU shape, `sky launch --dryrun` of a one-line task with that shape prints the chosen region and its
+price), update `CHEAP_SPOT_REGIONS` when the cheapest regions changed, and use the pinned regions' price in
+the cost estimate. Two regions give the pool more spot capacity than one. When a pinned pool stays below
+its worker count for long, add the next-cheapest region (us-central1 in November 2026) rather than
+unpinning it. The bucket stays in the EU (`gs://p2or-sky-cache-eu-dev` holds the shared dataset and
+weight cache): a US worker pulls its datasets and weights across the Atlantic, about $15 to $20 of
+transfer for a 32-worker run, small next to the saving.
 
 SLURM (`--scheduler slurm`): the log prints the `sbatch --array=0-K%N ... <job.json>` command(s)
 after `Run the following ... command(s) to launch the jobs`. `K+1` is the array length. Several
@@ -336,12 +371,13 @@ monitoring one-liner from Step 6 with `--once`, the log location (`<run_uri>/log
 SkyPilot, `<WORKSPACE>/slurm_out/<benchmark_name>/<job_id>/` for SLURM), the `eval` command and, for
 a pool, the `pool down` command; then offer the `BENCHMARK_LOG.md` entry (Step 8).
 
-End-to-end mode: run the commands exactly as printed. For a pool, launch only once `pool status`
-shows the workers READY, then record the job ids from `sky jobs queue`; for SLURM, record the id
+End-to-end mode: run the commands exactly as printed. For a pool, launch right after the apply: its
+workers only start once jobs wait for them, so `pool status` shows none READY before the launch. Record the
+job ids from `sky jobs queue` (with `--all` once a run has more than 50 jobs); for SLURM, record the id
 from `Submitted batch job <id>`. Tell the maintainer the ids, the bundle or array counts and the
 hardware.
 
-Do not re-apply the pool YAML with a smaller `workers:` while items still run on the pool: on this
+Do not re-apply the pool YAML with a smaller `max_workers:` while items still run on the pool: on this
 cluster's fork the apply bumps the pool version and replaces every worker, and a managed job recovered
 onto a new worker resumes its claim but restarts the item from scratch with a fresh budget
 (`#RECOVERIES` in `sky jobs queue --all` increments, `sky jobs logs <id>` shows `resuming own claim`;
@@ -559,6 +595,19 @@ A hosted API (`tags=("closed-source-api",)`) uses
 test features, and every TabArena dataset is public, so nothing is launched before the client has
 been read and the API probed.
 
+A pre-launch run (README, "Submission process") benchmarks a method before its public launch: an API version
+already served in production but not announced, or a model whose release the pull request will pin. It follows the
+same steps, with five differences. Before the run starts, the provider names a launch date no more than two weeks
+after the run; we do not hold results for a paper decision or another event that may come later, and a launch that
+slips past the two weeks drops the run (the method can come back through the usual process once it is public). The
+evaluation is fixed when the run starts (configs, time limit, client or
+package version, the provider's settings), and a change the provider asks for afterwards is a new submission rather
+than a rerun of the same one. The run, its results and the eval stay private: no pull request, issue, PR comment,
+artifact or commit that names the version before the launch date the provider gave. Record what the run used (the
+server version in each result's `api_server_info`, the client pin, or the package version and checkpoint hash) in
+the run's notes. On the launch date, check that the launched version is the one that ran before anything is opened
+or uploaded; if it differs, nothing is published and the run is repeated on the launched version.
+
 1. Read the client. Read `system.py` for what leaves the process and how: endpoint, key handling,
    payload, retries, timeouts, which fit inputs it forwards. Then run `audit --offline`: the
    static scan plus the first request the client tries, with the network blocked, so no key is
@@ -627,6 +676,11 @@ been read and the API probed.
   (the Kumo-Tabular and Seldon runs in `BENCHMARK_LOG.md`), launched on one pool, the long group first. `setup` then
   warns, for the second group, that the first launch "still has N bundle(s) not done" and would be fitted twice;
   the two groups cover disjoint datasets, so that warning is a false alarm here.
+- A BeyondArena eval compares the new method with individual models only: pass `exclude_systems=True` to every
+  `compare` call (`INCLUDE_SYSTEMS = False` in `run_beyondarena.py`), which leaves the hosted systems such as
+  TabPFN-3.5-Thinking (max) out of every number and figure, as the leaderboard's default models-only view does.
+  Add the systems only when the maintainer asks, and say in the report which field the numbers come from. A new
+  method that is itself a system stays in the field.
 - Systems on BeyondArena run with an 8 h time limit (models: 4 h). `BeyondArenaResourcesSetup` applies it to every
   system job (`system_experiments=True`) without a `time_limit` of its own. For a hosted API, check that the API
   accepts that budget for the config being run (TabPFN-3.5-Thinking takes 8 h only at `effort="max"`), and give each
@@ -668,7 +722,8 @@ been read and the API probed.
   the workers were reused or the probe saved time.
 - SkyPilot runs go through the cluster's `sky` CLI and the shared API server (endpoint
   `http://skypilot-api:46580`, preset on login nodes), which resolves `RTXPRO6000:1` to a spot
-  `g4-standard-48` and picks the regions itself, so the YAML pins no `infra`. The default card is the
+  `g4-standard-48`. The template pins the cheapest spot regions (`CHEAP_SPOT_REGIONS`, see Step 5,
+  "Spot region"); with `infra=None` the server picks the regions itself. The default card is the
   same RTX PRO 6000 as the SLURM partition (`fake_memory_for_estimates` 96 on both; the template's
   `_scheduler_setup` returns the pair). A preempted worker job is recovered by SkyPilot and resumes
   the bundles it owns; a cancelled launch leaves orphan claims that the next `setup` re-enumerates.

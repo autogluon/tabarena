@@ -8,7 +8,9 @@ body:
       value: |
         A submission adds one entrant to the TabArena leaderboard. There are two kinds.
 
-        A **model** is one method that TabArena tunes under its shared protocol: shared preprocessing, a validation split provided by TabArena, a search space of up to 200 configurations, bagging under the arena's official validation protocol, and default / tuned / tuned + ensembled variants. A **system** owns its whole pipeline (preprocessing, validation, tuning, ensembling) inside one budget: AutoML frameworks such as AutoGluon, TabFM+, LLM agents, hosted APIs. If you would have to invent a search space for it, it is a model. If that makes no sense because it searches for itself, it is a system.
+        A **model** is one method that TabArena tunes under its shared protocol: shared preprocessing, a validation split provided by TabArena, a search space of up to 200 configurations, bagging under the arena's official validation protocol, and default / tuned / tuned + ensembled variants. A **system** owns its whole pipeline (preprocessing, validation, tuning, ensembling) inside one budget: AutoML frameworks such as AutoGluon, TabFM+, LLM agents, hosted pipelines. If you would have to invent a search space for it, it is a model. If that makes no sense because it searches for itself, it is a system.
+
+        Either kind can run locally or behind a closed-source API. An **API model** is a model whose fit and predict call a remote service; TabArena still preprocesses, bags and tunes it like the local version. An **API system** gets the data and the constraints and does its own search behind the API. Both carry the 🔒 closed-source API tag on the leaderboard.
 
         TabArena is not a benchmarking service. Evaluate the method yourself on TabArena-Lite with the official pipeline (the arena context asserts the official validation protocol; every result records what it ran under), then open a pull request with the template. A maintainer verifies the submission and re-runs it on the benchmark hardware for the final entry; we are happy to help with both.
 
@@ -17,14 +19,16 @@ body:
         - Quick starts: [TabArena model](https://github.com/autogluon/tabarena/blob/main/examples/benchmarking/run_quickstart_tabarena_model.py), [TabArena system](https://github.com/autogluon/tabarena/blob/main/examples/benchmarking/run_quickstart_tabarena_system.py), [BeyondArena model](https://github.com/autogluon/tabarena/blob/main/examples/beyondarena/run_quickstart_beyondarena_model.py), [BeyondArena system](https://github.com/autogluon/tabarena/blob/main/examples/beyondarena/run_quickstart_beyondarena_system.py)
         - Step-by-step guides: [add-model](https://github.com/autogluon/tabarena/blob/main/.claude/skills/add-model/SKILL.md), [add-system](https://github.com/autogluon/tabarena/blob/main/.claude/skills/add-system/SKILL.md)
 
-        For eligibility questions, say how the method differs from the entrants already on the leaderboard. A new version of an existing model is a subclass in the existing folder that supersedes the old entry, not a new model. The leaderboard tracks the state of the art: a new method has to compete with the established tuned baselines (gradient-boosted trees, random forests, MLPs) in its Lite results, and a method that builds on an entrant (a fine-tune, a new head or readout, a fixed configuration) has to improve on that entrant. As a rule we do not list a method that misses either bar until it is accepted at a peer-reviewed venue. Maintainers can make exceptions case by case, and the call is theirs. Results posted in an issue cannot be integrated; open a pull request for that.
+        For eligibility questions, say how the method differs from the entrants already on the leaderboard. A new version of an existing model is a subclass in the existing folder that supersedes the old entry, not a new model. The leaderboard tracks the state of the art: a new method has to compete with the established tuned baselines (gradient-boosted trees, random forests, MLPs) in its Lite results, and a method that builds on an entrant (a fine-tune, a new head or readout, a fixed configuration) has to improve on that entrant. As a rule we do not list a method that misses either bar until it is accepted at a peer-reviewed venue. Maintainers can make exceptions case by case, and the call is theirs. Results posted in an issue cannot be integrated; open a pull request for that. To have a method benchmarked before a public launch no more than two weeks away, ask by mail (mail@tabarena.ai) rather than here; see the pre-launch runs in the README's submission process.
   - type: dropdown
     id: kind
     attributes:
       label: Kind of entrant
       options:
         - "Model (TabArena tunes it)"
+        - "API model (TabArena tunes it, fit and predict call a remote service)"
         - "System (it tunes and ensembles itself)"
+        - "API system (it tunes and ensembles itself behind a remote service)"
         - "Not sure"
     validations:
       required: true

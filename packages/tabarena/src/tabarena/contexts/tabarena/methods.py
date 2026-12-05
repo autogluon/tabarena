@@ -46,7 +46,11 @@ from tabarena.models.agentic_mlp.info import agentic_mlp_method_metadata
 from tabarena.models.agentic_tabm.info import agentic_tabm_method_metadata
 from tabarena.models.aplr.info import aplr_method_metadata
 from tabarena.models.catboost.info import catboost_new_method_metadata
-from tabarena.models.causilo.info import causilo_method_metadata, causilo_new_method_metadata
+from tabarena.models.causilo.info import (
+    causilo15_method_metadata,
+    causilo_method_metadata,
+    causilo_new_method_metadata,
+)
 from tabarena.models.chimeraboost.info import (
     chimeraboost_method_metadata,
     chimeraboost_new_method_metadata,
@@ -72,7 +76,12 @@ from tabarena.models.kumo_tabular.info import (
     kumo_tabular_method_metadata,
     kumo_tabular_small_method_metadata,
 )
-from tabarena.models.lattice.info import lattice_method_metadata, lattice_tiny_method_metadata
+from tabarena.models.lattice.info import (
+    lattice_1911_method_metadata,
+    lattice_method_metadata,
+    lattice_tiny_1911_method_metadata,
+    lattice_tiny_method_metadata,
+)
 from tabarena.models.lightgbm.info import lightgbm_method_metadata
 from tabarena.models.lightpfn.info import lightpfn_1p0_method_metadata, lightpfn_method_metadata
 from tabarena.models.limix.info import limix_method_metadata as limix_metadata
@@ -138,6 +147,7 @@ from tabarena.models.tabpfnv2_5.info import (
     realtabpfnv25_method_metadata as realtabpfn25_metadata,
     tabpfnv26_method_metadata as tabpfn26_metadata,
 )
+from tabarena.models.tabsil.info import tabsil_method_metadata
 from tabarena.models.tabstar_v1p1.info import tabstar_v1p1_method_metadata
 from tabarena.models.tabswift.info import (
     tabswift_2026_09_method_metadata,
@@ -151,6 +161,8 @@ from tabarena.models.xrfm.info import xrfm_method_metadata as xrfm_metadata
 from tabarena.systems.chakra_tab.info import chakra_tab_full_metadata, chakra_tab_medium_metadata
 from tabarena.systems.tabfm_plus.info import tabfm_plus_method_metadata
 from tabarena.systems.tabldm_plus.info import tabldm_plus_method_metadata
+from tabarena.systems.tabpfn_plus.info import tabpfn_4_plus_method_metadata
+from tabarena.systems.tabpfn_thinking.info import tabpfn_3_5_thinking_xhigh_metadata, tabpfn_4_thinking_xhigh_metadata
 
 if TYPE_CHECKING:
     from tabarena.models._method_metadata import MethodMetadata
@@ -213,6 +225,9 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         chakra_tab_medium_metadata,
         tabfm_plus_method_metadata,
         tabldm_plus_method_metadata,
+        tabpfn_3_5_thinking_xhigh_metadata,
+        tabpfn_4_thinking_xhigh_metadata,
+        tabpfn_4_plus_method_metadata,
         # Default tabular models (CPU)
         aplr_method_metadata,
         catboost_new_method_metadata,
@@ -277,6 +292,8 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         inpriora_method_metadata,
         lattice_method_metadata,
         lattice_tiny_method_metadata,
+        tabsil_method_metadata,
+        causilo15_method_metadata,
     ],
 )
 
@@ -305,6 +322,8 @@ methods_superseded: list[MethodMetadata] = [
     seldon_mini_classification_method_metadata,  # classification only; tabarena-2026-11-08 adds regression
     lightpfn_1p0_method_metadata,  # lightpfn 1.0.0, classification only; 1.5.1 (tabarena-2026-11-11) replaced it
     limix_2_method_metadata,  # the #648 checkpoint, with its leakage warning; LimiX-2-1016 replaced it
+    lattice_1911_method_metadata,  # Lattice e106f9f (tabarena-2026-11-19); the #745 rerun (tabarena-2026-11-24) replaced it
+    lattice_tiny_1911_method_metadata,  # 8 members (tabarena-2026-11-19); the #745 rerun with 4 members replaced it
 ]
 
 # All historical results for each method = the latest collection + every superseded variant: the

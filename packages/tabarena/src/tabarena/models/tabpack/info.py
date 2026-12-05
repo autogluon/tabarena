@@ -26,7 +26,7 @@ tabpack_method_metadata = tabpack_descriptor.method_metadata(
     can_hpo=False,
     date="2026-11-08",
     validation_protocol="8x1",
-    verified=False,
+    verified=True,
     cache_type="r2",
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )

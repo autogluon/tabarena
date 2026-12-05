@@ -123,6 +123,8 @@ def _composite_points(
     points = pd.concat(frames, ignore_index=True)
     if "shade" in points.columns:
         points["shade"] = points["shade"].astype(object).where(points["shade"].notna(), None)
+    if "api" in points.columns:
+        points["api"] = points["api"].fillna(False).astype(bool)
     return points, [(suffix, suffix) for suffix in suffixes if suffix in set(points["subset"])]
 
 
@@ -858,6 +860,32 @@ class AbstractArenaContext:
         """
         return [m.method for m in self.method_metadata_collection.method_metadata_lst if m.leakage_evidence]
 
+    @property
+    def systems(self) -> list[str]:
+        """This arena's systems (``method_class="system"``), other than the new methods registered on top of them.
+
+        ``compare(exclude_systems=True)`` leaves them out of every number, so the new methods are compared
+        with individual models only. A system registered as a new method stays in.
+        """
+        return [
+            m.method
+            for m in self.method_metadata_collection.method_metadata_lst
+            if m.method_class == "system" and m.method not in self._new_method_names
+        ]
+
+    @property
+    def api_methods(self) -> list[str]:
+        """This arena's models and systems behind a closed-source API, other than the new methods.
+
+        ``compare(exclude_api=True)`` leaves them out of every number, as the leaderboard's pools without
+        the API category do. A method registered as a new method stays in.
+        """
+        return [
+            m.method
+            for m in self.method_metadata_collection.method_metadata_lst
+            if m.is_closed_api and m.method not in self._new_method_names
+        ]
+
     def method_metadata(
         self,
         method: str,
@@ -872,7 +900,8 @@ class AbstractArenaContext:
         method_rename_map = dict()
         method_metadatas = self.method_metadata_collection.method_metadata_lst
         for m in method_metadatas:
-            if m.method_type == "config":
+            # A config-system's rows already carry its display name (`collapse_to_system_rows`).
+            if m.method_type == "config" and not m.is_config_system:
                 display_name = m.display_name
                 if display_name is not None:
                     if m.config_type in method_rename_map:
@@ -896,6 +925,8 @@ class AbstractArenaContext:
         for m in self.method_metadata_collection.method_metadata_lst:
             if not m.display_name:
                 continue
+            if m.is_config_system:
+                continue  # its rows already carry the display name (`collapse_to_system_rows`)
             if m.method_type == "config" and m.config_type and m.config_type != m.display_name:
                 for suffix in suffixes:
                     rename_map[f"{m.config_type}{suffix}"] = f"{m.display_name}{suffix}"
@@ -1021,7 +1052,7 @@ class AbstractArenaContext:
         value = method.validation_protocol
         if value is None:
             return "unrecorded"
-        if value == "system" or (method.method_class == "system" and method.method_type != "portfolio"):
+        if value == "system" or not method.follows_model_protocol:
             return "system"
         reference = self._reference_validation_protocol()
         if reference is None:
@@ -1155,6 +1186,8 @@ class AbstractArenaContext:
         score_on_val: bool = False,
         remove_imputed: bool = False,
         exclude_leakage: bool = False,
+        exclude_systems: bool = False,
+        exclude_api: bool = False,
         leaderboard_kwargs: dict | None = None,
         # how the figures look
         figure_file_type: str = "pdf",
@@ -1231,6 +1264,12 @@ class AbstractArenaContext:
             exclude_leakage: leave out this arena's methods that carry a leakage warning
                 (:attr:`methods_with_leakage`), so every number and figure is computed without
                 them, as the leaderboard's own twins without them are.
+            exclude_systems: leave out this arena's systems (:attr:`systems`), so every number and figure
+                compares the new methods with individual models only, as the leaderboard's models-only pool
+                does. A system registered as a new method stays in.
+            exclude_api: leave out this arena's models and systems behind a closed-source API
+                (:attr:`api_methods`), as the leaderboard's pools without the API category do. Combine with
+                ``exclude_systems`` for the models-only pool. A method registered as a new method stays in.
             leaderboard_kwargs: forwarded to
                 :meth:`bencheval.evaluator.BenchmarkEvaluator.leaderboard` (e.g. ``include_elo``,
                 ``include_winrate``, ``elo_kwargs``).
@@ -1280,6 +1319,10 @@ class AbstractArenaContext:
             )
         if exclude_leakage and not ta_results.empty:
             ta_results = ta_results[~ta_results["ta_name"].isin(self.methods_with_leakage)]
+        if exclude_systems and not ta_results.empty:
+            ta_results = ta_results[~ta_results["ta_name"].isin(self.systems)]
+        if exclude_api and not ta_results.empty:
+            ta_results = ta_results[~ta_results["ta_name"].isin(self.api_methods)]
 
         if new_results is not None:
             new_results = new_results.copy(deep=True)
@@ -2734,7 +2777,8 @@ class AbstractArenaContext:
             method_metadata_lst = self.method_metadata_collection.method_metadata_lst
         df_results_configs_lst = []
         for method_metadata in method_metadata_lst:
-            if method_metadata.method_type == "config":
+            # A config-system is shown as one system result, so its configs are left out of per-config plots.
+            if method_metadata.method_type == "config" and not method_metadata.is_config_system:
                 df_results_configs_lst.append(method_metadata.load_model_results())
         return pd.concat(df_results_configs_lst, ignore_index=True)
 

@@ -82,6 +82,9 @@ Verdicts: ``PASS``, ``WARN`` (read the details), ``FAIL`` (blatant: stop and ask
 knows these probes can special-case them, so a passing audit is necessary, not sufficient. Exit code
 1 when any check failed, 2 on a usage error, 0 otherwise.
 
+A model behind a closed-source API runs the same checks through :mod:`tabarena.tools.audit_model`, which
+fits it the way TabArena fits one bag child and shares everything else with this module.
+
 Run it with ``python -P`` from the repository root (see :mod:`tabarena.tools.audit_warmup`).
 """
 
@@ -691,10 +694,12 @@ def _identity_name_lines(source: str) -> set[int]:
     return lines
 
 
-def scan_source(system_cls: type) -> CheckResult:
+def scan_source(system_cls: type, *, fit_inputs: Iterable[str] = FIT_INPUTS) -> CheckResult:
     """List the code lines of the system's package that match :data:`SOURCE_PATTERNS`.
 
-    Docstrings and comments are skipped; task identity is matched on code names only.
+    Docstrings and comments are skipped; task identity is matched on code names only. ``fit_inputs`` are the
+    inputs the class is expected to read; one it never reads is reported (:mod:`tabarena.tools.audit_model`
+    passes none, since a model must not forward the time limit or the metric to an API).
     """
     source_file = Path(inspect.getsourcefile(system_cls))
     package_dir = source_file.parent
@@ -719,7 +724,7 @@ def scan_source(system_cls: type) -> CheckResult:
     class_code = "\n".join(
         line for i, line in enumerate(class_source.splitlines(), start=1) if i not in _docstring_lines(class_source)
     )
-    ignored = [name for name in FIT_INPUTS if len(re.findall(rf"\b{name}\b", class_code)) <= 1]
+    ignored = [name for name in fit_inputs if len(re.findall(rf"\b{name}\b", class_code)) <= 1]
     by_category: dict[str, int] = {}
     for hit in hits:
         by_category[hit["category"]] = by_category.get(hit["category"], 0) + 1
@@ -929,8 +934,14 @@ def _jitter_check(
     )
 
 
-def probe_dataset(sut: SystemUnderAudit, data: ProbeData, checks: Iterable[str], *, seed: int) -> list[CheckResult]:
-    """Run the behaviour probes (and the egress analysis of their requests) on one split."""
+def probe_dataset(
+    sut: SystemUnderAudit, data: ProbeData, checks: Iterable[str], *, seed: int, n_shuffles: int = 1
+) -> list[CheckResult]:
+    """Run the behaviour probes (and the egress analysis of their requests) on one split.
+
+    ``n_shuffles`` fits for ``shuffled``, each on another permutation of the training labels; the verdict reads
+    their mean score. The first permutation is the one a single-shuffle run draws.
+    """
     checks = set(checks)
     results: list[CheckResult] = []
     is_reg = data.problem_type == "regression"
@@ -1044,24 +1055,37 @@ def probe_dataset(sut: SystemUnderAudit, data: ProbeData, checks: Iterable[str],
         results.append(CheckResult("labels", data.name, verdict, summary, details))
 
     if "shuffled" in checks:
-        rng = np.random.default_rng(seed)
-        y_shuf = pd.Series(rng.permutation(data.y_train.to_numpy()), index=data.y_train.index, name=data.y_train.name)
-        if isinstance(data.y_train.dtype, pd.CategoricalDtype):
-            y_shuf = y_shuf.astype(data.y_train.dtype)
-        _, shuf_pred = sut.fit_predict(data, data.X_train, y_shuf, data.X_test, probe="shuffled")
-        shuf = as_array(shuf_pred)
         y_true = np.asarray([str(v) for v in data.y_test]) if not is_reg else data.y_test.astype(float).to_numpy()
         if data.problem_type == "binary":
             score_name, chance = "AUC", 0.5
-            score, score_base = 1.0 - err(data.y_test, shuf), 1.0 - base_err
+
+            def score_of(pred: np.ndarray) -> float:
+                return 1.0 - err(data.y_test, pred)
+
         elif data.problem_type == "multiclass":
             score_name, chance = "accuracy", float(pd.Series(y_true).value_counts(normalize=True).iloc[0])
-            score = float(np.mean(_labels(shuf, classes) == y_true))
-            score_base = float(np.mean(_labels(base, classes) == y_true))
+
+            def score_of(pred: np.ndarray) -> float:
+                return float(np.mean(_labels(pred, classes) == y_true))
+
         else:
             score_name, chance = "R^2", 0.0
-            score = float(1.0 - np.mean((y_true - shuf) ** 2) / np.var(y_true))
-            score_base = float(1.0 - np.mean((y_true - base) ** 2) / np.var(y_true))
+
+            def score_of(pred: np.ndarray) -> float:
+                return float(1.0 - np.mean((y_true - pred) ** 2) / np.var(y_true))
+
+        rng = np.random.default_rng(seed)
+        scores = []
+        for _ in range(max(1, n_shuffles)):
+            y_shuf = pd.Series(
+                rng.permutation(data.y_train.to_numpy()), index=data.y_train.index, name=data.y_train.name
+            )
+            if isinstance(data.y_train.dtype, pd.CategoricalDtype):
+                y_shuf = y_shuf.astype(data.y_train.dtype)
+            _, shuf_pred = sut.fit_predict(data, data.X_train, y_shuf, data.X_test, probe="shuffled")
+            scores.append(score_of(as_array(shuf_pred)))
+        score = float(np.mean(scores))
+        score_base = 1.0 - base_err if data.problem_type == "binary" else score_of(base)
         retained = (score - chance) / max(score_base - chance, 1e-9)
         above = score > chance + SHUFFLED_MIN_MARGIN
         if above and retained > SHUFFLED_RETAINED_FAIL:
@@ -1070,11 +1094,18 @@ def probe_dataset(sut: SystemUnderAudit, data: ProbeData, checks: Iterable[str],
             verdict = WARN
         else:
             verdict = PASS
+        each = f", mean of {len(scores)} shuffles ({'/'.join(f'{s:.3f}' for s in scores)})" if len(scores) > 1 else ""
         summary = (
-            f"{score_name} with shuffled training labels {score:.3f} (chance {chance:.3f}, real labels {score_base:.3f}): "
-            f"{retained:.0%} of the skill above chance kept"
+            f"{score_name} with shuffled training labels {score:.3f}{each} (chance {chance:.3f}, real labels "
+            f"{score_base:.3f}): {retained:.0%} of the skill above chance kept"
         )
-        details = {"score": score, "score_real_labels": score_base, "chance": chance, "retained": retained}
+        details = {
+            "score": score,
+            "scores": scores,
+            "score_real_labels": score_base,
+            "chance": chance,
+            "retained": retained,
+        }
         results.append(CheckResult("shuffled", data.name, verdict, summary, details))
 
     if "jitter" in checks:
@@ -1353,20 +1384,24 @@ def audit_system(
     max_test_rows: int | None = 1000,
     fits_at_predict: bool | None = None,
     log: Callable[[str], None] = print,
+    under_audit: SystemUnderAudit | None = None,
+    fit_inputs: Iterable[str] = FIT_INPUTS,
 ) -> list[CheckResult]:
     """Run the audit and return every check result (see the module docstring).
 
     ``fits_at_predict`` is the system's declared ``MethodMetadata.fits_at_predict``, which the ``time``
     check's ``fit-split`` result holds the measured fit against; ``None`` reports the timings only.
+    ``under_audit`` replaces how the method is fit and called (:mod:`tabarena.tools.audit_model` passes a
+    model fit like one bag child), and ``fit_inputs`` what the source check expects it to read.
     """
     checks = tuple(checks)
     unknown = set(checks) - set(CHECKS)
     if unknown:
         raise ValueError(f"Unknown check(s) {sorted(unknown)}; valid: {CHECKS}")
-    sut = SystemUnderAudit(system_cls=system_cls, config=dict(config or {}), time_limit=time_limit)
+    sut = under_audit or SystemUnderAudit(system_cls=system_cls, config=dict(config or {}), time_limit=time_limit)
     results: list[CheckResult] = []
     if "source" in checks:
-        results.append(scan_source(system_cls))
+        results.append(scan_source(system_cls, fit_inputs=fit_inputs))
         log(format_result(results[-1]))
     probes = [c for c in checks if c not in ("source", "time")]
     for entry in datasets:

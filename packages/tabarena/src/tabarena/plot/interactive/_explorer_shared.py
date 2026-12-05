@@ -36,7 +36,6 @@ _FAMILY_CSS_TOKENS: dict[str, str] = {
 #: System shade (a key of :data:`SYSTEM_SHADE_COLORS`) -> the CSS custom property carrying it.
 _SHADE_CSS_TOKENS: dict[str, str] = {
     "with-llm": "--fam-system-llm",
-    "closed-source-api": "--fam-system-api",
 }
 
 
@@ -128,7 +127,6 @@ _DARK_TOKENS = """
     --fam-tree-edge: var(--card);
     --fam-system-edge: var(--card);
     --fam-system-llm-edge: var(--card);
-    --fam-system-api-edge: var(--card);
     --fam-baseline-edge: var(--card);
     --fam-other-edge: var(--card);
     --var-default: #4386d5;
@@ -402,28 +400,30 @@ EXPLORER_BASE_JS = r"""
     [FAM_MERGED]: "var(--fam-baseline-edge)",
   };
 
-  // A system's shade (its `shade`, a tag from website_format.SYSTEM_SHADE_TAGS): the System colour
-  // one step darker the less of the system can be inspected. A record without one takes its
-  // family's colours. Like the System colour, a shade is its own text colour on both surfaces.
-  const SHADE_ORDER = ["with-llm", "closed-source-api"];
+  // A system's shade (its `shade`, a tag from website_format.SYSTEM_SHADE_TAGS): a darker System
+  // colour. A record without one takes its family's colours. Like the System colour, a shade is
+  // its own text colour on both surfaces. A closed-source API is no shade: it keeps its colour
+  // and its mark gets a dashed outline (`api`).
+  const SHADE_ORDER = ["with-llm"];
   const SHADE_VAR = {
     "with-llm": "var(--fam-system-llm)",
-    "closed-source-api": "var(--fam-system-api)",
   };
   const SHADE_EDGE = {
     "with-llm": "var(--fam-system-llm-edge)",
-    "closed-source-api": "var(--fam-system-api-edge)",
   };
   const SHADE_LABEL = {
     "with-llm": "System with LLMs",
-    "closed-source-api": "Closed-source API system",
   };
   // Mark, text and marker-edge colour of one record (a point, a method, a label).
   const famColor = (r) => SHADE_VAR[r.shade] || FAM_VAR[r.family];
   const famInk = (r) => SHADE_VAR[r.shade] || FAM_INK[r.family];
   const famEdge = (r) => SHADE_EDGE[r.shade] || FAM_EDGE[r.family];
-  // What a tooltip names as the record's kind: its shade's label, or its family.
-  const famLabel = (r) => SHADE_LABEL[r.shade] || r.family;
+  // What a tooltip names as the record's kind: its shade's label, or its family, followed by a
+  // note when the method, model or system, sits behind a closed-source API (`api`).
+  const famLabel = (r) => {
+    const kind = SHADE_LABEL[r.shade] || r.family;
+    return r.api ? `${kind} · 🔒 closed-source API` : kind;
+  };
 
   // The colours a family legend names for `records`: each family present, with the shade of each
   // kind of system present right after System, which itself appears only for an unshaded one.

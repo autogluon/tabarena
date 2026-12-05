@@ -22,9 +22,11 @@ exchange into a bucket and ships the environment along:
 
 Everything goes through the cluster's ``sky`` CLI and its shared API server, which resolves the
 accelerator names of this cluster (``RTXPRO6000`` is a spot ``g4-standard-48``) and whose admin
-policy expands a request across every region the VPC reaches. The YAML therefore names no cloud,
-region or zone and, by default, no ``infra`` either; :attr:`SkyPilotSetup.infra` exists for a
-server without that policy (a local upstream API server).
+policy places a request that names no region: across every region the VPC reaches, spot zones ordered
+by their expected uptime before preemption and only then by price. The YAML names no cloud, region or
+zone and, by default, no ``infra`` either. :attr:`SkyPilotSetup.infra` pins the workers to one region
+or a list of regions instead; the policy accepts any region with a subnet, which is how a run of short
+items goes to the cheapest spot regions.
 """
 
 from __future__ import annotations
@@ -68,6 +70,10 @@ WORKER_PYTHON = "$HOME/tabarena_sky/venv/bin/python"
 #: prober then fails on every pass and stops promoting finished workers to READY, and taking one of them down
 #: can delete the other's VM.
 MAX_POOL_NAME_LENGTH = 22
+#: Longest idle time before a pool worker shuts down that the cluster's admin policy accepts (seconds).
+MAX_POOL_DOWNSCALE_DELAY_SECONDS = 600
+#: How long jobs wait before the pool adds workers for them (seconds; the policy sets 60 when unset).
+POOL_UPSCALE_DELAY_SECONDS = 30
 
 
 class _LiteralDumper(yaml.SafeDumper):
@@ -121,8 +127,9 @@ class SkyPilotSetup(SchedulerSetup):
       own claims. No standing infrastructure besides SkyPilot's jobs controller.
     * ``use_pool=True``: ``sky jobs pool apply`` builds the venv once per pool worker; jobs only
       run the worker and reuse the workers' caches (datasets and weights persist across jobs),
-      which suits many short bundles and BeyondArena. A pool bills while idle; the printed block
-      ends with ``pool down``.
+      which suits many short bundles and BeyondArena. The pool scales from zero: a worker starts when
+      a job waits for one and stops ``pool_downscale_delay_seconds`` after its last job, so it bills
+      only while it has work. The printed block ends with ``pool down``.
     """
 
     bucket: str = "gs://p2or-sky-cache-eu-dev"
@@ -130,10 +137,13 @@ class SkyPilotSetup(SchedulerSetup):
     account must both be able to write it)."""
     prefix: str | None = None
     """Path under the bucket; ``None`` means ``<login user>/tabarena``."""
-    infra: str | None = None
-    """SkyPilot ``infra`` of the workers. ``None`` (default) leaves the choice to the shared API
-    server, whose admin policy expands a request across every region the VPC reaches and rejects an
-    explicit one. Set it (e.g. ``"gcp/europe-west4"``) only against a server without that policy."""
+    infra: str | tuple[str, ...] | None = None
+    """SkyPilot ``infra`` of the workers. ``None`` (default) leaves the choice to the shared API server,
+    whose admin policy tries the spot zones of every region with a subnet, the ones with the longest
+    expected uptime first and the cheaper ones first within the same uptime. A string pins one region
+    (``"gcp/us-east1"``); a tuple renders ``any_of`` over its regions in that order, so the workers land in
+    whichever has capacity. The policy accepts any region with a subnet and rejects the rest. Pinning the
+    cheapest spot regions suits runs of short items, where a preemption only repeats one item."""
     dataset_cache_uri: str | None = None
     """Static prefix holding the datasets (``CacheConfig.from_root`` layout, see
     :mod:`tabflow_slurm.setup.sky_cache`); ``None`` means ``<bucket>/tabarena/cache``, shared across
@@ -157,7 +167,11 @@ class SkyPilotSetup(SchedulerSetup):
     each worker (gated weights then need the token in ``secrets``)."""
     workers: int = 8
     """Worker jobs per launch (``--num-jobs``, capped at the number of bundles) and, in pool mode,
-    the pool size. The analogue of SLURM's ``%N`` concurrency cap."""
+    the pool's ``max_workers``. The analogue of SLURM's ``%N`` concurrency cap."""
+    pool_downscale_delay_seconds: int = 120
+    """Pool mode: seconds an idle worker stays up before it shuts down. The pool YAML sets
+    ``min_workers: 0`` and ``max_workers: workers``, because the cluster's admin policy rejects a pool
+    that does not scale to zero or keeps idle workers longer than 600 seconds."""
     use_pool: bool = False
     """Run on a job pool instead of one VM per managed job (see the class docstring)."""
     pool_name: str | None = None
@@ -205,6 +219,15 @@ class SkyPilotSetup(SchedulerSetup):
     def __post_init__(self) -> None:
         if self.workers < 1:
             raise ValueError(f"workers must be at least 1, got {self.workers}.")
+        if isinstance(self.infra, list):
+            self.infra = tuple(self.infra)
+        if isinstance(self.infra, tuple) and (not self.infra or not all(isinstance(i, str) for i in self.infra)):
+            raise ValueError(f"infra must be a string or a non-empty tuple of strings, got {self.infra!r}.")
+        if not 0 <= self.pool_downscale_delay_seconds <= MAX_POOL_DOWNSCALE_DELAY_SECONDS:
+            raise ValueError(
+                f"pool_downscale_delay_seconds must be between 0 and {MAX_POOL_DOWNSCALE_DELAY_SECONDS} (the "
+                f"cluster's admin policy rejects longer delays), got {self.pool_downscale_delay_seconds}."
+            )
         if self.pool_name is not None and len(self.pool_name) > MAX_POOL_NAME_LENGTH:
             raise ValueError(
                 f"pool_name {self.pool_name!r} has {len(self.pool_name)} characters; use at most "
@@ -252,7 +275,12 @@ class SkyPilotSetup(SchedulerSetup):
 
     def resources_block(self, resources: ResourcesSetup) -> dict:
         """The ``resources`` fields that pick a worker's hardware (without spot / disk)."""
-        block: dict = {} if self.infra is None else {"infra": self.infra}
+        if self.infra is None:
+            block: dict = {}
+        elif isinstance(self.infra, str):
+            block = {"infra": self.infra}
+        else:
+            block = {"any_of": [{"infra": infra} for infra in self.infra]}
         if resources.num_gpus > 0:
             name, _, count = self.gpu_accelerator.partition(":")
             block["accelerators"] = {name: int(count or 1)}
@@ -264,9 +292,10 @@ class SkyPilotSetup(SchedulerSetup):
 
     def describe_target(self, resources: ResourcesSetup) -> str:
         block = self.resources_block(resources)
-        hardware = ", ".join(f"{k}={v}" for k, v in block.items() if k != "infra")
+        hardware = ", ".join(f"{k}={v}" for k, v in block.items() if k not in ("infra", "any_of"))
         mode = f"pool {self.pool_for(resources)}" if self.use_pool else f"{self.workers} worker job(s)"
-        return f"sky {self.infra or 'gcp'} ({hardware}, {'spot' if self.use_spot else 'on-demand'}, {mode})"
+        infra = " | ".join(self.infra) if isinstance(self.infra, tuple) else self.infra
+        return f"sky {infra or 'gcp'} ({hardware}, {'spot' if self.use_spot else 'on-demand'}, {mode})"
 
     def get_extra_default_args(self) -> dict:
         """No shared filesystem, so no shared-resources Ray setup (each VM is its own node)."""
@@ -516,9 +545,15 @@ class SkyPilotSetup(SchedulerSetup):
         launch_id: str,
         model_names: list[str],
     ) -> dict:
-        """The managed-job YAML (as a dict): resources, envs, secrets, setup (per-job mode) and run."""
+        """The managed-job YAML (as a dict): resources, envs, secrets, setup (per-job mode) and run.
+
+        A pool job asks for the hardware only: the pool's own spec places its workers (``infra``), and a job
+        runs on whichever worker has the resources free.
+        """
         block = self.resources_block(resources)
-        if not self.use_pool:
+        if self.use_pool:
+            block = {k: v for k, v in block.items() if k not in ("infra", "any_of")}
+        else:
             block = {**block, "use_spot": self.use_spot, "disk_size": self.disk_size}
         spec: dict = {
             "name": launch_id,
@@ -540,11 +575,20 @@ class SkyPilotSetup(SchedulerSetup):
         return spec
 
     def render_pool_spec(self, *, resources: ResourcesSetup, env: EnvSpec) -> dict:
-        """The pool YAML (as a dict): the same hardware, ``workers`` and the venv build as ``setup``."""
+        """The pool YAML (as a dict): the same hardware and venv build as ``setup``, scaling from zero to ``workers``.
+
+        ``min_workers: 0`` is written out: with ``max_workers`` alone SkyPilot sets ``min_workers: 1``, which the
+        cluster's admin policy rejects like a fixed ``workers:`` count.
+        """
         return {
             "name": self.pool_for(resources),
             "resources": {**self.resources_block(resources), "use_spot": self.use_spot, "disk_size": self.disk_size},
-            "pool": {"workers": self.workers},
+            "pool": {
+                "min_workers": 0,
+                "max_workers": self.workers,
+                "upscale_delay_seconds": POOL_UPSCALE_DELAY_SECONDS,
+                "downscale_delay_seconds": self.pool_downscale_delay_seconds,
+            },
             "envs": {"ENV_SPEC": env.manifest_uri, "CACHE_ROOT": WORKER_CACHE_ROOT},
             "setup": render_env_setup_script(),
         }
@@ -589,7 +633,9 @@ class SkyPilotSetup(SchedulerSetup):
                 # The YAML carries the worker count; this sky version rejects --workers next to a YAML.
                 f"{sky} jobs pool apply -y -p {pool} {pool_yaml}    # idempotent; a new env rolls the workers"
             )
-            lines.append(f"{sky} jobs pool status --all {pool}    # wait until every worker is READY")
+            lines.append(
+                f"# workers start as the jobs below wait for them; watch them with: {sky} jobs pool status --all {pool}"
+            )
             lines.append(f"{sky} jobs launch -y -d --pool {pool} -n {launch_id} --num-jobs {num_jobs} {job_yaml}")
         else:
             lines.append(f"{sky} jobs launch -y -d -n {launch_id} --num-jobs {num_jobs} {job_yaml}")
@@ -598,7 +644,7 @@ class SkyPilotSetup(SchedulerSetup):
         )
         if pool_yaml is not None:
             lines.append(
-                f"# when done: run the eval (it syncs the results), then: {sky} jobs pool down -y {self.pool_for(resources)}    (a pool bills while idle)"
+                f"# when done: run the eval (it syncs the results), then: {sky} jobs pool down -y {self.pool_for(resources)}    (idle workers stop on their own; down removes the pool)"
             )
         else:
             lines.append(

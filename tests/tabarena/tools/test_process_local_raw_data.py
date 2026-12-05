@@ -7,12 +7,14 @@ these exercise the comparison rows, how ``verify_method_metadata`` gates on them
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL, TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.tools.process_local_raw_data import (
     RawMethod,
+    _api_version_splits,
     _compare_with_provided_metadata,
     _comparison_rows,
     _fold_histogram,
@@ -249,3 +251,40 @@ def test_processing_forwards_task_metadata(monkeypatch, tmp_path, task_metadata)
     process_module.process_methods([method], inspect=False, process=True, backend="native", task_metadata=task_metadata)
     assert len(calls) == 1
     assert calls[0]["task_metadata"] is task_metadata
+
+
+class TestApiVersion:
+    """Processing fails when a run's results come from more than one version of an API."""
+
+    @staticmethod
+    def _info_df(versions: list[str | None]) -> pd.DataFrame:
+        return pd.DataFrame({"name": [f"d{i}" for i in range(len(versions))], "split_idx": 0, "api_version": versions})
+
+    def test_splits_per_version(self):
+        splits = _api_version_splits(self._info_df(["v1", "v1", "v2", None, "v1;v2"]))
+        assert splits == {"v1": ["d0/0", "d1/0", "d4/0"], "v2": ["d2/0", "d4/0"]}
+
+    def test_a_local_method_records_none(self):
+        assert _api_version_splits(self._info_df([None, None])) == {}
+        assert _api_version_splits(pd.DataFrame({"name": ["d0"], "split_idx": [0]})) == {}
+
+    def test_one_version_passes(self, capsys):
+        verify_method_metadata(_raw_method(), inferred=_inferred(api_version_splits={"v1": ["d0/0", "d1/0"]}))
+        assert "OK" in capsys.readouterr().out
+
+    def test_two_versions_fail_and_name_the_splits(self):
+        inferred = _inferred(api_version_splits={"v1": ["d0/0"], "v2": ["d1/0", "d2/0"]})
+        with pytest.raises(ValueError, match=r"2 versions of the API.*'v1' served 1 result\(s\): d0/0.*'v2' served 2"):
+            verify_method_metadata(_raw_method(), inferred=inferred)
+
+    def test_the_check_can_be_ignored_or_turned_off(self, capsys):
+        inferred = _inferred(api_version_splits={"v1": ["d0/0"], "v2": ["d1/0"]})
+        verify_method_metadata(_raw_method(), inferred=inferred, ignore_mismatch=True)
+        assert "api_version" in capsys.readouterr().out
+        verify_method_metadata(_raw_method(), inferred=inferred, check_api_version=False)
+
+    def test_an_api_method_with_unrecorded_results_warns(self, capsys):
+        inferred = _inferred(api_version_splits={"v1": ["d0/0"]}, n_results_without_api_version=2)
+        verify_method_metadata(_raw_method(tags=("closed-source-api",)), inferred=inferred)
+        out = capsys.readouterr().out
+        assert "WARNING" in out and "2 result(s) record no API version" in out
