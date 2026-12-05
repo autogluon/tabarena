@@ -134,6 +134,8 @@ class FirePFNModel(AbstractTorchModel):
     shared_weights: ClassVar[SharedWeights] = SharedWeights(loader="firepfn.loading:load_model", key=("path",))
     #: Knobs that make the warm-up's dummy fit cheap without touching the network.
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
+    #: Category columns without categories in the training rows, dropped at fit and at predict.
+    _empty_category_columns: tuple[str, ...] = ()
 
     def _fit(
         self,
@@ -173,7 +175,7 @@ class FirePFNModel(AbstractTorchModel):
             skip_id_like=encoding.get("id_guard", True),
         )
         _drop_library_network_cache()
-        X = self.preprocess(X)
+        X = self.preprocess(X, is_train=True)
         # The library's CPU work (feature selection, normalization, target encoding) runs in numpy and
         # torch; keep torch on the CPUs this fit was given.
         num_threads = torch.get_num_threads()
@@ -199,16 +201,22 @@ class FirePFNModel(AbstractTorchModel):
         for param, val in default_params.items():
             self._set_default_param_value(param, val)
 
-    def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
+    def _preprocess(self, X: pd.DataFrame, is_train: bool = False, **kwargs) -> pd.DataFrame:
         import numpy as np
         import pandas as pd
 
         X = super()._preprocess(X, **kwargs)
         # Developer fix (firepfn 0.0.1a0): the library's ordinal encoder indexes an empty level array for a
         # category column without categories (`encoding._OrdinalEncoder.transform`, IndexError), which BeyondArena's
-        # audiology_diagnosis reaches. Such a column can only hold missing values, so dropping it loses nothing.
+        # audiology_diagnosis reaches. In the training rows such a column holds only missing values, so dropping it
+        # loses nothing. The columns are chosen once, at fit: the model-specific category generator keeps levels
+        # unseen in training, so the same column can carry categories at predict and must still be dropped.
         # Upstream fix: https://github.com/LUH-AI/FirePFN/pull/5; drop this block once a release includes it.
-        empty = [c for c in X.columns if isinstance(X[c].dtype, pd.CategoricalDtype) and len(X[c].cat.categories) == 0]
+        if is_train:
+            self._empty_category_columns = tuple(
+                c for c in X.columns if isinstance(X[c].dtype, pd.CategoricalDtype) and len(X[c].cat.categories) == 0
+            )
+        empty = [c for c in self._empty_category_columns if c in X.columns]
         if empty:
             X = X.drop(columns=empty)
         numeric = X.select_dtypes(include="number")
