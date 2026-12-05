@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from tabarena.benchmark.result.raw_loading import fetch_raw_result_paths, scan_raw_info
+from tabarena.benchmark.result.raw_loading import API_VERSION_SEP, fetch_raw_result_paths, scan_raw_info
 from tabarena.benchmark.validation_protocol import ValidationProtocol
 from tabarena.end_to_end import EndToEnd
 from tabarena.models._method_metadata import MethodTag, infer_validation_protocol
@@ -142,6 +142,7 @@ def _infer_from_raw(method: RawMethod, *, engine: str = "ray", file_paths: list[
     inferred_validation_protocol = infer_validation_protocol(validation_protocol_keys)
     validation_flavours = _unique("validation_flavour") if "validation_flavour" in info_df else []
     fold_histogram = _fold_histogram(info_df)
+    api_version_splits = _api_version_splits(info_df)
 
     inferred_compute = "gpu" if (num_gpus_vals and max(num_gpus_vals) > 0) else "cpu"
     inferred_can_hpo = len(frameworks) > 1
@@ -179,6 +180,10 @@ def _infer_from_raw(method: RawMethod, *, engine: str = "ray", file_paths: list[
         "inferred_validation_protocol": inferred_validation_protocol,
         "validation_flavours": validation_flavours,
         "fold_histogram": fold_histogram,
+        "api_version_splits": api_version_splits,
+        "n_results_without_api_version": (
+            int(info_df["api_version"].isna().sum()) if "api_version" in info_df and api_version_splits else 0
+        ),
         "inferred_compute": inferred_compute,
         "inferred_can_hpo": inferred_can_hpo,
         "inferred_config_default": inferred_config_default,
@@ -190,6 +195,41 @@ def _infer_from_raw(method: RawMethod, *, engine: str = "ray", file_paths: list[
         "n_folds": n_folds,
         "config_task_counts": config_task_counts,
     }
+
+
+def _api_version_splits(info_df: pd.DataFrame) -> dict[str, list[str]]:
+    """API version -> the ``dataset/split`` results it served, for the results that record one.
+
+    A result whose bag children were served by several versions counts under each of them. Empty when no
+    result records a version (every local method).
+    """
+    if "api_version" not in info_df:
+        return {}
+    split_col = "split_idx" if "split_idx" in info_df else ("fold" if "fold" in info_df else None)
+    out: dict[str, list[str]] = {}
+    for row in info_df.itertuples(index=False):
+        recorded = getattr(row, "api_version", None)
+        if not isinstance(recorded, str) or not recorded:
+            continue
+        label = f"{getattr(row, 'name', '?')}/{getattr(row, split_col) if split_col else '?'}"
+        for version in recorded.split(API_VERSION_SEP):
+            out.setdefault(version, []).append(label)
+    return {version: sorted(set(labels)) for version, labels in sorted(out.items())}
+
+
+def _api_version_problem(inferred: dict) -> str | None:
+    """The verification problem when the results come from more than one version of an API, else None."""
+    splits = inferred.get("api_version_splits") or {}
+    if len(splits) <= 1:
+        return None
+    parts = []
+    for version, labels in splits.items():
+        shown = ", ".join(labels[:5]) + (f", ... ({len(labels) - 5} more)" if len(labels) > 5 else "")
+        parts.append(f"{version!r} served {len(labels)} result(s): {shown}")
+    return (
+        f"api_version: the raw results come from {len(splits)} versions of the API, so the entry would describe "
+        f"none of them; rerun the results of the older version(s) on the current one: " + "; ".join(parts)
+    )
 
 
 def _fold_histogram(info_df: pd.DataFrame) -> list[tuple[str, int]]:
@@ -251,7 +291,7 @@ def _comparison_rows(method: RawMethod, inferred: dict) -> list[tuple[str, objec
       * ``"error"`` — a real raw-signal field; a mismatch fails verification.
       * ``"warn"``  — ``method`` is a naming choice (inferred from name_prefix/framework) the author
         may legitimately override, so a mismatch only warns. So is ``compute`` for a
-        ``closed-source-api`` system: it declares the provider's hardware, the raw results the client's.
+        ``closed-source-api`` model or system: it declares the provider's hardware, the raw results the client's.
       * ``"info"``  — ``model_key`` is derived (defaults to ``ag_key``) and ``name`` has no raw
         signal; shown in the comparison table for context but never gates verification. An
         undeclared ``config_default`` (``None``) is ``"info"`` too: it is resolved from the
@@ -510,6 +550,15 @@ def log_raw_data_info(method: RawMethod, *, engine: str = "ray", inferred: dict 
     )
     for label, n in inferred.get("fold_histogram", []):
         print(f"[raw-info]     {label} -> {n} result(s)")
+    api_versions = inferred.get("api_version_splits") or {}
+    if api_versions:
+        counts = ", ".join(f"{version!r}: {len(labels)}" for version, labels in api_versions.items())
+        missing = inferred.get("n_results_without_api_version", 0)
+        print(
+            f"[raw-info]   api_version   = {counts}"
+            + (f"; {missing} result(s) record none" if missing else "")
+            + ("  (MIXED: processing fails)" if len(api_versions) > 1 else "")
+        )
     print(f"[raw-info]   n_datasets    = {inferred['n_datasets']}")
     print(f"[raw-info]   n_tasks (dxf) = {inferred['n_tasks']}")
     print(f"[raw-info]   n_folds       = {inferred['n_folds']}")
@@ -536,6 +585,7 @@ def verify_method_metadata(
     check_method_ne_suite: bool = True,
     ignore_mismatch: bool = False,
     expected_validation_protocol: ValidationProtocol | str | None = None,
+    check_api_version: bool = True,
 ) -> None:
     """Verify ``method.method_metadata`` before processing, raising on any failed check.
 
@@ -568,6 +618,13 @@ def verify_method_metadata(
         to have been fit under, e.g. before uploading a submission. A recorded protocol that differs
         fails verification (systems own their validation and are exempt); raw artifacts without a
         record are not checked.
+    check_api_version
+        Fail when the results record more than one version of a closed-source API
+        (``recorded_api_versions`` in ``benchmark.result.raw_loading``): a service changed during the
+        run, and an entry mixing its versions describes none of them. The problem names which datasets
+        and splits each version served, so the older ones can be rerun. Results without a record are not
+        counted; a method tagged ``closed-source-api`` whose results record some versions but not all
+        warns.
     """
     label = method.resolved_name or str(method.path_raw.name)
     m = method.method_metadata
@@ -603,6 +660,18 @@ def verify_method_metadata(
             problems.append(
                 f"validation_protocol: the raw results were fit under {recorded!r}, but the arena expects "
                 f"{expected_key!r}; this run cannot be submitted as an official result"
+            )
+
+    if check_api_version:
+        if inferred is None:
+            inferred = _infer_from_raw(method, engine=engine)
+        problem = _api_version_problem(inferred)
+        if problem is not None:
+            problems.append(problem)
+        missing = inferred.get("n_results_without_api_version", 0)
+        if missing and m.is_closed_api:
+            warnings.append(
+                f"api_version: {missing} result(s) record no API version, so they cannot be checked against the rest"
             )
 
     if check_method_ne_suite and m.method == m.suite:

@@ -1,6 +1,6 @@
 ---
 name: add-model
-description: Add a new ML model to the TabArena benchmark system. Use this skill whenever the user wants to integrate a new tabular ML model into TabArena — even if they just say "add X model", "integrate X", "support X", or "wrap X for the benchmark". Creates all required files: the AutoGluon model wrapper, the search-space generator, the per-model `info.py`, and the `pyproject.toml` extra (the model is fit-tested automatically by the registry-driven `test_all_models.py`; tests specific to the model go into its own `models/<key>/tests/`, outside CI). Takes whatever the user gives, usually just a link (GitHub repository, paper, PyPI or Hugging Face page) or a name, and derives the model's name, keys, package pin, license, organization and the authors' preprocessing recipe from the sources itself, asking only for what they leave open. Reads existing similar models for inspiration. After the files are written, independent reviewer agents check the wrapper and the pinned library for cheating, leakage and protocol violations (`references/model_review.md`), and every finding is verified before it is reported.
+description: Add a new ML model to the TabArena benchmark system. Use this skill whenever the user wants to integrate a new tabular ML model into TabArena — even if they just say "add X model", "integrate X", "support X", or "wrap X for the benchmark". Also covers a model served behind a closed-source API (an API model, e.g. a TabPFN client wrapper): the same method type and protocol as a local model, tagged `closed-source-api` and audited with `tabarena.tools.audit_model`. Creates all required files: the AutoGluon model wrapper, the search-space generator, the per-model `info.py`, and the `pyproject.toml` extra (the model is fit-tested automatically by the registry-driven `test_all_models.py`; tests specific to the model go into its own `models/<key>/tests/`, outside CI). Takes whatever the user gives, usually just a link (GitHub repository, paper, PyPI or Hugging Face page) or a name, and derives the model's name, keys, package pin, license, organization and the authors' preprocessing recipe from the sources itself, asking only for what they leave open. Reads existing similar models for inspiration. After the files are written, independent reviewer agents check the wrapper and the pinned library for cheating, leakage and protocol violations (`references/model_review.md`), and every finding is verified before it is reported.
 argument-hint: <link to the repository, paper or package, or the model's name>
 user-invocable: true
 ---
@@ -31,6 +31,13 @@ the default:
   `examples/benchmarking/run_quickstart_tabarena_system.py`,
   `examples/beyondarena/run_quickstart_beyondarena_system.py` and
   `examples/advanced/run_async_tabarena_api_system.py` (async/API-driven).
+
+Local or API is a separate question from model or system. A model served behind a remote API (an
+**API model**, such as TabPFN through its client instead of its local package) is still a model and
+takes this path: the same wrapper layout, preprocessing, bagging, out-of-fold predictions and search
+space, with `_fit` / `_predict_proba` calling the service. Follow "Models behind a closed-source API"
+after Step 1 as well. Only an endpoint that selects, tunes, validates or ensembles inside its own
+budget is an API system (`add-system`, Step 1b).
 
 **Ask instead of assuming**: if what the user wants to add looks like a system — it ensembles or
 stacks multiple models, runs its own HPO or validation splits, or is described as a "framework",
@@ -155,6 +162,66 @@ into bytes. Check the wrapper with `python -P -m tabarena.tools.audit_pickle --m
 means `model.pkl` grows with the training rows through tensors AutoGluon could not see; `NOTE` is
 growth without tensors, which needs no change for the nodes of boosted trees and a move to torch
 tensors for a NumPy cache (see "Keep the cache out of the pickle" in `references/model_patterns.md`).
+
+## Models behind a closed-source API
+
+Skip this section for a model that runs locally. An API model is the same method type as a local
+model; only its implementation differs. TabArena preprocesses the data, bags it under the arena's
+validation protocol (8 folds on TabArena, each fold model fit and predicting its out-of-fold rows,
+then the refit model for the test rows) and tunes it over its search space, exactly as for the local
+version, so its results reproduce how the model will be used once local weights exist. The cost is
+about nine fits per split instead of one call per split for an API system, so keep the search space
+small (often only the default) and agree the quota with the provider. What changes:
+
+- `info.py`: `tags=("closed-source-api",)` on the plain `MethodMetadata` (not `.system(...)`), so
+  the model competes only in the entrant pools that select "🔒 Closed-source APIs" and carries the
+  🔒 chip. `compute` is the provider's hardware (processing accepts the CPU client node the raw
+  results record, with a warning), `license` the terms of service plus the licenses of the weights
+  served, and `commercial_use` False when those weights are non-commercial. The method name must
+  differ from a local entry of the same model (e.g. `"TabPFN-4 (API)"`) while still starting with the
+  prefix `get_model_family` classifies (Step 4d), so the model keeps its family.
+- The key comes from an environment variable read at call time, never an init argument, a
+  hyperparameter, an attribute of the fitted model or a default in the code. The model is pickled for
+  parallel bagging and the fold workers are separate processes, so the variable has to be set in the
+  job's environment, and nothing that holds the key may be pickled.
+- A request carries the fold's training features and target, the rows to predict and the problem
+  type, plus the model's own hyperparameters. Never the time limit, the metric (those are a system's
+  inputs; the model is ranked by TabArena's metric like every other model), nor anything that names
+  the task or the split (dataset name, OpenML ids, fold, repeat), and never a target column next to
+  the rows to predict. TabArena's preprocessing has already run; the wrapper adds only the
+  preprocessing the local model also does.
+- Prefer separate calls: `_fit` uploads the training rows and keeps the handle the service returns,
+  `_predict_proba` sends the rows to predict. An API that only offers one fit-and-predict call is
+  accepted: the wrapper keeps the training rows and calls the service in `_predict_proba`, and
+  `MethodMetadata(fits_at_predict=True)` charges that call to the train time (the leaderboard marks
+  it with a †). The kept rows grow `model.pkl` with the training data, which `audit_pickle` reports;
+  state it in the PR.
+- Predictions stay inductive: the service must predict each row the same whatever else is in the
+  batch. `audit_transduction` and `audit_model` (below) check it against the live service.
+- Bound the retries (transient errors, HTTP 429 and 5xx; never a 4xx) with backoff, and give every
+  request a timeout, so a rate limit fails one call instead of a whole bag and a dead endpoint
+  fails an item instead of hanging it. Fold models run in parallel, so the concurrency the provider
+  allows caps `num_cpus` / the fold-fitting strategy; agree it before the run.
+- Record the version the service reports under the key `api_version` in the fitted model's info
+  (override `get_info()` to add `info["api_version"]`; bagging copies each child's info into the
+  result), next to the server-side times and the hardware. A run takes days and the service can
+  change during it: processing (`verify_method_metadata`) fails when a run's results record more than
+  one `api_version` and names the datasets and splits each version served, so the older ones can be
+  rerun before upload.
+- Import the HTTP client inside the method that calls it, like any optional dependency, and pin the
+  client package in the extra.
+
+Check the client with `python -P -m tabarena.tools.audit_model --model <Method> --offline`: it fits
+the model the way TabArena fits one bag child, with the network blocked, and lists what the first
+request would carry (no key needed, nothing sent). With a key, the same command without `--offline`
+runs the probes `audit_system` runs on an API system (transduction, label lookup with relabeled and
+shuffled labels, a collapse under 1% feature noise, the time and fit split against
+`fits_at_predict`). Paste the offline request outline into the PR. A transduction or label FAIL stops
+the submission. Maintainers need an evaluation key with quota for every config on every split
+(TabArena-v0.1: 816 splits, about nine fits each), the concurrency and the hardware behind the API.
+
+Chakra-Tab is an API model that was run as an API system, a mistake we will fix in the future; it is
+not a precedent for wrapping a model's endpoint as a system.
 
 ## Step 2: Pick the right base class and reference model
 
@@ -332,7 +399,7 @@ Report every developer fix you add in Step 9.
 the same frozen network once per fold child and once more for the refit child, inside the timed fit.
 Every such library builds its network inside one call its `fit` makes: a method on the estimator
 (tabpfn `_initialize_model_variables`, tabicl `_load_model`), a module function (causilo
-`load_pretrained_model`) or a classmethod (`Tab2D.from_pretrained`). The wrapper names that call and
+`load_hosted_model`) or a classmethod (`Tab2D.from_pretrained`). The wrapper names that call and
 the inputs that decide which network it builds; AutoGluon's `AbstractTorchModel` does the rest:
 
 ```python
@@ -377,12 +444,24 @@ re-runs its loader (tabicl) reloads shared for free; one that pickles its networ
 by the generic weightless pickle. A loader the constructor calls (tabdpt `_load_model`) works too, as
 long as the keyed attributes are set before the call; an input the constructor resolves after it
 (tabdpt `compile`) cannot go in `disabled_by`, so the wrapper overrides `_shares_weights` for it.
+Two more requirements show only at the first pickle or reload. The registry records a function
+loader's arguments to rebuild the network in another process and keeps strings, numbers, paths and
+containers of them; any other object is recorded as its `repr`, which the library cannot load from.
+And the weightless pickle writes the estimator's attributes without the library's own `__getstate__`,
+so fitted state that only the library's protocol can pickle (a `threading.Lock`, a CUDA stream) makes
+every save fail. Causilo 1.5.1 exposes such a loader and fitted runners that pickle, yet a declaration
+still pickles most of its network: the runners hold the network's child modules, and the weightless
+pickle detaches only the module the loader returned. Until AutoGluon also detaches the submodules of a
+shared network (autogluon/autogluon#6100), `Causilo15Model` keeps causilo's own pickle and shares through a developer fix that
+takes the network from the registry and hands the estimator a prepared engine (`causilo/_estimators.py`).
+Before declaring `shared_weights`, check the size of a fitted model's `model_tensors.pt`: anything near
+the network's size means a reference to part of it escaped the detach.
 Wrappers that do not care about sharing simply declare nothing (TabDPT v1.1 and TabDPT-Turbo, whose
 releases have no separable loader, TabPFN-Wide, SAP-RPT-OSS, iLTM whose library caches for itself).
 
 `references/model_patterns.md` under "Shared pretrained weights" has the field-by-field reference;
-`tabicl/model.py` is the plain in-tree case, `causilo/model.py` a function loader without a device
-input, `mitra_v2/model.py` a fine-tuning model, `tabdpt/model.py` a loader the constructor calls and
+`tabicl/model.py` is the plain in-tree case, `causilo/model.py` has function loaders with and without
+a device input, `mitra_v2/model.py` a fine-tuning model, `tabdpt/model.py` a loader the constructor calls and
 `exaone_tabular/` the adapter.
 
 Tests: `tests/tabarena/models/test_shared_weights_models.py` discovers every registered class that
@@ -521,7 +600,9 @@ library-level findings to the maintainer. Run `python -P -m tabarena.tools.audit
 next to the agents (it fits the model on two table sizes and prints how much `model.pkl` grows per
 training row) and `python -P -m tabarena.tools.audit_transduction --model <Method>` (it predicts probe
 rows alone, in other batches, next to decoys and next to a duplicate, on the CPU); a `FLAG` or `FAIL`
-is a confirmed finding. The review's outcome goes into the Report.
+is a confirmed finding. For an API model also run `python -P -m tabarena.tools.audit_model --model
+<Method> --offline` (and without `--offline` when a key is available), see "Models behind a
+closed-source API". The review's outcome goes into the Report.
 
 ## Step 8: Arena registration (optional — only if the model has been benchmarked)
 
@@ -548,7 +629,8 @@ Summarize what was created/edited:
 When asked to open the PR, start its body with `🤖 Generated with [Claude Code](https://claude.com/claude-code)` (unless the user says otherwise) and use
 `.github/pull_request_template.md`: a two-to-four sentence summary,
 everything longer inside the collapsed `<details><summary>Details</summary>` block, the commands run
-under Tests. Fill in the "Model or system submission" section for a model (delete the system lines)
+under Tests. Fill in the "Model or system submission" section for a model (delete the system lines; keep the API
+lines for an API model)
 and keep the closing contribution line. Do not paste this Report into the PR body; the Report is for
 the chat, the PR body is for the reviewers. State the TabArena-Lite (or BeyondArena `core2k`) results
 with the hardware and the entry-point script if they exist; if they do not, say so, since a

@@ -24,7 +24,7 @@ import pandas as pd
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.plot.interactive._explorer_shared import render_explorer_html
 from tabarena.plot.interactive._per_dataset_template import PER_DATASET_TEMPLATE
-from tabarena.website.website_format import Constants, get_model_family, system_shade
+from tabarena.website.website_format import Constants, get_model_family, is_api, system_shade
 
 #: ``method_subtype`` -> the variant label the rest of the site uses.
 _VARIANT_LABELS = {"default": "Default", "tuned": "Tuned", "tuned_ensemble": "Tuned + Ens."}
@@ -106,7 +106,7 @@ def method_records(method_info: pd.DataFrame) -> pd.DataFrame:
         info["method_class"] = "model"
     systems = frozenset(info.loc[info["method_class"] == "system", "display_name"].dropna())
 
-    names, bases, variants, families, shades, urls = [], [], [], [], [], []
+    names, bases, variants, families, shades, apis, urls = [], [], [], [], [], [], []
     for row in info.to_dict("records"):
         config_type = row.get("config_type")
         display_name = row.get("display_name")
@@ -129,6 +129,7 @@ def method_records(method_info: pd.DataFrame) -> pd.DataFrame:
         else:
             families.append(get_model_family(base, system_names=systems))
             shades.append(None)
+        apis.append(is_api(row.get("tags")))
         url = row.get("reference_url")
         urls.append(url if pd.notna(url) else None)
 
@@ -140,6 +141,7 @@ def method_records(method_info: pd.DataFrame) -> pd.DataFrame:
             "variant": variants,
             "family": families,
             "shade": shades,
+            "api": apis,
             "url": urls,
         },
     )

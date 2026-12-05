@@ -5,8 +5,8 @@ import pytest
 
 from tabarena.evaluation.entrants import (
     DEFAULT_ENTRANT_POOL,
+    ENTRANT_CATEGORIES,
     ENTRANT_POOLS,
-    SYSTEM_CATEGORIES,
     filter_results_to_pool,
     get_entrant_pool,
     group_identical_pools,
@@ -16,11 +16,12 @@ from tabarena.evaluation.eval_all import get_pool_reference_lines
 
 # One representative entrant per (class, tags) combination the categories discriminate on.
 _MODEL = ("model", ())
+_API_MODEL = ("model", ("closed-source-api",))
 _OPEN_SYSTEM = ("system", ())
 _LLM_SYSTEM = ("system", ("with-llm",))
 _API_SYSTEM = ("system", ("closed-source-api",))
 _API_LLM_SYSTEM = ("system", ("closed-source-api", "with-llm"))
-_ALL = [_MODEL, _OPEN_SYSTEM, _LLM_SYSTEM, _API_SYSTEM, _API_LLM_SYSTEM]
+_ALL = [_MODEL, _API_MODEL, _OPEN_SYSTEM, _LLM_SYSTEM, _API_SYSTEM, _API_LLM_SYSTEM]
 
 
 @pytest.mark.parametrize(
@@ -30,11 +31,13 @@ _ALL = [_MODEL, _OPEN_SYSTEM, _LLM_SYSTEM, _API_SYSTEM, _API_LLM_SYSTEM]
         ("open", [_MODEL, _OPEN_SYSTEM]),
         # The point of independent toggles: LLM systems without the plain open-source ones.
         ("llm", [_MODEL, _LLM_SYSTEM]),
-        ("api", [_MODEL, _API_SYSTEM]),
+        # The API axis is separate from the systems: `api` alone adds the API models, no system.
+        ("api", [_MODEL, _API_MODEL]),
         ("open_llm", [_MODEL, _OPEN_SYSTEM, _LLM_SYSTEM]),
-        ("open_api", [_MODEL, _OPEN_SYSTEM, _API_SYSTEM]),
+        # An API system without an LLM needs both its system category and the API one.
+        ("open_api", [_MODEL, _API_MODEL, _OPEN_SYSTEM, _API_SYSTEM]),
         # A system carrying both tags needs both categories, so it appears only here and below.
-        ("llm_api", [_MODEL, _LLM_SYSTEM, _API_SYSTEM, _API_LLM_SYSTEM]),
+        ("llm_api", [_MODEL, _API_MODEL, _LLM_SYSTEM, _API_LLM_SYSTEM]),
         ("open_llm_api", _ALL),
     ],
 )
@@ -45,7 +48,7 @@ def test_pool_admission(pool_key_, expected):
 
 def test_every_combination_of_categories_is_published():
     # Each combination, with and without the methods that carry a leakage warning.
-    assert len(ENTRANT_POOLS) == 2 * 2 ** len(SYSTEM_CATEGORIES)
+    assert len(ENTRANT_POOLS) == 2 * 2 ** len(ENTRANT_CATEGORIES)
     assert len({p.key for p in ENTRANT_POOLS}) == len(ENTRANT_POOLS)
 
 
@@ -79,6 +82,16 @@ def test_a_multi_tagged_system_needs_every_one_of_its_categories():
     assert get_entrant_pool("llm_api").admits(*_API_LLM_SYSTEM)
 
 
+def test_api_is_an_axis_of_its_own():
+    """A model or system behind an API needs `api`; selecting systems never brings API ones in."""
+    assert not get_entrant_pool("models").admits(*_API_MODEL)
+    assert not get_entrant_pool("open_llm").admits(*_API_MODEL)
+    assert not get_entrant_pool("open_llm").admits(*_API_SYSTEM)
+    assert not get_entrant_pool("api").admits(*_API_SYSTEM)
+    assert get_entrant_pool("api").admits(*_API_MODEL)
+    assert get_entrant_pool("open_api").admits(*_API_SYSTEM)
+
+
 def test_default_pool_is_models_only():
     # The website opens on this one, so a change here changes the published front page.
     assert DEFAULT_ENTRANT_POOL.key == "models"
@@ -94,6 +107,7 @@ def _info_frame() -> pd.DataFrame:
     return pd.DataFrame(
         [
             {"method": "TabM", "suite": "s", "method_class": "model", "tags": ()},
+            {"method": "APIModel", "suite": "s", "method_class": "model", "tags": ("closed-source-api",)},
             {"method": "AutoGluon", "suite": "s", "method_class": "system", "tags": ()},
             {"method": "Agent", "suite": "s", "method_class": "system", "tags": ("with-llm",)},
             {"method": "HostedAPI", "suite": "s", "method_class": "system", "tags": ("closed-source-api",)},
@@ -104,8 +118,8 @@ def _info_frame() -> pd.DataFrame:
 def _results_frame() -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "ta_name": ["TabM", "AutoGluon", "Agent", "HostedAPI"],
-            "ta_suite": ["s", "s", "s", "s"],
+            "ta_name": ["TabM", "APIModel", "AutoGluon", "Agent", "HostedAPI"],
+            "ta_suite": ["s", "s", "s", "s", "s"],
         }
     )
 
@@ -116,8 +130,9 @@ def _results_frame() -> pd.DataFrame:
         ("models", ["TabM"]),
         ("open", ["TabM", "AutoGluon"]),
         ("llm", ["TabM", "Agent"]),
-        ("api", ["TabM", "HostedAPI"]),
-        ("open_llm_api", ["TabM", "AutoGluon", "Agent", "HostedAPI"]),
+        ("api", ["TabM", "APIModel"]),
+        ("open_api", ["TabM", "APIModel", "AutoGluon", "HostedAPI"]),
+        ("open_llm_api", ["TabM", "APIModel", "AutoGluon", "Agent", "HostedAPI"]),
     ],
 )
 def test_filter_results_to_pool(pool_key_, expected):
@@ -136,7 +151,7 @@ def test_results_for_unknown_methods_are_kept():
 
 def test_filter_results_drops_methods_with_a_leakage_warning_from_the_twin_only():
     info = _info_frame()
-    info["leakage_evidence"] = [None, None, None, None]
+    info["leakage_evidence"] = [None] * len(info)
     info.loc[info["method"] == "TabM", "leakage_evidence"] = "https://github.com/autogluon/tabarena/issues/648"
     assert list(filter_results_to_pool(_results_frame(), get_entrant_pool("models"), info)["ta_name"]) == ["TabM"]
     assert filter_results_to_pool(_results_frame(), get_entrant_pool("models_noleak"), info).empty
@@ -183,7 +198,9 @@ def _named_info_frame() -> pd.DataFrame:
         ("models", []),
         ("open", ["AutoGluon"]),
         ("llm", ["Agent"]),
-        ("api", ["HostedAPI"]),
+        # API models are config methods and reach the leaderboard without a reference line.
+        ("api", []),
+        ("open_api", ["AutoGluon", "HostedAPI"]),
         ("open_llm_api", ["AutoGluon", "Agent", "HostedAPI"]),
     ],
 )
@@ -196,6 +213,7 @@ def test_reference_lines_are_every_admitted_system(pool_key_, expected):
 def test_reference_lines_never_list_a_model():
     names, _ = get_pool_reference_lines("open_llm_api", _named_info_frame())
     assert "TabM" not in names
+    assert "APIModel" not in names
 
 
 def test_the_first_reference_colors_are_the_ones_autogluon_has_always_used():

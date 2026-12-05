@@ -120,6 +120,12 @@ class TestConfiguration:
         with pytest.raises(ValueError, match="workers"):
             _setup(local_storage, workers=0)
 
+    def test_pool_downscale_delay_stays_within_the_admin_policy(self, local_storage):
+        setup = _setup(local_storage, use_pool=True, pool_downscale_delay_seconds=600)
+        assert setup.render_pool_spec(resources=_resources(), env=_env())["pool"]["downscale_delay_seconds"] == 600
+        with pytest.raises(ValueError, match="pool_downscale_delay_seconds"):
+            _setup(local_storage, use_pool=True, pool_downscale_delay_seconds=601)
+
     def test_pool_name_must_fit_the_gcp_cluster_name(self, local_storage):
         _setup(local_storage, use_pool=True, pool_name="x" * sky_mod.MAX_POOL_NAME_LENGTH)
         with pytest.raises(ValueError, match="pool_name"):
@@ -141,6 +147,19 @@ class TestConfiguration:
         assert setup.resources_block(_resources()) == {"cpus": "16+", "memory": "64+"}
         pinned = _setup(local_storage, cpu_instance_type="n2-standard-16", infra="gcp/europe-west4")
         assert pinned.resources_block(_resources()) == {"infra": "gcp/europe-west4", "instance_type": "n2-standard-16"}
+
+    def test_a_tuple_of_regions_renders_any_of_in_order(self, local_storage):
+        setup = _setup(local_storage, infra=["gcp/us-east1", "gcp/us-west1"])
+        assert setup.infra == ("gcp/us-east1", "gcp/us-west1")
+        assert setup.resources_block(_resources(num_gpus=1)) == {
+            "any_of": [{"infra": "gcp/us-east1"}, {"infra": "gcp/us-west1"}],
+            "accelerators": {"RTXPRO6000": 1},
+        }
+        assert setup.describe_target(_resources(num_gpus=1)).startswith(
+            "sky gcp/us-east1 | gcp/us-west1 (accelerators={'RTXPRO6000': 1}, spot"
+        )
+        with pytest.raises(ValueError, match="non-empty tuple"):
+            _setup(local_storage, infra=())
 
     def test_describe_target_and_pool_names(self, local_storage):
         setup = _setup(local_storage, workers=4)
@@ -216,13 +235,53 @@ class TestRenderSpecs:
         assert "setup" not in job
         assert job["resources"] == {"cpus": "16+", "memory": "64+"}
         assert pool["name"] == "tabarena-cpu"
-        assert pool["pool"] == {"workers": 5}
+        # The cluster's admin policy rejects a fixed `workers:` count: the pool scales from zero up to `workers`.
+        assert pool["pool"] == {
+            "min_workers": 0,
+            "max_workers": 5,
+            "upscale_delay_seconds": 30,
+            "downscale_delay_seconds": 120,
+        }
         assert pool["resources"]["use_spot"] is True and pool["resources"]["disk_size"] == 128
         assert pool["envs"] == {
             "ENV_SPEC": "gs://b/me/tabarena/env/abc/env.json",
             "CACHE_ROOT": "$HOME/tabarena_sky/cache",
         }
         assert "uv venv --python" in pool["setup"]
+
+    @pytest.mark.parametrize("infra", ["gcp/us-east1", ("gcp/us-east1", "gcp/us-west1")])
+    def test_the_pool_places_its_workers_and_its_jobs_ask_for_hardware_only(self, local_storage, infra):
+        setup = _setup(local_storage, use_pool=True, infra=infra)
+        job = setup.render_job_spec(
+            resources=_resources(num_gpus=1),
+            env=_env(),
+            queue_uri="gs://b/q",
+            run_uri="gs://b/r",
+            launch_id="L",
+            model_names=[],
+        )
+        pool = setup.render_pool_spec(resources=_resources(num_gpus=1), env=_env())
+        assert job["resources"] == {"accelerators": {"RTXPRO6000": 1}}
+        assert pool["resources"] == {
+            **setup.resources_block(_resources(num_gpus=1)),
+            "use_spot": True,
+            "disk_size": 128,
+        }
+        assert ("infra" in pool["resources"]) == isinstance(infra, str)
+        assert ("any_of" in pool["resources"]) == isinstance(infra, tuple)
+        per_job = _setup(local_storage, infra=infra).render_job_spec(
+            resources=_resources(num_gpus=1),
+            env=_env(),
+            queue_uri="gs://b/q",
+            run_uri="gs://b/r",
+            launch_id="L",
+            model_names=[],
+        )
+        assert per_job["resources"] == {
+            **setup.resources_block(_resources(num_gpus=1)),
+            "use_spot": True,
+            "disk_size": 128,
+        }
 
     def test_multiline_scripts_dump_as_literal_blocks(self):
         text = dump_yaml({"setup": "a\nb\n", "run": "c"})
@@ -432,6 +491,8 @@ class TestGetRunCommands:
         assert "${SKYPILOT_API_SERVER_ENDPOINT:?" not in block
         assert f"sky jobs pool apply -y -p tabarena-gpu {pool_yaml}" in block
         assert "sky jobs pool status --all tabarena-gpu" in block
+        # A pool that scales from zero starts its workers only when jobs wait, so the block must not wait for READY.
+        assert "READY" not in block
         assert "sky jobs launch -y -d --pool tabarena-gpu -n bench_gpu-" in block
         assert "--num-jobs 2 " in block
         assert "sky jobs pool down -y tabarena-gpu" in block

@@ -94,9 +94,19 @@ validation split provided by TabArena, a search space of up to 200 configuration
 arena's official validation protocol (TabArena: 8 folds x 1 set, asserted by the context), and the
 default / tuned / tuned + ensembled variants on the leaderboard. A **system** owns its whole pipeline
 (preprocessing, validation, tuning, ensembling) inside the budget TabArena hands it: AutoML frameworks
-such as AutoGluon, TabFM+, LLM agents, hosted APIs. If you would have to invent a search space for
+such as AutoGluon, TabFM+, LLM agents, hosted pipelines. If you would have to invent a search space for
 your method, it is a model. If that makes no sense because the method searches for itself, it is a
 system.
+
+Either kind can run locally or behind a closed-source API; that is how a method is implemented, not
+what it is. An **API model** keeps everything a model gets (preprocessing, validation split, bagging
+with out-of-fold predictions, search space) and only its fit and predict call a remote service, so its
+results match how a later local release of the same model will be used. An **API system** hands the
+service the data and the constraints (time limit, metric) and does its own search behind it, as
+TabPFN-3.5-Thinking does. An endpoint that fits one model on the rows it is sent is an API model.
+(Chakra-Tab is an API model that we ran as a system, a mistake we will fix.) Both carry the 🔒
+closed-source API tag, and the leaderboard lists them only when "🔒 Closed-source APIs" is selected
+under who is competing.
 
 | | Model | System |
 |---|---|---|
@@ -104,6 +114,7 @@ system.
 | Quick start | [`run_quickstart_tabarena_model.py`](examples/benchmarking/run_quickstart_tabarena_model.py), [`run_quickstart_beyondarena_model.py`](examples/beyondarena/run_quickstart_beyondarena_model.py) | [`run_quickstart_tabarena_system.py`](examples/benchmarking/run_quickstart_tabarena_system.py), [`run_quickstart_beyondarena_system.py`](examples/beyondarena/run_quickstart_beyondarena_system.py) |
 | Step-by-step guide | [`add-model` skill](.claude/skills/add-model/SKILL.md) | [`add-system` skill](.claude/skills/add-system/SKILL.md) |
 | Test | `pytest -m models -k <Key>` | `pytest tests/tabarena/systems/` |
+| Behind an API | `tags=("closed-source-api",)`, audited with `tabarena.tools.audit_model` | `tags=("closed-source-api",)`, audited with `tabarena.tools.audit_system` |
 </details>
 
 <details>
@@ -160,12 +171,28 @@ results by re-running them.
 5. A maintainer reviews the pull request, then runs the method on the full task set on the
    benchmark hardware for the final entry. We are happy to help with the integration and the run.
 6. Maintainers verify that run against your Lite results, and the person you name in the template
-   signs off on it, which marks the entry as verified. A hosted API is also audited before the run:
-   maintainers read what its client sends and probe the API for transduction and label lookup
-   (`tabarena.tools.audit_system`). Its submission provides an evaluation key with quota for the
-   full run, the concurrency the API allows, the hardware behind it, and what runs behind it.
+   signs off on it, which marks the entry as verified. An API model or API system is also audited
+   before the run: maintainers read what its client sends and probe the API for transduction and
+   label lookup (`tabarena.tools.audit_model` / `tabarena.tools.audit_system`). Its submission
+   provides an evaluation key with quota for the full run (an API model needs about nine fits per
+   split and configuration), the concurrency the API allows, the hardware behind it, and what runs
+   behind it.
 7. The results are processed, hosted and registered, and the pull request is merged.
 8. The leaderboard is regenerated from the hosted results after the merge, usually within days.
+
+A provider can also have a method benchmarked shortly before its public launch: a new version of a
+hosted API, or a model whose code and weights are published on the launch date. The launch has to be
+set and no more than two weeks after our run. A pre-launch run is for a release that is ready, so we
+do not hold results for a paper decision, a conference or any other event that may come later; if
+the launch slips past the two weeks, we drop the run and the method can be submitted the usual way
+once it is public. We run the exact version that launches (the API version already served in
+production but not announced yet, or the release the pull request will pin), and the evaluation is
+fixed when the run starts (configuration, time limit, client or package version), as for any
+submission. A change before the launch is a new submission, not a rerun of the old one. Maintainers
+keep the run and its results private. On the launch date, the pull request with the method and the
+results opens and the leaderboard update follows. If the launched version differs from the one we
+ran, nothing is published and the run is repeated on the launched version. Ask for a pre-launch run
+by mail (mail@tabarena.ai), not in a public issue.
 
 Questions go through the [issue forms](.github/ISSUE_TEMPLATE): one for model and system
 submissions, one for leaderboard or dataset questions that touch this code base. Pure leaderboard

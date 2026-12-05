@@ -26,7 +26,12 @@ from tabarena.plot.interactive.per_dataset_explorer import PER_DATASET_TRAJECTOR
 from tabarena.plot.plot_pareto_focus import MUTED_COLOR, color_of, legend_swatches
 from tabarena.plot.plot_pareto_frontier import get_pareto_frontier, plot_optimal_arrow
 from tabarena.utils.parallel_for import parallel_for
-from tabarena.website.website_format import get_model_family, system_display_names, system_shades
+from tabarena.website.website_format import (
+    api_display_names,
+    get_model_family,
+    system_display_names,
+    system_shades,
+)
 
 
 def _clip_title(title: str, max_chars: int) -> str:
@@ -83,6 +88,7 @@ def plot_hpo(
     focus_mode: bool = False,
     family_map: dict[str, str] | None = None,
     focus_methods: list[str] | None = None,
+    api_methods: frozenset[str] = frozenset(),
 ):
     """Plot HPO trajectories for multiple methods.
 
@@ -123,6 +129,9 @@ def plot_hpo(
     focus_methods : list[str] | None, default=None
         Methods to emphasize in ``focus_mode`` in addition to the
         Pareto-front members.
+    api_methods : frozenset[str], default=frozenset()
+        Methods behind a closed-source API, model or system. Their emphasized
+        bold marker gets a dashed edge, which the ``focus_mode`` legend explains.
     clip_title : bool, default=False
         When True, truncate a long ``title`` to ``max_title_chars`` (with an
         ellipsis) so it doesn't widen the ``bbox_inches="tight"`` output canvas
@@ -293,6 +302,7 @@ def plot_hpo(
                 color=color,
                 edgecolor="black",
                 linewidth=1.3,
+                linestyle=(0, (2.0, 1.4)) if method_name in api_methods else "solid",
                 alpha=0.9,
                 zorder=5,
             )
@@ -554,6 +564,12 @@ def plot_hpo(
             Patch(facecolor=color, edgecolor="none", label=label)
             for color, label in legend_swatches(emphasized_families)
         ]
+        if any(emphasized_methods is None or m in emphasized_methods for m in api_methods & set(sorted_methods)):
+            focus_handles.append(
+                Patch(
+                    facecolor="white", edgecolor="#0b0b0b", linestyle=(0, (2.0, 1.4)), lw=1.4, label="Closed-source API"
+                )
+            )
         if emphasized_methods is not None and len(emphasized_methods) < len(method_names):
             focus_handles.append(Patch(facecolor=MUTED_COLOR, edgecolor="none", label="Other methods"))
         legend1 = ax.legend(
@@ -1476,8 +1492,16 @@ def _prepare_tuning_trajectories_data(
     # Computed at the row level (not as the sum of medians) so the
     # downstream median aggregation reflects the median total wall-time
     # of one method-run, not an artifact of summing two separate medians.
-    combined_data["time_total_s"] = combined_data["time_train_s"] + combined_data["time_infer_s"]
-    combined_data["time_total_s_per_1K"] = combined_data["time_train_s_per_1K"] + combined_data["time_infer_s_per_1K"]
+    # A method that fits inside its prediction call already has that call
+    # in its train time, so its total takes the call once.
+    from tabarena.models._method_metadata import train_time_without_prediction
+
+    time_fit_s = train_time_without_prediction(combined_data, tabarena_context.method_metadata_collection.info())
+    combined_data["time_total_s"] = time_fit_s + combined_data["time_infer_s"]
+    combined_data["time_total_s_per_1K"] = (
+        time_fit_s * 1000 / combined_data["dataset"].map(dataset_to_n_samples_train)
+        + combined_data["time_infer_s_per_1K"]
+    )
 
     methods_map = (
         results_hpo[["method", "n_configs", "n_iterations", "config_type"]]
@@ -1652,6 +1676,7 @@ def _plot_tuning_trajectories_from_prepared(
             benchmark_name=getattr(tabarena_context, "benchmark_name", "Arena"),
             system_names=system_display_names(tabarena_context.method_metadata_collection.info()),
             system_shades=system_shades(tabarena_context.method_metadata_collection.info()),
+            api_names=api_display_names(tabarena_context.method_metadata_collection.info()),
             focus_mode=focus_mode,
             website_only=website_only,
             static_figures=static_figures,
@@ -1867,6 +1892,7 @@ def plot_tuning_trajectories_from_leaderboard(
     static_figures: str = "all",
     system_names: frozenset[str] = frozenset(),
     system_shades: dict[str, str] | None = None,
+    api_names: frozenset[str] = frozenset(),
     explorer_title: str | None = None,
 ):
     # ``explorer_title`` is the interactive explorer's figure title (by default none). ``static_figures`` "uncovered"
@@ -1896,6 +1922,7 @@ def plot_tuning_trajectories_from_leaderboard(
                 for m in leaderboard[method_col].unique()
             },
         )
+        plot_kwargs.setdefault("api_methods", api_names)
 
     # Interactive explorer + underlying data export: the trajectories of the
     # ``pareto_n_configs_imp`` figure, with an Elo y-axis toggle and the time
@@ -1909,6 +1936,8 @@ def plot_tuning_trajectories_from_leaderboard(
             "method": leaderboard[method_col],
             "family": explorer_points_family,
             "shade": leaderboard[method_col].map(system_shades),
+            # Behind a closed-source API (model or system): drawn with a dashed outline.
+            "api": leaderboard[method_col].isin(api_names),
             **{key: leaderboard[col] for key, col in x_columns.items()},
             "imp": leaderboard["Improvability (%)"],
             "elo": leaderboard["Elo"],
@@ -1945,6 +1974,7 @@ def plot_tuning_trajectories_from_leaderboard(
                 "method": leaderboard[method_col],
                 "family": explorer_points_family,
                 "shade": leaderboard[method_col].map(system_shades),
+                "api": leaderboard[method_col].isin(api_names),
                 **{key: leaderboard[col] for key, col in x_columns.items()},
                 **{key: leaderboard[col] for key, col in _DIAGNOSTIC_COLUMNS.items() if col in leaderboard.columns},
             }

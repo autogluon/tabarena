@@ -6,10 +6,14 @@ within the field. Change who competes and everyone's numbers change, so "hide th
 cannot be a client-side filter over one published table: it has to be its own evaluation,
 exactly like ``imputation_yes`` / ``imputation_no``.
 
-Models always compete. Systems are grouped into :data:`SYSTEM_CATEGORIES`, each independently
-selectable, and every combination of them is published as its own :class:`EntrantPool` under
-``entrants_<key>/``. Independent rather than cumulative on purpose: "LLM-based systems but not
-the plain open-source ones" is a question someone actually has, and a ladder cannot express it.
+Two axes decide who competes. A method is a model or a system (``method_class``), and it runs
+locally or behind a closed-source API (the ``closed-source-api`` tag). Local models always compete.
+:data:`ENTRANT_CATEGORIES` holds the independently selectable groups: two for systems (``open`` for
+the systems without an LLM, ``llm`` for those with one) and one for the API axis (``api``), which
+applies to models and systems alike. Every combination is published as its own :class:`EntrantPool`
+under ``entrants_<key>/``. Independent rather than cumulative on purpose: "API models but no
+systems" and "LLM-based systems but not the plain ones" are questions people actually have, and a
+ladder cannot express them.
 
 Every pool also has a twin without the methods that carry a leakage warning
 (:attr:`~tabarena.models._method_metadata.MethodMetadata.leakage_evidence`), under
@@ -33,8 +37,8 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class SystemCategory:
-    """One independently selectable group of systems.
+class EntrantCategory:
+    """One independently selectable group of entrants.
 
     Attributes:
     ----------
@@ -44,8 +48,8 @@ class SystemCategory:
         What the toggle shows.
     tag
         The :class:`~tabarena.models._method_metadata.MethodTag` this category covers, or
-        ``None`` for the untagged systems (open-source, local, no LLM). A system belongs to
-        every category whose tag it carries, and to ``None``'s category when it carries none.
+        ``None`` for the systems without an LLM. A method needs every tag it carries selected;
+        a system without ``with-llm`` additionally needs ``None``'s category.
     note
         One line explaining what selecting it adds.
     """
@@ -56,45 +60,47 @@ class SystemCategory:
     note: str
 
 
-#: The selectable groups, in toggle order. A system with several tags belongs to several
-#: categories and needs all of them selected, so TabPFN-Thinking (LLM behind a closed API)
-#: appears only when both `llm` and `api` are on.
-SYSTEM_CATEGORIES: list[SystemCategory] = [
-    SystemCategory(
+#: The selectable groups, in toggle order. ``open`` and ``llm`` select systems; ``api`` selects the
+#: closed-source API implementations of models and systems alike. A method needs every category it
+#: belongs to selected, so an API model appears only when `api` is on, and an API system without
+#: an LLM only when both `open` and `api` are on. The key ``open`` predates the API axis and stays
+#: for the published folder layout; it means "systems without an LLM", local or API.
+ENTRANT_CATEGORIES: list[EntrantCategory] = [
+    EntrantCategory(
         key="open",
-        label="📊 Open-source systems",
+        label="📊 Systems",
         tag=None,
-        note="Systems you can inspect and run yourself, such as AutoGluon.",
+        note="Systems without an LLM, such as AutoGluon.",
     ),
-    SystemCategory(
+    EntrantCategory(
         key="llm",
         label="🤖 Systems with LLMs",
         tag=MethodTag.WITH_LLM,
         note="Systems with an LLM in the loop, including agents.",
     ),
-    SystemCategory(
+    EntrantCategory(
         key="api",
-        label="🔒 Closed-source API systems",
+        label="🔒 Closed-source APIs",
         tag=MethodTag.CLOSED_SOURCE_API,
-        note="Systems behind a remote API whose internals we cannot inspect.",
+        note="Models and systems that run behind a remote API whose internals we cannot inspect.",
     ),
 ]
 
-SYSTEM_CATEGORIES_BY_KEY: dict[str, SystemCategory] = {c.key: c for c in SYSTEM_CATEGORIES}
+ENTRANT_CATEGORIES_BY_KEY: dict[str, EntrantCategory] = {c.key: c for c in ENTRANT_CATEGORIES}
 
-#: Folder segment for the pool where no system competes.
+#: Folder segment for the pool where only local models compete.
 MODELS_ONLY_KEY = "models"
 #: Ends the key of a pool's twin without the methods that carry a leakage warning.
 NO_LEAKAGE_SUFFIX = "_noleak"
 
 
 def pool_key(categories: Iterable[str], *, exclude_leakage: bool = False) -> str:
-    """Folder segment for a set of selected categories, in :data:`SYSTEM_CATEGORIES` order.
+    """Folder segment for a set of selected categories, in :data:`ENTRANT_CATEGORIES` order.
 
     ``exclude_leakage`` names the pool's twin without the methods that carry a leakage warning.
     """
     selected = set(categories)
-    ordered = [c.key for c in SYSTEM_CATEGORIES if c.key in selected]
+    ordered = [c.key for c in ENTRANT_CATEGORIES if c.key in selected]
     key = "_".join(ordered) if ordered else MODELS_ONLY_KEY
     return key + NO_LEAKAGE_SUFFIX if exclude_leakage else key
 
@@ -116,7 +122,7 @@ class EntrantPool:
     key
         Folder segment for this pool's artifacts (``entrants_<key>/``).
     categories
-        The selected :data:`SYSTEM_CATEGORIES` keys. Empty means models only.
+        The selected :data:`ENTRANT_CATEGORIES` keys. Empty means local models only.
     exclude_leakage
         Whether the methods with a leakage warning stay out of this pool.
     """
@@ -131,35 +137,37 @@ class EntrantPool:
         if not self.categories:
             label = "Models only"
         else:
-            label = "Models + " + ", ".join(c.label for c in SYSTEM_CATEGORIES if c.key in self.categories)
+            label = "Models + " + ", ".join(c.label for c in ENTRANT_CATEGORIES if c.key in self.categories)
         return label + ", without leakage warnings" if self.exclude_leakage else label
 
     @property
     def allowed_tags(self) -> frozenset[str]:
         """Tags a competing system may carry, from the selected categories."""
-        return frozenset(c.tag for c in SYSTEM_CATEGORIES if c.key in self.categories and c.tag is not None)
+        return frozenset(c.tag for c in ENTRANT_CATEGORIES if c.key in self.categories and c.tag is not None)
 
     @property
-    def includes_untagged_systems(self) -> bool:
-        """Whether the untagged (plain open-source) systems compete."""
-        return any(c.key in self.categories and c.tag is None for c in SYSTEM_CATEGORIES)
+    def includes_systems_without_llm(self) -> bool:
+        """Whether the systems without an LLM compete (local or API, as the ``api`` category says)."""
+        return any(c.key in self.categories and c.tag is None for c in ENTRANT_CATEGORIES)
 
     def admits(self, method_class: str, tags: Iterable[str], *, leakage: bool = False) -> bool:
         """Whether a method with this class and these tags competes in this pool.
 
-        Models always compete. An untagged system needs its own category selected; a tagged
-        one needs *every* tag it carries to be selected, so a method is never admitted on the
-        strength of a property the reader excluded. A method with a leakage warning (``leakage``)
-        stays out of a pool that excludes them, whatever its class.
+        Every tag a method carries has to be selected, whatever its class, so a method is never
+        admitted on the strength of a property the reader excluded: an API model needs ``api``.
+        A system additionally needs a system category: ``llm`` covers it when it carries
+        ``with-llm``, and ``open`` has to be selected otherwise. A local, untagged model always
+        competes. A method with a leakage warning (``leakage``) stays out of a pool that excludes
+        them, whatever its class.
         """
         if leakage and self.exclude_leakage:
             return False
+        tags = set(tags)
+        if not tags <= self.allowed_tags:
+            return False
         if method_class != "system":
             return True
-        tags = set(tags)
-        if not tags:
-            return self.includes_untagged_systems
-        return tags <= self.allowed_tags
+        return MethodTag.WITH_LLM in tags or self.includes_systems_without_llm
 
     def admits_metadata(self, method_metadata: MethodMetadata) -> bool:
         """:meth:`admits` for a :class:`MethodMetadata` (or a stand-in without the leakage fields)."""
@@ -175,7 +183,7 @@ def _all_pools() -> list[EntrantPool]:
 
     Then each one's twin without the methods that carry a leakage warning.
     """
-    keys = [c.key for c in SYSTEM_CATEGORIES]
+    keys = [c.key for c in ENTRANT_CATEGORIES]
     pools = []
     for exclude_leakage in (False, True):
         for size in range(len(keys) + 1):
@@ -190,7 +198,7 @@ def _all_pools() -> list[EntrantPool]:
     return pools
 
 
-#: Every published pool. ``2 * 2 ** len(SYSTEM_CATEGORIES)`` of them (each combination, with and
+#: Every published pool. ``2 * 2 ** len(ENTRANT_CATEGORIES)`` of them (each combination, with and
 #: without the methods that carry a leakage warning), so adding a category doubles the artifact
 #: count and the generation time; that is the price of independent toggles.
 ENTRANT_POOLS: list[EntrantPool] = _all_pools()
@@ -198,7 +206,7 @@ ENTRANT_POOLS: list[EntrantPool] = _all_pools()
 #: Pool key -> pool, for lookups by folder segment.
 ENTRANT_POOLS_BY_KEY: dict[str, EntrantPool] = {pool.key: pool for pool in ENTRANT_POOLS}
 
-#: The pool the website opens on: individual models, with no system in the field.
+#: The pool the website opens on: local models only, with no system and no API in the field.
 DEFAULT_ENTRANT_POOL = ENTRANT_POOLS_BY_KEY[MODELS_ONLY_KEY]
 
 
@@ -248,7 +256,7 @@ def group_identical_pools(method_metadata_info: pd.DataFrame) -> list[list[str]]
     """The keys of :data:`ENTRANT_POOLS`, grouped by the set of methods each pool admits.
 
     Pools that admit the same methods publish the same numbers: a category nobody has entered yet
-    (no system carries its tag) adds no one, so every pool selecting it is a copy of the pool
+    (no method carries its tag) adds no one, so every pool selecting it is a copy of the pool
     without it. The website build computes each group once and publishes it under every key.
     Groups and the keys inside them keep the order of :data:`ENTRANT_POOLS`.
     """

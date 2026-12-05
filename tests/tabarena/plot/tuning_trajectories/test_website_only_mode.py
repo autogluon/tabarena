@@ -134,11 +134,14 @@ def test_a_shaded_system_carries_its_shade_into_the_explorer(tmp_path):
         focus_mode=True,
         website_only=True,
         system_names=frozenset({"B"}),
-        system_shades={"B": "closed-source-api"},
+        system_shades={"B": "with-llm"},
+        api_names=frozenset({"B"}),
     )
     html = (tmp_path / "tuning_trajectories_explorer.html").read_text(encoding="utf-8")
     points = json.loads(re.search(r"const POINTS = (\[.*?\]);\n", html, re.S).group(1))
-    assert {p["method"]: p["shade"] for p in points} == {"A": None, "B": "closed-source-api"}
+    assert {p["method"]: p["shade"] for p in points} == {"A": None, "B": "with-llm"}
+    # A closed-source API keeps its color and is marked by the dashed outline.
+    assert {p["method"]: p["api"] for p in points} == {"A": False, "B": True}
 
 
 def _explorer_x_axes(path) -> list[str]:

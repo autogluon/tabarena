@@ -23,7 +23,7 @@ from tabarena.plot.interactive.leaderboard_explorer import (
     _VARIANT_LABELS,
     _parse_model,
 )
-from tabarena.website.website_format import TAG_SPECS, Constants, system_shade
+from tabarena.website.website_format import TAG_SPECS, Constants, is_api, system_shade
 
 #: Family display name -> the symbol the website shows in its ``Type`` column.
 #: Mirrors ``constants.model_type_emoji`` in the leaderboard app.
@@ -191,6 +191,7 @@ def leaderboard_table_points(df_website_leaderboard: pd.DataFrame) -> pd.DataFra
         system_shade(t) if family == Constants.system else None
         for t, family in zip(points["tags"], points["family"], strict=True)
     ]
+    points["api"] = [is_api(t) for t in points["tags"]]
     for spec in _COLUMNS:
         column = spec.get("column")
         if not column:

@@ -142,3 +142,63 @@ def test_a_system_run_is_marked_as_a_system(monkeypatch, tmp_path):
     system, model = (r.method_metadata for r in post_process_to_results(artifacts).method_results_lst)
     assert (system.method_class, system.tags, system.compute) == ("system", ("closed-source-api",), "gpu")
     assert (model.method_class, model.tags, model.compute) == ("model", (), "cpu")
+
+
+def test_a_system_run_evaluated_by_config_name_resolves_to_its_system():
+    """A run named after a system's config (``<generator>_c1``) gets that system's registry entry."""
+    from tabarena.evaluation._eval_common import _system_info_of_run
+    from tabarena.systems import get_system_registry
+
+    info = get_system_registry()["Chakra-Tab"]
+    generator = info.config_generator.name
+    for name in ("Chakra-Tab", generator, f"{generator}_c1", f"{generator}_c12_default"):
+        assert _system_info_of_run(name) is info
+    for name in (f"{generator}_c", f"{generator}_cx", f"{generator}-KV_c1", "NoSuchSystem_c1"):
+        assert _system_info_of_run(name) is None
+
+
+def test_a_system_that_fits_at_predict_has_its_prediction_call_charged_to_the_train_time(monkeypatch, tmp_path):
+    """A registry entry with ``fits_at_predict`` reaches the run's results the way loading a hosted method applies it:
+    the prediction call is added to the train time, once.
+    """
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from tabarena.end_to_end import EndToEnd, EndToEndResults
+    from tabarena.evaluation import _eval_common
+    from tabarena.evaluation._eval_common import MethodArtifact, post_process_to_results
+    from tabarena.models._method_metadata import MethodMetadata
+
+    raw = pd.DataFrame({"time_train_s": [1.0, 2.0], "time_infer_s": [10.0, 20.0]})
+
+    def from_cache(cls, methods):
+        return SimpleNamespace(
+            method_results_lst=[
+                SimpleNamespace(
+                    method_metadata=MethodMetadata.baseline(method=method, suite=suite),
+                    model_results=raw.copy(),
+                    hpo_results=None,
+                )
+                for method, suite in methods
+            ],
+        )
+
+    fits_at_predict = {"SysAtPredict": True, "SysAtFit": False}
+    monkeypatch.setattr(
+        _eval_common,
+        "_system_info",
+        lambda name: SimpleNamespace(
+            method_metadata=SimpleNamespace(tags=(), compute="gpu", fits_at_predict=fits_at_predict[name]),
+        ),
+    )
+    monkeypatch.setattr(EndToEnd, "from_path_raw", classmethod(lambda cls, **kwargs: None))
+    monkeypatch.setattr(EndToEndResults, "from_cache", classmethod(from_cache))
+    artifacts = [MethodArtifact(ag_name=name, path_raw=tmp_path, suite="run", system=True) for name in fits_at_predict]
+
+    at_predict, at_fit = post_process_to_results(artifacts).method_results_lst
+    assert at_predict.method_metadata.fits_at_predict
+    assert at_predict.model_results["time_train_s"].tolist() == [11.0, 22.0]
+    assert at_predict.model_results["time_infer_s"].tolist() == [10.0, 20.0]
+    assert not at_fit.method_metadata.fits_at_predict
+    assert at_fit.model_results["time_train_s"].tolist() == [1.0, 2.0]

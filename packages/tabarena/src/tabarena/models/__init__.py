@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from tabarena.models.agentic_mlp.model import AgenticMLPModel
     from tabarena.models.agentic_tabm.model import AgenticTabMModel
     from tabarena.models.aplr.model import APLRModel
-    from tabarena.models.causilo.model import CausiloModel
+    from tabarena.models.causilo.model import Causilo15Model, CausiloModel
     from tabarena.models.chimeraboost.model import ChimeraBoostModel
     from tabarena.models.ctboost.model import CTBoostModel
     from tabarena.models.exaone_tabular.model import EXAONETabularModel
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from tabarena.models.tabpfn_3_5.model import TabPFN35FastModel, TabPFN35Model
     from tabarena.models.tabpfnv2_5.model import RealTabPFNv25Model, TabPFNv26Model
     from tabarena.models.tabpfnwide.model import TabPFNWideModel
+    from tabarena.models.tabsil.model import TabSilModel
     from tabarena.models.tabstar_v1p1.model import TabSTARv1p1Model
     from tabarena.models.tabswift.model import TabSwiftModel
     from tabarena.models.xrfm.model import XRFMModel
@@ -68,6 +69,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "APLRModel": "tabarena.models.aplr.model",
     "TabAbaxModel": "tabarena.models.tababax.model",
     "CausiloModel": "tabarena.models.causilo.model",
+    "Causilo15Model": "tabarena.models.causilo.model",
     "ChimeraBoostModel": "tabarena.models.chimeraboost.model",
     "CTBoostModel": "tabarena.models.ctboost.model",
     "EXAONETabularModel": "tabarena.models.exaone_tabular.model",
@@ -110,6 +112,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "TabPFN3Model": "tabarena.models.tabpfn_3.model",
     "TabPFNWideModel": "tabarena.models.tabpfnwide.model",
     "TabPFNv26Model": "tabarena.models.tabpfnv2_5.model",
+    "TabSilModel": "tabarena.models.tabsil.model",
     "TabSTARv1p1Model": "tabarena.models.tabstar_v1p1.model",
     "TabSwiftModel": "tabarena.models.tabswift.model",
     "XRFMModel": "tabarena.models.xrfm.model",
