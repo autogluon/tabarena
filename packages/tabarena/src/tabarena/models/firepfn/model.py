@@ -206,8 +206,8 @@ class FirePFNModel(AbstractTorchModel):
         X = super()._preprocess(X, **kwargs)
         # Developer fix (firepfn 0.0.1a0): the library's ordinal encoder indexes an empty level array for a
         # category column without categories (`encoding._OrdinalEncoder.transform`, IndexError), which BeyondArena's
-        # audiology_diagnosis reaches. Such a column can only hold missing values, so dropping it loses nothing. The
-        # encoder could skip the lookup when a column has no levels.
+        # audiology_diagnosis reaches. Such a column can only hold missing values, so dropping it loses nothing.
+        # Upstream fix: https://github.com/LUH-AI/FirePFN/pull/5; drop this block once a release includes it.
         empty = [c for c in X.columns if isinstance(X[c].dtype, pd.CategoricalDtype) and len(X[c].cat.categories) == 0]
         if empty:
             X = X.drop(columns=empty)
