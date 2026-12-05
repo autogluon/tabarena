@@ -8,7 +8,9 @@ worker job of a launch runs this module and shares the queue through three marke
   exclusive create, so two workers never fit the same bundle.
 * ``done/<idx>.<k>`` records item ``k`` of bundle ``idx`` (``<status> <rc> <seconds> <coords>``),
   ``done/<idx>`` the finished bundle. ``failed/<idx>.<k>`` duplicates the non-ok item records so
-  progress needs only listings.
+  progress needs only listings. ``starts/<idx>.<k>`` counts how often item ``k`` was started, so an
+  item whose process tree keeps being killed from outside (a node OOM makes SkyPilot kill and recover
+  the whole job) is recorded as ``fail:killed`` after :data:`MAX_ITEM_STARTS` starts instead of looping.
 * A recovered job first resumes the bundles it owns, skipping items that already have a marker,
   then claims new ones. Its ``SKYPILOT_TASK_ID`` gets a new launch timestamp on every recovery
   while the ``<job name>_<job id>-<task id>`` tail stays, so a claim is matched on that tail
@@ -62,6 +64,9 @@ THREAD_ENV_VARS = (
 TIMEOUT_EXIT_CODE = 124
 #: Failed claims in a row before the done/claims listings are refreshed.
 CLAIM_REFRESH_EVERY = 5
+MAX_ITEM_STARTS = 3
+"""Starts an item gets before a recovered job records it as ``fail:killed`` (two spot preemptions still pass)."""
+KILLED_EXIT_CODE = 137
 
 
 def same_job(owner: str, worker_id: str) -> bool:
@@ -165,6 +170,7 @@ class Worker:
         self.claims_uri = f"{config.queue_uri}/claims"
         self.done_uri = f"{config.queue_uri}/done"
         self.failed_uri = f"{config.queue_uri}/failed"
+        self.starts_uri = f"{config.queue_uri}/starts"
         self.tasks_uri = f"{config.queue_uri}/tasks"
         self.cache_manifest: dict | None = None
         self._pulled: set[str] = set()
@@ -362,6 +368,9 @@ class Worker:
 
     def run_item(self, idx: str, k: int, defaults: dict, item: dict) -> tuple[str, int, int]:
         """Fit one item under its budget; upload its results (ok) or only its log; return ``(status, rc, seconds)``."""
+        if not self._count_start(f"{idx}.{k}"):
+            _log(f"item {idx}.{k} fail:killed: started {MAX_ITEM_STARTS} times without finishing; not run again")
+            return "fail:killed", KILLED_EXIT_CODE, 0
         item_dir = self.launch_dir / "items" / f"{idx}_{k}"
         shutil.rmtree(item_dir, ignore_errors=True)
         output_dir = item_dir / "out"
@@ -402,6 +411,15 @@ class Worker:
         _log(f"item {idx}.{k} {status} in {seconds}s")
         shutil.rmtree(scratch, ignore_errors=True)
         return status, rc, seconds
+
+    def _count_start(self, marker: str) -> bool:
+        """Count one more start of item ``marker``; ``False`` when it already had :data:`MAX_ITEM_STARTS` starts."""
+        uri = f"{self.starts_uri}/{marker}"
+        starts = int(self.storage.read_text(uri).strip()) if self.storage.exists(uri) else 0
+        if starts >= MAX_ITEM_STARTS:
+            return False
+        self.storage.write_text(uri, f"{starts + 1}\n")
+        return True
 
     @staticmethod
     def _run_process(argv: list[str], *, env: dict[str, str], log_path: Path, timeout: int | None) -> int:
