@@ -134,6 +134,77 @@ TabArenaV0pt1BenchmarkPlan(
 
 ---
 
+## 2026-11-30 — beyondarena_iltm_full_30112026
+
+- **Model(s):** iLTM (the default config plus 25 random configs) on the 2,000 BeyondArena `core2k` splits, up to the
+  1M-row tables, 52,000 items
+- **Git SHA:** first launch `50e06f56` on `pr-687-iltm` (the head of autogluon/tabarena#687 then: iltm 0.1.8, halved
+  members on small tables, parallel folds, the patience cap 30 / 20 / 10 epochs and `rf_size` 8192, the last two agreed
+  with the authors in the PR). Relaunch of the failed and missing items at `8df1359a` (the same plus the CatBoost tree
+  embeddings on the CPU). AutoGluon nightly from PyPI, torch 2.14.1.
+- **Validation protocol:** BeyondArena `8x1+tiny5x5<=500+task-specific+adapt-classes`
+- **Purpose:** BeyondArena run of iLTM with its full random search, for PR #687.
+- **Notes:** SkyPilot pool `iltm-full-3011` (at most 32 spot RTX PRO 6000 workers pinned to us-east1 / us-west1, disk
+  256 GB, YAML patched by hand), no `fake_memory_for_estimates` (ILTMModel estimates its VRAM and RAM itself), three
+  launches per attempt: large (one item per bundle), medium (two) and tiny / small (ten).
+  - First launch 2026-11-30 ~21:20 UTC, stopped by the maintainer 2026-12-01 ~08:15 UTC: 19 of the 25 random configs
+    failed on nearly every split with GPU out-of-memory errors. Every config with CatBoost tree members
+    (`checkpoint="cbrconcat"` or `checkpoint_mix="default"`) trains CatBoost on the GPU with `gpu_ram_part=0.9`
+    (`iltm.utils.pick_gpu_ram_part` returns 0.9 whatever the free memory), so one fold reserved ~86 GB and the
+    parallel folds ran out. 6,206 items succeeded before the stop.
+  - Fix `8df1359a`: the wrapper trains the CatBoost tree embeddings on the CPU during the fit (a developer fix in
+    `models/iltm/model.py`). Tested before the relaunch on a CatBoost-heavy config, 500 to 1M rows, no OOM.
+  - Relaunch 2026-12-01 13:19 UTC (setup re-enumerated 45,794 items: 741 large, 3,281 medium, 41,772 small), finished
+    2026-12-05 before 11:52 UTC with 0 failed items. Many spot preemptions (up to ~40 worker jobs recovering at once);
+    the pool stayed at 32 workers. Estimated cost ~$2.7-2.8k for the relaunch plus ~$420 for the stopped launch.
+  - Eval (`BeyondArenaContext(only_valid_tasks=True)`, 46 methods, iLTM not imputed): on `core2k` tuned + ensemble
+    #14, Elo 1190 (+24/-20); tuned #20 (1165); default #32 (1066). #2 of 40 on `large` (1266), #4 on `temporal`, #6
+    on `grouped`.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-11-30` (`beyond_iltm_metadata` in
+  `contexts/beyondarena/methods.py`, 26 configs x 2,000 splits, raw included), `verified=True` (maintainer).
+
+```python
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_iltm_full_30112026",
+    model_jobs=[
+        ModelJob(
+            models=("iLTM", 25),
+            name="gpu_large",
+            resources={"num_gpus": 1},
+            tasks=TaskSubset(subset=["core2k", "large"]),
+            scheduler={"bundle_size": 1},
+        ),
+        ModelJob(
+            models=("iLTM", 25),
+            name="gpu_medium",
+            resources={"num_gpus": 1},
+            tasks=TaskSubset(subset=["core2k", "medium"]),
+            scheduler={"bundle_size": 2},
+        ),
+        ModelJob(
+            models=("iLTM", 25),
+            name="gpu_small",
+            resources={"num_gpus": 1},
+            tasks=TaskSubset(subset=["core2k", "tiny|small"]),
+            scheduler={"bundle_size": 10},
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_iltm_22112026/bin/python",
+    ),
+    # BeyondArena's 4 h per config; CPUs and memory auto-detected on the worker.
+    resources_setup=BeyondArenaResourcesSetup(),
+    # 16 workers per launch at the first launch, 32 at the relaunch.
+    scheduler_setup=SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name="iltm-full-3011"),
+).setup_jobs()
+```
+
+---
+
 ## 2026-11-30 — beyondarena_tabpfn4api_system_30112026
 
 - **Model(s):** TabPFN-4 (E2E) (system, config `TabPFN-4-E2E_c1`: `create_default_for_version(ModelVersion.V4)`) on
