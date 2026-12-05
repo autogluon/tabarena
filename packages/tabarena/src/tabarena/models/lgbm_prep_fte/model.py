@@ -1,10 +1,10 @@
-"""The two AutoGluon models the system bags: LightGBM with TabPrep, and the LightGBM default.
+"""LightGBM with TabPrep feature engineering, one config of the LightGBM-Prep-FTE portfolio.
 
 :class:`LGBMPrepModel` is one bag child: AutoGluon's preprocessing, then (for a TabPrep config) TabPrep fitted on
 the child's training rows only and applied to its validation rows, then AutoGluon's ``LGBModel`` with the config's
-LightGBM parameters and the config's own seed. The outer AutoGluon bag owns the folds and the out-of-fold /
-test averaging. :class:`LGBMDefaultModel` is AutoGluon's ``LGBModel`` with its default hyperparameters, under
-the system's model family name.
+LightGBM parameters and the seed TabArena assigns to the child. The outer AutoGluon bag owns the folds and the
+out-of-fold / test averaging. The portfolio's first config (no TabPrep, no LightGBM parameters) is the LightGBM
+default. The two arena entries are thin subclasses, so each runs and is hosted under its own name.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import copy
 import os
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -20,10 +21,8 @@ from autogluon.core.models import AbstractModel
 from autogluon.core.utils.exceptions import TimeLimitExceeded
 from autogluon.tabular.models import LGBModel
 
-from tabarena.systems.lgbm_prep_fte._tabprep import tabprep_frames
+from tabarena.models.lgbm_prep_fte._tabprep import tabprep_frames
 
-AG_KEY = "LGBM-PREP-FTE"
-AG_NAME = "LGBMPrepFTE"
 MAX_THREADS = 16
 """LightGBM and the feature cap use at most this many threads, as in the reference runs."""
 
@@ -31,19 +30,18 @@ MAX_THREADS = 16
 class LGBMPrepModel(AbstractModel):
     """One fitted inner fold of an LGBM-Prep config.
 
-    Hyperparameters (one portfolio config): ``config_id``, ``model_seed`` (LightGBM's ``random_state``),
-    ``lightgbm`` (LightGBM parameters), ``tabprep_enabled`` and ``tabprep`` (TabPrep budgets and seeds).
+    Hyperparameters (one portfolio config): ``config_id`` (its id in the selection's config bank, ``None`` for
+    the default), ``lightgbm`` (LightGBM parameters), ``tabprep_enabled`` and ``tabprep`` (TabPrep budgets and
+    generation seeds).
     """
 
-    ag_key = AG_KEY
-    ag_name = AG_NAME
-    # A bag child needs its inner validation fold, which TabArena's untimed warm-up fit does not pass. The
-    # LightGBM stack is still warmed up by the default config's ``LGBModel``.
+    ag_key = "LGBM-PREP-FTE200"
+    ag_name = "LGBMPrepFTE200"
+    # A bag child needs its inner validation fold, which TabArena's untimed warm-up fit does not pass.
     warmup_dummy_fit = False
-
-    @classmethod
-    def supported_problem_types(cls):
-        return ["binary", "multiclass", "regression"]
+    warmup_modules: ClassVar[tuple[str, ...]] = ("lightgbm",)
+    _default_ag_args_ensemble_extra: ClassVar[dict] = {"vary_seed_across_folds": True}  # trained: a seed per fold model
+    _supported_problem_types = ["binary", "multiclass", "regression"]
 
     def _get_default_resources(self):
         return min(MAX_THREADS, os.cpu_count() or 1), 0
@@ -61,17 +59,15 @@ class LGBMPrepModel(AbstractModel):
             raise ValueError("LGBM-Prep needs the inner validation fold of its bag")
         started = time.monotonic()
         params = self._get_model_params()
-        lgbm_params = copy.deepcopy(params["lightgbm"])
-        # The config's seed is part of the config: it overrides any per-fold seed the bag injects.
-        lgbm_params["random_state"] = params["model_seed"]
+        lgbm_params = copy.deepcopy(params.get("lightgbm", {}))  # empty: the LightGBM default
         # Inner folds can arrive with non-contiguous indices; align targets by position.
         X = self.preprocess(X).reset_index(drop=True)
         X_val = self.preprocess(X_val).reset_index(drop=True)
         threads = min(MAX_THREADS, num_cpus)
         self.tabprep_ = None
         self.selected_columns_ = list(X.columns)
-        self.prep_report_ = {"tabprep_enabled": bool(params["tabprep_enabled"]), "lightgbm_threads": threads}
-        if params["tabprep_enabled"]:
+        self.prep_report_ = {"tabprep_enabled": bool(params.get("tabprep_enabled")), "lightgbm_threads": threads}
+        if params.get("tabprep_enabled"):
             frames, report, self.tabprep_, self.selected_columns_ = tabprep_frames(
                 {"train": X, "val": X_val, "test": X_val.iloc[:0]},
                 np.asarray(y),
@@ -101,6 +97,7 @@ class LGBMPrepModel(AbstractModel):
             time_limit=remaining,
             num_cpus=threads,
             num_gpus=0,
+            random_seed=self.random_seed,  # the seed TabArena assigns to this bag child
             verbosity=0,
         )
 
@@ -111,8 +108,8 @@ class LGBMPrepModel(AbstractModel):
         return self.model.predict_proba(X, num_cpus=num_cpus)
 
 
-class LGBMDefaultModel(LGBModel):
-    """AutoGluon's LightGBM with its default hyperparameters, in the system's model family."""
+class LGBMPrepFTE25Model(LGBMPrepModel):
+    """The BeyondArena entry (the portfolio's first 26 configs), under its own name."""
 
-    ag_key = AG_KEY
-    ag_name = AG_NAME
+    ag_key = "LGBM-PREP-FTE25"
+    ag_name = "LGBMPrepFTE25"
