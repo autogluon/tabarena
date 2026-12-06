@@ -45,6 +45,7 @@ def _context() -> SimpleNamespace:
         method="CAT",
         method_type="config",
         method_class="model",
+        is_config_system=False,
         tags=(),
         has_hpo_trajectories=True,
         display_name="CatBoost",

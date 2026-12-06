@@ -39,6 +39,14 @@ space, with `_fit` / `_predict_proba` calling the service. Follow "Models behind
 after Step 1 as well. Only an endpoint that selects, tunes, validates or ensembles inside its own
 budget is an API system (`add-system`, Step 1b).
 
+A **config-system** also takes this path. It is a submission whose only deviation from the model
+protocol is a fixed list of configs (a portfolio) instead of the shared random search, with every
+config bagged under the arena's protocol and combined by TabArena's own tuned + ensemble step. The
+configs go into `hpo.py` as `manual_configs` with `search_space={}`, default first. `info.py`
+declares `MethodMetadata.config_system(method=..., ag_key=..., name="<System name>")` instead of
+`MethodMetadata(...)`. It runs and is hosted like a model, and the leaderboard shows only its
+tuned + ensemble result, as a system (AGENTS.md "Systems").
+
 **Ask instead of assuming**: if what the user wants to add looks like a system — it ensembles or
 stacks multiple models, runs its own HPO or validation splits, or is described as a "framework",
 "AutoML tool", "pipeline", or "agent" — ask which integration they want before proceeding. When

@@ -30,6 +30,22 @@ if TYPE_CHECKING:
     from tabarena.models._artifacts.uploader import MethodUploader
 
 
+def collapse_to_system_rows(df_results: pd.DataFrame, *, display_name: str) -> pd.DataFrame:
+    """A config-system's leaderboard rows: its tuned + ensemble result, shaped like a system's results.
+
+    Keeps the ``tuned_ensemble`` rows of ``hpo_results``, names them ``display_name`` and records them
+    as ``method_type="baseline"`` without ``method_subtype`` / ``config_type``, as a system's
+    ``model_results`` are, so the leaderboard, the entrant pools and the figures treat the method like
+    any other system. A frame without ``method_subtype`` is already collapsed and returned unchanged.
+    """
+    if "method_subtype" not in df_results.columns:
+        return df_results
+    rows = df_results[df_results["method_subtype"] == "tuned_ensemble"].copy()
+    rows["method"] = display_name
+    rows["method_type"] = "baseline"
+    return rows.drop(columns=[c for c in ("method_subtype", "config_type") if c in rows]).reset_index(drop=True)
+
+
 class MethodType(StrEnum):
     """Canonical set of valid ``MethodMetadata.method_type`` values.
 
@@ -62,6 +78,11 @@ class MethodClass(StrEnum):
     (which parquet ``load_results`` reads, whether HPO simulation applies). A system
     records its results as ``method_type="baseline"`` like any other non-config method;
     ``method_class`` is what tells the leaderboard it is a system rather than a model.
+
+    The one system stored as configs is a *config-system* (:meth:`MethodMetadata.config_system`):
+    a fixed list of configs, each fit as a bagged model under the arena's protocol, combined by
+    TabArena's own tuned + ensemble step. Its configs stay available for simulation, and the
+    leaderboard shows only its tuned + ensemble result, as a system.
     """
 
     #: One tabular model, run under TabArena's shared tuning protocol and constraints.
@@ -458,7 +479,7 @@ class MethodMetadata:
         # display-name override; `ag_key` / `model_key` / `config_default` / `name_suffix` are
         # config-only, as are `can_hpo=True` and `is_bag=True` (only configs are bagged by
         # convention). (Checks run after the derived defaults above.)
-        if self.name is not None and self.method_type == "config":
+        if self.name is not None and self.method_type == "config" and not self.is_config_system:
             raise AssertionError("Cannot specify `name` for method_type: 'config'.")
         if self.name is not None and self.name_suffix is not None:
             raise AssertionError("Must only specify one of `name` and `name_suffix`.")
@@ -479,14 +500,13 @@ class MethodMetadata:
                         f"{flag}=True is only valid for method_type='config', but "
                         f"method_type={self.method_type!r} (method={self.method!r})."
                     )
-        elif self.method_class == MethodClass.SYSTEM:
-            # A system is always run through `ExternalSystemModel`, whose results the runner
-            # records as `method_type="baseline"`. `method_type="config"` therefore means one of
-            # the two is wrong; say so rather than silently producing a system that the entrant
-            # pools and the website formatter disagree about.
+        elif self.is_config_system and not self.can_hpo:
+            # A config-system is shown as its tuned + ensemble result, which needs more than one
+            # config. A system run through `ExternalSystemModel` is recorded as a baseline and
+            # belongs in `MethodMetadata.system(...)`.
             raise AssertionError(
-                "method_class='system' is incompatible with method_type='config': a system's "
-                "results are recorded as a baseline. Use `MethodMetadata.system(...)` "
+                "method_class='system' with method_type='config' is a config-system, which needs more than "
+                "one config (can_hpo=True). A system run end to end is declared with `MethodMetadata.system(...)` "
                 f"(method={self.method!r})."
             )
 
@@ -570,6 +590,31 @@ class MethodMetadata:
             name_suffix=name_suffix,
             can_hpo=can_hpo,
             is_bag=is_bag,
+            **kwargs,
+        )
+
+    @classmethod
+    def config_system(cls, *, method: str, ag_key: str, name: str, tags: tuple[str, ...] = (), **kwargs) -> Self:
+        """A system stored as configs: a fixed list of configs plus TabArena's tuned + ensemble step.
+
+        For a submission that deviates from the model protocol only in its configs (a portfolio
+        instead of the shared random search) and otherwise is exactly what TabArena does to a
+        model: every config fit as a bagged model under the arena's validation protocol, then
+        greedy ensemble selection over all configs, default first. Its per-config results and
+        predictions are processed and hosted like a model's, so simulations can use them, while
+        :meth:`load_results` returns only the tuned + ensemble rows, named ``name`` and shaped like
+        a system's results, so the leaderboard shows one system entry. ``validation_protocol`` is
+        inferred from the raw results like a model's (the bags follow the arena's protocol).
+        """
+        return cls(
+            method=method,
+            method_type="config",
+            method_class="system",
+            ag_key=ag_key,
+            name=name,
+            can_hpo=True,
+            is_bag=True,
+            tags=tags,
             **kwargs,
         )
 
@@ -877,6 +922,20 @@ class MethodMetadata:
         return self.method_class == MethodClass.SYSTEM
 
     @property
+    def is_config_system(self) -> bool:
+        """Whether this is a system stored as configs (see :meth:`config_system`)."""
+        return self.is_system and self.method_type == MethodType.CONFIG
+
+    @property
+    def follows_model_protocol(self) -> bool:
+        """Whether the results were fit under the arena's model protocol rather than a system's own.
+
+        True for models and for the two systems built from model configs: a portfolio and a
+        config-system.
+        """
+        return not self.is_system or self.method_type in (MethodType.PORTFOLIO, MethodType.CONFIG)
+
+    @property
     def uses_llm(self) -> bool:
         """Whether an LLM is involved anywhere in this method (see :attr:`MethodTag.WITH_LLM`)."""
         return MethodTag.WITH_LLM in self.tags
@@ -1133,6 +1192,8 @@ class MethodMetadata:
         """The results table this method's type reports; ``download`` as in :meth:`load_processed`."""
         if self.method_type == "config":
             df_results = self.load_hpo_results(download=download)
+            if self.is_config_system:
+                df_results = collapse_to_system_rows(df_results, display_name=self.display_name)
         elif self.method_type == "baseline":
             df_results = self.load_model_results(download=download)
         elif self.method_type == "portfolio":

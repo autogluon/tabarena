@@ -144,6 +144,61 @@ def test_a_system_run_is_marked_as_a_system(monkeypatch, tmp_path):
     assert (model.method_class, model.tags, model.compute) == ("model", (), "cpu")
 
 
+def test_a_config_system_run_is_reported_as_its_tuned_ensemble_system_row(monkeypatch, tmp_path):
+    """A config-system runs config by config as a model; the eval marks it a system and reports its T+E rows."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    import tabarena.models as models_module
+    from tabarena.end_to_end import EndToEnd, EndToEndResults
+    from tabarena.end_to_end.method_results import MethodResults
+    from tabarena.evaluation._eval_common import MethodArtifact, post_process_to_results
+    from tabarena.models._method_metadata import MethodMetadata
+
+    registered = MethodMetadata.config_system(
+        method="Port", suite="s", ag_key="TA-PORT", name="Port-FTE", compute="gpu", tags=("closed-source-api",)
+    )
+    registry = {"Port": SimpleNamespace(model_cls=SimpleNamespace(ag_name="Port"), method_metadata=registered)}
+    monkeypatch.setattr(models_module, "get_model_registry", lambda: registry)
+    hpo_results = pd.DataFrame(
+        {
+            "dataset": "d",
+            "fold": 0,
+            "method": ["TA-PORT (default)", "TA-PORT (tuned)", "TA-PORT (tuned + ensemble)"],
+            "metric_error": [0.3, 0.2, 0.1],
+            "method_type": ["config", "hpo", "hpo"],
+            "method_subtype": ["default", "tuned", "tuned_ensemble"],
+            "config_type": "TA-PORT",
+            "ta_name": "Port",
+            "ta_suite": "run",
+        }
+    )
+
+    def from_cache(cls, methods):
+        lst = [
+            MethodResults(
+                MethodMetadata.config(method=method, suite=suite, ag_key="TA-PORT", can_hpo=can_hpo),
+                model_results=pd.DataFrame(),
+                hpo_results=hpo_results,
+            )
+            for (method, suite), can_hpo in zip(methods, (True, False), strict=True)
+        ]
+        return SimpleNamespace(method_results_lst=lst)
+
+    monkeypatch.setattr(EndToEnd, "from_path_raw", classmethod(lambda cls, **kwargs: None))
+    monkeypatch.setattr(EndToEndResults, "from_cache", classmethod(from_cache))
+    artifacts = [
+        MethodArtifact(ag_name="Port", path_raw=tmp_path, suite="run", display_name="Port-FTE"),
+        MethodArtifact(ag_name="Port", path_raw=tmp_path, suite="smoke", display_name="Port-FTE"),
+    ]
+    full, smoke = post_process_to_results(artifacts).method_results_lst
+    assert (full.method_metadata.method_class, full.method_metadata.tags) == ("system", ("closed-source-api",))
+    assert full.get_results()[["method", "method_type"]].values.tolist() == [["Port-FTE", "baseline"]]
+    # A one-config run (a smoke fit) has no tuned + ensemble result and stays a model.
+    assert smoke.method_metadata.method_class == "model"
+
+
 def test_a_system_run_evaluated_by_config_name_resolves_to_its_system():
     """A run named after a system's config (``<generator>_c1``) gets that system's registry entry."""
     from tabarena.evaluation._eval_common import _system_info_of_run
