@@ -26,10 +26,14 @@ firepfn_method_metadata = firepfn_descriptor.method_metadata(
     method="FirePFN",
     ag_key="TA-FIREPFN",
     model_key="FIREPFN",
+    config_default="FirePFN_c1_default_BAG_L1",
     can_hpo=False,
     date="2026-12-04",
     validation_protocol="8x1",
     suite="tabarena-2026-12-04",
+    verified=True,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 firepfn_info = ModelInfo(
