@@ -19,15 +19,19 @@ tabsil_1_5_descriptor = ModelDescriptor(
     date_introduced="2026-12-04",  # the public release of the 1.5 weights and tabsil 0.2.2
 )
 
-# Not benchmarked by the maintainers yet: no hosted results, so the cache is local.
+# Run tabsil15_06122026 (BENCHMARK_LOG.md): the maintainers' run of #770 on all 816 TabArena-v0.1 splits, tabsil
+# 0.2.2 with the 1.5 weights (dc1cdfaf), on spot RTX PRO 6000 workers. It reproduces the authors' TabArena-Lite results.
 tabsil_1_5_method_metadata = tabsil_1_5_descriptor.method_metadata(
     method="TabSil-1.5",
     ag_key=TabSilModel.ag_key,
     config_default="TabSil-1.5_c1_default_BAG_L1",
     can_hpo=False,
-    date="2026-12-05",
+    date="2026-12-06",
     validation_protocol="8x1",
-    suite="tabarena-2026-12-05",
+    suite="tabarena-2026-12-06",
+    verified=True,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 #: The first weights, ``aiden-jeon/tabsil`` at the ``v1`` commit (``bc7c0d9b``) with tabsil 0.1.0, which only
@@ -44,7 +48,7 @@ tabsil_descriptor = ModelDescriptor(
 
 # Run tabsil_25112026 (BENCHMARK_LOG.md): the maintainers' run of #753 on all 816 TabArena-v0.1 splits, tabsil 0.1.0
 # with the v1 weights (bc7c0d9b), on spot RTX PRO 6000 workers. It reproduces the authors' TabArena-Lite results.
-# The wrapper above runs TabSil 1.5; these results stay as they are.
+# Superseded by TabSil-1.5 above; these results stay as they are.
 tabsil_method_metadata = tabsil_descriptor.method_metadata(
     method="TabSil",
     ag_key="TA-TABSIL",

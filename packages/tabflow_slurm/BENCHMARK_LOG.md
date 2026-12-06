@@ -34,6 +34,65 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-06 — tabsil15_06122026
+
+- **Model(s):** TabSil-1.5 (0 configs: the default only, no search space; train context off for the fold models,
+  on for the refit)
+- **Git SHA:** `0ef88898`, the head of autogluon/tabarena#770 (`55c5ad87`) merged with main `34ca9907`, on the local
+  branch `pr-770-tabsil-1-5`; tabsil 0.2.2, weights `aiden-jeon/tabsil-1-5@dc1cdfaf`.
+- **Validation protocol:** `8x1`
+- **Purpose:** Maintainer run of TabSil 1.5 on all TabArena-v0.1 splits (#770), meant to supersede the hosted TabSil.
+- **Notes:** SkyPilot pool `tabsil15-0612`, 32 spot RTX PRO 6000 workers (`g4-standard-48`) pinned to us-east1 and
+  us-west1 ($1.23 per GPU hour at launch), `bundle_size=1`, `fake_memory_for_estimates=96`. Env manifest
+  `1317c83afbf2`, launch `tabsil15_06122026_gpu-20261206-065557-f0e6`, jobs 77339 to 77370. 816 of 816 items, none
+  failed, 06:59 to 08:00 UTC (the first 15 minutes on 4 workers while the others provisioned); the longest fit was
+  484 s (APSFailure). Venv `~/.venvs/tabarena_tabsil15_06122026` (new: torch 2.14.1 from PyPI, AutoGluon
+  1.6.4b20261205). Before the launch: three-lens agent review (no blocker), `audit_pickle` OK (160 B per row in
+  `model.pkl`), `audit_transduction` OK on the CPU, smoke fit OK, the model's own tests 21 passed / 4 GPU-only skipped.
+- **Result:** (models only, the eval default) all tasks #6/115, Elo 1893 (+118/-70); binary #7/113 (1846),
+  multiclass #4/113 (1999), regression #5/111 (2231); hosted TabSil #17 (1724). Split 0 of every dataset reproduces
+  the authors' Lite submission (`aiden-jeon/tabsil-tabarena-lite@4260244`, scanned with the restricted unpickler):
+  identical splits and labels, test errors within 1.23% (median 0.013%), Lite Elo 1921 against their 1921 (models)
+  and 1914 against their 1914 (with systems and API methods).
+- **Hosted:** suite `tabarena-2026-12-06`, `tabsil_1_5_method_metadata` (verified), registered in the TabArena
+  collection in place of TabSil, whose `tabsil_method_metadata` moved to `methods_superseded`.
+
+```python
+def _scheduler_setup(kind: str) -> tuple[SchedulerSetup, int]:
+    if kind == "slurm":
+        return GCPSlurmSetup(gpu_partition="gpurtxpro6000flex", bundle_size=1), 96  # RTX PRO 6000
+    sky = SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=kind == "skypilot-pool",
+        pool_name=POOL_NAME if kind == "skypilot-pool" else None,  # "tabsil15-0612"
+        infra=CHEAP_SPOT_REGIONS,  # ("gcp/us-east1", "gcp/us-west1")
+    )
+    return sky, 96
+
+
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:  # scheduler="skypilot-pool"
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    plan = TabArenaV0pt1BenchmarkPlan(
+        benchmark_name="tabsil15_06122026",
+        model_jobs=[
+            ModelJob(
+                models=("TabSil-1.5", 0),
+                name="gpu",
+                resources={"num_gpus": 1, "fake_memory_for_estimates": vram_gb},
+            ),
+        ],
+        task_subset=TaskSubset(),
+        path_setup=PathSetup(workspace=WORKSPACE, python_path=PYTHON_PATH),
+        experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+        resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+```
+
+---
+
 ## 2026-12-01 — beyondarena_tabpfn4thinking_core2k_01122026
 
 - **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c2`: `{"model_version": "v4", "effort": "max"}`)
