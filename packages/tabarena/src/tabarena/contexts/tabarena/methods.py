@@ -292,6 +292,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         inpriora_method_metadata,
         lattice_method_metadata,
         lattice_tiny_method_metadata,
+        tabsil_method_metadata,
         tabsil_1_5_method_metadata,
         causilo15_method_metadata,
     ],
@@ -324,7 +325,6 @@ methods_superseded: list[MethodMetadata] = [
     limix_2_method_metadata,  # the #648 checkpoint, with its leakage warning; LimiX-2-1016 replaced it
     lattice_1911_method_metadata,  # Lattice e106f9f (tabarena-2026-11-19); the #745 rerun (tabarena-2026-11-24) replaced it
     lattice_tiny_1911_method_metadata,  # 8 members (tabarena-2026-11-19); the #745 rerun with 4 members replaced it
-    tabsil_method_metadata,  # TabSil v1 (tabarena-2026-11-25); TabSil-1.5 (tabarena-2026-12-06) replaced it
 ]
 
 # All historical results for each method = the latest collection + every superseded variant: the

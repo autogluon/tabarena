@@ -41,7 +41,7 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 - **Git SHA:** `0ef88898`, the head of autogluon/tabarena#770 (`55c5ad87`) merged with main `34ca9907`, on the local
   branch `pr-770-tabsil-1-5`; tabsil 0.2.2, weights `aiden-jeon/tabsil-1-5@dc1cdfaf`.
 - **Validation protocol:** `8x1`
-- **Purpose:** Maintainer run of TabSil 1.5 on all TabArena-v0.1 splits (#770), meant to supersede the hosted TabSil.
+- **Purpose:** Maintainer run of TabSil 1.5 on all TabArena-v0.1 splits (#770), registered next to the hosted TabSil.
 - **Notes:** SkyPilot pool `tabsil15-0612`, 32 spot RTX PRO 6000 workers (`g4-standard-48`) pinned to us-east1 and
   us-west1 ($1.23 per GPU hour at launch), `bundle_size=1`, `fake_memory_for_estimates=96`. Env manifest
   `1317c83afbf2`, launch `tabsil15_06122026_gpu-20261206-065557-f0e6`, jobs 77339 to 77370. 816 of 816 items, none
@@ -55,7 +55,7 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
   identical splits and labels, test errors within 1.23% (median 0.013%), Lite Elo 1921 against their 1921 (models)
   and 1914 against their 1914 (with systems and API methods).
 - **Hosted:** suite `tabarena-2026-12-06`, `tabsil_1_5_method_metadata` (verified), registered in the TabArena
-  collection in place of TabSil, whose `tabsil_method_metadata` moved to `methods_superseded`.
+  collection next to TabSil (`tabsil_method_metadata`), which stays on the leaderboard.
 
 ```python
 def _scheduler_setup(kind: str) -> tuple[SchedulerSetup, int]:

@@ -48,7 +48,7 @@ tabsil_descriptor = ModelDescriptor(
 
 # Run tabsil_25112026 (BENCHMARK_LOG.md): the maintainers' run of #753 on all 816 TabArena-v0.1 splits, tabsil 0.1.0
 # with the v1 weights (bc7c0d9b), on spot RTX PRO 6000 workers. It reproduces the authors' TabArena-Lite results.
-# Superseded by TabSil-1.5 above; these results stay as they are.
+# Stays on the leaderboard next to TabSil-1.5 above.
 tabsil_method_metadata = tabsil_descriptor.method_metadata(
     method="TabSil",
     ag_key="TA-TABSIL",
