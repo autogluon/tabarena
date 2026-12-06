@@ -16,7 +16,7 @@ from autogluon.core.metrics import get_metric
 from tabarena.models import get_model_registry
 from tabarena.models.lgbm_prep_fte import _tabprep
 from tabarena.models.lgbm_prep_fte.hpo import N_CONFIGS, gen_lgbm_prep_fte25, gen_lgbm_prep_fte200, load_configs
-from tabarena.models.lgbm_prep_fte.model import LGBMPrepFTE25Model, LGBMPrepModel
+from tabarena.models.lgbm_prep_fte.model import TABPREP_BYTES_PER_CELL, LGBMPrepFTE25Model, LGBMPrepModel
 
 METRICS = {"binary": "log_loss", "multiclass": "log_loss", "regression": "rmse"}
 
@@ -225,3 +225,33 @@ def test_child_predict_proba_is_row_independent(fitted_child, chunk):
     whole = np.asarray(model.predict_proba(X_test))
     pieces = np.concatenate([np.asarray(model.predict_proba(part)) for part in _chunks(X_test, chunk)])
     np.testing.assert_allclose(whole, pieces, rtol=0, atol=1e-12)
+
+
+# -- 4. memory estimate ---------------------------------------------------------------------------
+
+
+def test_memory_estimate_covers_the_tabprep_budget_so_large_tables_fit_fewer_folds(tmp_path):
+    """A TabPrep config's estimate is its column budget times the rows; the plain default keeps LightGBM's.
+
+    At the size of the BeyondArena tables that ran out of memory (about 250k training rows, 120 columns), the
+    estimate must exceed an eighth of a 64 GB node, so the bag fits fewer than 8 folds at once.
+    """
+    X, y = _frame("binary", n=1000)
+    estimates = {}
+    for name, config in [("plain", load_configs("beyondarena")[0]), ("tabprep", _tabprep_config())]:
+        model = LGBMPrepFTE25Model(
+            path=str(tmp_path / name),
+            name=name,
+            problem_type="binary",
+            eval_metric=get_metric("log_loss", "binary"),
+            hyperparameters=copy.deepcopy(config),
+        )
+        model.initialize(X=X, y=y)
+        estimates[name] = model.estimate_memory_usage(X=X, y=y)
+    tabprep = _tabprep_config()["tabprep"]
+    generated = sum(
+        int(tabprep[key]) for key in ("groupby_max_feats", "oafe_max_feats", "cat_combine_max_feats", "rsfc_n_subsets")
+    )
+    assert estimates["tabprep"] == TABPREP_BYTES_PER_CELL * len(X) * (X.shape[1] + generated)
+    assert estimates["plain"] < estimates["tabprep"]
+    assert TABPREP_BYTES_PER_CELL * 250_000 * (120 + generated) > 64 * 1024**3 / 8

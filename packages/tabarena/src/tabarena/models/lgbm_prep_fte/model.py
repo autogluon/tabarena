@@ -26,6 +26,13 @@ from tabarena.models.lgbm_prep_fte._tabprep import tabprep_frames
 MAX_THREADS = 16
 """LightGBM and the feature cap use at most this many threads, as in the reference runs."""
 
+TABPREP_BYTES_PER_CELL = 32
+"""Peak fit memory per training row and TabPrep column budget, in bytes: four float64 copies.
+
+Measured on synthetic tables (20k and 80k rows, 28 input columns), one child fit of a TabPrep config peaked at
+2.6 to 3.6 times ``rows * budget * 8`` bytes, TabPrep's generation and the capped LightGBM fit together.
+"""
+
 
 class LGBMPrepModel(AbstractModel):
     """One fitted inner fold of an LGBM-Prep config.
@@ -51,6 +58,29 @@ class LGBMPrepModel(AbstractModel):
 
     def _more_tags(self):
         return {"can_refit_full": False}
+
+    def _estimate_memory_usage(self, X: pd.DataFrame, **kwargs) -> int:
+        """Peak fit memory of one child, so the bag fits fewer folds at once when they would not fit in memory.
+
+        A TabPrep config generates up to its column budget (the input columns plus every generator's maximum)
+        before the cap: ``TABPREP_BYTES_PER_CELL`` bytes per row and budget column. The plain LightGBM configs
+        use LightGBM's own estimate.
+        """
+        params = self._get_model_params()
+        if not params.get("tabprep_enabled"):
+            return LGBModel.estimate_memory_usage_static(
+                X=X,
+                y=kwargs.get("y"),
+                hyperparameters=copy.deepcopy(params.get("lightgbm", {})),
+                problem_type=self.problem_type,
+                num_classes=self.num_classes,
+            )
+        tabprep = params["tabprep"]
+        budget = X.shape[1] + sum(
+            int(tabprep[key])
+            for key in ("groupby_max_feats", "oafe_max_feats", "cat_combine_max_feats", "rsfc_n_subsets")
+        )
+        return int(TABPREP_BYTES_PER_CELL * len(X) * budget)
 
     def _fit(self, X, y, X_val=None, y_val=None, time_limit=None, num_cpus=MAX_THREADS, num_gpus=0, **kwargs):
         if num_gpus:
