@@ -131,6 +131,12 @@ class TestConfig:
         assert _config(tmp_path).pareto_focus_new_methods is True
         assert _config(tmp_path, pareto_focus_new_methods=False).pareto_focus_new_methods is False
 
+    def test_models_only_field_by_default(self, tmp_path):
+        # Like the BeyondArena eval, systems and API methods stay out of the field unless asked for.
+        cfg = _config(tmp_path)
+        assert cfg.exclude_systems is True
+        assert cfg.exclude_api is True
+
     def test_init_caches_sets_tabarena_cache_root(self, tmp_path):
         try:
             _config(tmp_path, tabarena_cache_path="/c").init_caches()
@@ -245,6 +251,8 @@ def test_run_eval_orchestration(tmp_path, monkeypatch):
     assert [c[1] for c in compare_calls] == [None, ["regression"]]
     # The run's methods are box-labeled in the Pareto figures by default (the config's flag).
     assert all(kw["pareto_focus_new_methods"] is True for kw in compare_kwargs)
+    # Systems and API methods are left out of every comparison by default.
+    assert all(kw["exclude_systems"] is True and kw["exclude_api"] is True for kw in compare_kwargs)
 
     # Leaderboards returned + saved as CSV.
     assert set(out) == {"full", "regression"}

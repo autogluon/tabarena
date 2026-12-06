@@ -521,8 +521,10 @@ as its first line unless the maintainer says otherwise.
 
 ### Results artifact
 
-After the report, publish a Claude artifact (the Artifact tool) without being asked. Its minimum is the
-figures the maintainer copies into the PR by hand, usually the Pareto front of Elo against inference
+After the report, publish a Claude artifact (the Artifact tool) without being asked. It is the
+maintainer's own view of the run, and for a run tied to a PR also where the maintainer signs off on the results
+comment before anything goes to GitHub (below). Its minimum is
+the figures of each arena the model ran on, usually the Pareto front of Elo against inference
 time for each arena the model ran on, on the subset that represents it (the classification subset for a
 classification-only model). Beyond that, shape the page to what this run shows; the pattern below has
 worked well, take from it what fits:
@@ -550,6 +552,73 @@ GitHub: the "Copy as Markdown" output, figure captions and the PR comment drafts
 to the issue or PR of that number, and a backslash, `&#35;` or an HTML comment between the `#` and the
 digits does not stop it (checked with GitHub's Markdown API); only a code span does. Have the copy
 function drop a `#` before a digit as a guard.
+
+### PR results comment and the assets branch
+
+For a run tied to a PR, draft the results comment after the report, without being asked, so the maintainer
+does not write it. The order is fixed: the maintainer reads the draft in the results artifact, signs off, and
+only then does anything go to GitHub. Claude then publishes the figures and posts the comment.
+
+GitHub has no API for the image uploads its comment editor makes, so the comment's figures live on the
+maintainer's public fork: [`references/publish_pr_assets.py`](references/publish_pr_assets.py) pushes them to
+the branch `pr-assets` (folder `runs/<benchmark_name>/`) and prints commit-pinned `raw.githubusercontent.com`
+`<img>` lines. The branch is never merged anywhere. It is public, and a commit pushed to it stays reachable by
+its SHA after a later push or a force-push, so treat every push as permanent. The script splits the files:
+
+- Public: the picked figures (PNG) and every slice's `tabarena_leaderboard.csv`, nothing else. It scans the
+  text files and stops on a bucket or storage URI, a home path, an email address, an IP address, a host-only
+  URL such as the SkyPilot API server, the value of a secret-like environment variable, and any leaderboard
+  method that `--public-method` (the PR's model) and `--public-roster <arena>` (the roster on `origin/main`)
+  do not cover. The last check matters when the context compares against a method that is not public yet.
+- Private: logs, the launch script, the log entry and the drafts go with `--log` / `--note` to `--backup-uri`,
+  a `gs://` prefix in the sky-cache bucket the run used, under
+  `<user>/tabarena/run_records/<benchmark_name>/` (not the run's `runs/` prefix, which upload-method's
+  cleanup deletes). The script refuses `--log` and `--note` without a `gs://` URI. Logs never go to GitHub:
+  they name buckets, hosts, user names and paths, and the scan cannot vouch for free text.
+
+1. Pick the slices before the figures. Always the arena's main slice (`core2k`, or all TabArena tasks) and
+   the problem types the model supports. Then up to three context slices, from the position block:
+   - where the best variant ranks five or more places better or worse than on the main slice, and
+   - any slice tied to something that happened in the run: the large tables after memory or time-limit
+     trouble, the slice a fix targeted, the slice with imputed tasks.
+
+   A slice the model leads or trails on is the one the authors and reviewers ask about first (iLTM, #687:
+   rank 14 of 46 overall, rank 2 of 40 on the large tables, which the comment shows next to the overall
+   figures).
+2. Figures, as `--figure <slice>:<name>`: for the main slice `tuning-impact-elo` (a model with a search
+   space; else the Pareto front of Elo against inference time) and `pareto_front_elo_vs_time_train`; for each
+   context slice the same pair; behind the fold `pareto_front_elo_vs_time_infer`, `winrate_matrix` and
+   `result_plots:per_model_elo`.
+3. Write the comment from [`references/pr_results_comment_template.md`](references/pr_results_comment_template.md)
+   into `tmp_scripts/pr<n>/results_comment.md`: the finding in two or three sentences, the slice table (one
+   column per variant), one line on time per 1K rows against the neighbors, the main and context figures two
+   per row, the rest folded, then the run (configs, protocol, versions, failures and fixes with links,
+   hardware, wall time) and where the results are hosted, with the folder link. Ranks as "rank 14 of 46",
+   never `#14`. Every number comes from the eval log or the run record. Leave the image URLs as
+   `<raw>/figures/<slice>/<name>.png` placeholders until step 6.
+4. Dry-run the script (no `--push`) with the figures, `--public-method`, `--public-roster`, `--backup-uri`
+   and the logs and notes, and fix whatever it refuses:
+
+   ```bash
+   python3 .claude/skills/benchmark-model/references/publish_pr_assets.py \
+       --benchmark-name <benchmark_name> --eval-dir tmp_scripts/eval_output/<benchmark_name> \
+       --title "<Model> on <arena> (PR <n>)" --figure <slice>:<figure> ... \
+       --public-method <ag_key> --public-roster <arena> \
+       --backup-uri gs://<sky-cache bucket>/<user>/tabarena/run_records/<benchmark_name> \
+       --log tmp_scripts/logs/<benchmark_name>_eval.log --log <setup and progress logs> \
+       --log <the inspect and upload logs, after upload-method> --log tmp_scripts/run_<model>.py \
+       --note <the BENCHMARK_LOG entry> --note tmp_scripts/pr<n>/results_comment.md
+   ```
+5. Put the draft into the results artifact (below) as a section of its own: the comment rendered with the
+   local figures, the dry run's public file list and leaderboard methods, and the private backup URI. Ask the
+   maintainer to sign off on it there.
+6. After the sign-off, run the same command with `--push`, fill the printed raw URL into the comment's
+   placeholders and the folder link, check one image URL returns 200, and post with
+   `gh pr comment <n> -R autogluon/tabarena --body-file tmp_scripts/pr<n>/results_comment.md`. A change the
+   maintainer asks for after the push needs no new push unless a figure changes.
+
+`upload-method`'s cleanup deletes the run's logs and setup files with the rest; run the private backup (a
+`--push`, or `gcloud storage cp` of the logs alone when the comment is not signed off yet) before it.
 
 ### CPU models: check the fit times before they replace hosted results
 
@@ -676,11 +745,13 @@ or uploaded; if it differs, nothing is published and the run is repeated on the 
   (the Kumo-Tabular and Seldon runs in `BENCHMARK_LOG.md`), launched on one pool, the long group first. `setup` then
   warns, for the second group, that the first launch "still has N bundle(s) not done" and would be fitted twice;
   the two groups cover disjoint datasets, so that warning is a false alarm here.
-- A BeyondArena eval compares the new method with individual models only: pass `exclude_systems=True` to every
-  `compare` call (`INCLUDE_SYSTEMS = False` in `run_beyondarena.py`), which leaves the hosted systems such as
-  TabPFN-3.5-Thinking (max) out of every number and figure, as the leaderboard's default models-only view does.
-  Add the systems only when the maintainer asks, and say in the report which field the numbers come from. A new
-  method that is itself a system stays in the field.
+- Both evals compare the new method with individual models only. On TabArena, `TabArenaEvalConfig` does this by
+  default (`exclude_systems=True`, `exclude_api=True`); on BeyondArena, pass `exclude_systems=True` and
+  `exclude_api=True` to every `compare` call (`INCLUDE_SYSTEMS = False` in `run_beyondarena.py`). Either way the
+  systems and API methods, such as AutoGluon or TabPFN-3.5-Thinking, stay out of every number and figure, as in
+  the leaderboard's default models-only view. Add them only when the maintainer asks (set both flags to `False`),
+  and say in the report which field the numbers come from. A new method that is itself a system or an API method
+  stays in the field.
 - Systems on BeyondArena run with an 8 h time limit (models: 4 h). `BeyondArenaResourcesSetup` applies it to every
   system job (`system_experiments=True`) without a `time_limit` of its own. For a hosted API, check that the API
   accepts that budget for the config being run (TabPFN-3.5-Thinking takes 8 h only at `effort="max"`), and give each
