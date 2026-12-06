@@ -34,6 +34,75 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-05 — beyondarena_lgbmprepfte25_05122026
+
+- **Model(s):** LightGBM-Prep-FTE25 (config-system, `NUM_CONFIGS=0`: the LightGBM default plus the first 25 portfolio configs of PR #746, 8 of them with TabPrep) on BeyondArena `core2k`, 142 datasets
+- **Git SHA:** `8d62ddcd` for the first launches; the worker start cap `4231d15d` from 2026-12-05 21:06 UTC; the rerun of the out-of-memory items at `08feb98a` (memory estimate, PR commit `44c5783c`)
+- **Validation protocol:** BeyondArena default (`8x1`, 5x5 at or below 500 training groups)
+- **Purpose:** first run of PR #746 as a config-system (PR #772) on our standard CPU node, to see where it crashes.
+- **Notes:** SkyPilot pool `lgbmprep-by-0512`, spot n4-standard-16 (exactly 16 vCPU / 64 GB), us-east1 / us-west1, bundle size 2, 100 workers, model time limit 4 h. 52k items, launched 2026-12-05 13:07 UTC. TabPrep inside 8 parallel bag folds filled the 64 GB node on large tables; SkyPilot's memory monitor killed the whole job and the recovered job resumed the same item forever (one item restarted 39 times). Fixed in two steps: `sky_worker` fails an item as `fail:killed` after 3 starts (`4231d15d`, needs its own PR), and the wrapper estimates TabPrep's fit memory (`44c5783c`: 32 bytes per row and TabPrep column budget, measured peak 2.6 to 3.6 float64 copies) so AutoGluon fits fewer folds at once. Deploying new worker code needed the pool scaled to 0 first: a `pool apply` with a new env does not roll busy workers. 210 items ended `fail:killed`; their rerun (launch `-20261206-062932-9b16`, 207 items) gave 102 results and 105 clean `NotEnoughMemoryError` (one fold estimated above 58 GB): all 8 TabPrep configs on 11 tables of about 1M rows and on electric_motor_temperature_prediction, 16 items on rossmann_store_sales, c10 on ieee_fraud_detection. No time-limit failures. Result on core2k: #15/46, Elo 1227 (+27/-21), median train time 1,014 s per task; the PR reported 1232 (-23/+28). Tuned + ensembled LightGBM: Elo 1147.
+
+```python
+sky = SkyPilotSetup(
+    bundle_size=2,
+    workers=100,
+    cpu_cpus="16",
+    cpu_memory="64",
+    use_pool=True,
+    pool_name="lgbmprep-by-0512",
+    infra=("gcp/us-east1", "gcp/us-west1"),
+)
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_lgbmprepfte25_05122026",
+    model_jobs=[ModelJob(models=("LightGBM-Prep-FTE25", 0), name="cpu", resources={"time_limit": 4 * 3600})],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lgbmprepfte_05122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=sky,
+).setup_jobs()
+```
+
+---
+
+## 2026-12-05 — lgbmprepfte200_05122026
+
+- **Model(s):** LightGBM-Prep-FTE200 (config-system, `NUM_CONFIGS=0`: the LightGBM default plus the 200 portfolio configs of PR #746)
+- **Git SHA:** `8d62ddcd` (run worktree `4231d15d` = `8d62ddcd` plus the `sky_worker` start cap, which TabArena's workers did not use)
+- **Validation protocol:** `8x1`
+- **Purpose:** first run of PR #746 as a config-system (PR #772) on our standard CPU node, to see where it crashes.
+- **Notes:** SkyPilot pool `lgbmprep-ta-0512`, spot n4-standard-16 (exactly 16 vCPU / 64 GB, `cpu_cpus="16"`, `cpu_memory="64"`), us-east1 / us-west1, bundle size 10. 164,020 items in 16,402 bundles, launched 2026-12-05 13:02 UTC on 100 workers. A second pool `lgbmprep-ta2-0512` (same YAML, renamed) added 100 workers on the same queue from 2026-12-06 00:20 UTC; a second pool, unlike a re-apply with more workers, restarts no running item. Done 2026-12-06 09:50 UTC with 0 failed items. One worker died on `gcloud: not found` after its bundle (012032) had fit every item, so only that bundle's done marker was missing; a re-run of `setup` enumerated 0 items. Result: #35/126, Elo 1544 (+48/-40), median train time 4,261 s per task; the PR reported 1548 (-39/+49). Tuned + ensembled LightGBM: Elo 1404.
+
+```python
+sky = SkyPilotSetup(
+    bundle_size=10,
+    workers=100,
+    cpu_cpus="16",
+    cpu_memory="64",
+    use_pool=True,
+    pool_name="lgbmprep-ta-0512",
+    infra=("gcp/us-east1", "gcp/us-west1"),
+)
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="lgbmprepfte200_05122026",
+    model_jobs=[ModelJob(models=("LightGBM-Prep-FTE200", 0), name="cpu")],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lgbmprepfte_05122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=sky,
+).setup_jobs()
+```
+
+---
+
 ## 2026-12-01 — beyondarena_tabpfn4thinking_core2k_01122026
 
 - **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c2`: `{"model_version": "v4", "effort": "max"}`)
