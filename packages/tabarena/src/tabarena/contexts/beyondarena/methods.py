@@ -23,6 +23,7 @@ from tabarena.models.catboost.info import catboost_descriptor
 from tabarena.models.causilo.info import causilo15_descriptor, causilo_descriptor
 from tabarena.models.exaone_tabular.info import exaone_tabular_descriptor
 from tabarena.models.extra_trees.info import extra_trees_descriptor
+from tabarena.models.iltm.info import iltm_descriptor
 from tabarena.models.kumo_tabular.info import (
     kumo_tabular_descriptor,
     kumo_tabular_medium_descriptor,
@@ -306,6 +307,17 @@ beyond_limix2_1016_metadata = limix_2_1016_descriptor.method_metadata(
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-11-12", "date": "2026-11-12", "verified": True},
 )
 
+# -- iLTM, run 2026-11-30 (`beyondarena_iltm_full_30112026` in BENCHMARK_LOG.md) -------------------------------
+# The official protocol on every core2k split, up to the 1M-row tables, with the 4 h default fit time limit: the
+# default config plus the 25 random configs of the search space (iltm 0.1.8, rf_size 8192 and the patience cap agreed
+# with the authors in autogluon/tabarena#687, CatBoost tree embeddings on the CPU).
+beyond_iltm_metadata = iltm_descriptor.method_metadata(
+    method="TA-iLTM",
+    ag_key="TA-ILTM",
+    config_default="TA-iLTM_c1_BAG_L1",
+    **{**_common_bag_kwargs, "suite": "beyondarena-2026-11-30", "date": "2026-11-30", "verified": True},
+)
+
 # -- TabAbax, run 2026-11-24 (`beyondarena_tababax_23112026` in BENCHMARK_LOG.md) -------------------------------
 # The official protocol on every core2k split, up to the 1M-row tables, with tababax 1de24dd9 (PR #744): fit time
 # limits of 16 h on the tables above 10k training rows and the 4 h default on the others. The datasets the new pin
@@ -346,6 +358,7 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     beyond_xgboost_metadata,
     beyond_realmlp_metadata,
     beyond_tabm_2026_10_metadata,
+    beyond_iltm_metadata,
     beyond_tabpack_metadata,
     beyond_tabdpt_metadata,
     beyond_tabpfnv26_metadata,
