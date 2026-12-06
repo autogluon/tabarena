@@ -34,6 +34,121 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-04 — beyondarena_firepfn_04122026
+
+- **Model(s):** FirePFN (0 configs: the default config only)
+- **Git SHA:** `b7304ab9` (both launches); the rerun of the 16 `audiology_diagnosis` splits ran at `86464159`
+- **Validation protocol:** `8x1+tiny5x5<=500+task-specific+adapt-classes` (BeyondArena's official protocol)
+- **Purpose:** FirePFN 0.0.1a0 (autogluon/tabarena#771) on every core2k classification split. FirePFN is
+  classification only.
+- **Notes:** SkyPilot job pools on spot RTX PRO 6000 (96 GB) VMs, one item per bundle, 32 workers per pool. The medium
+  and large tables ran first with a 16 h time limit on the pool `firepfn-by-0412-l` (default spot placement), the
+  rest with the 4 h default on `firepfn-by-0412`, pinned to `gcp/us-east1` and `gcp/us-west1`. 1,446 items, about 1 h
+  20 min wall time. All 16 `audiology_diagnosis` splits first failed with an `IndexError` in firepfn's category
+  encoder on a column without categories (fixed upstream in LUH-AI/FirePFN#5). The wrapper now drops those columns,
+  chosen at fit (86464159), and the 16 splits were relaunched from that SHA on `firepfn-by-0412` (16 min); all
+  succeeded. Processed as suite `beyondarena-2026-12-04`, metadata `beyond_firepfn_metadata` in
+  `contexts/beyondarena/methods.py`. Rank 16 of 46 on core2k classification (Elo 1179, models-only field).
+
+```python
+from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.contexts import BeyondArenaContext
+from tabflow_slurm import (
+    BeyondArenaResourcesSetup,
+    ModelJob,
+    PathSetup,
+    SkyPilotSetup,
+    TabArenaBenchmarkPlan,
+)
+
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+plan = TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_firepfn_04122026",
+    model_jobs=[
+        ModelJob(
+            models=("FirePFN", 0),
+            name="gpu_16h",
+            resources={**gpu, "time_limit": 16 * 3600},
+            tasks=TaskSubset(subset=["core2k", "classification", "medium|large"]),
+            scheduler={"infra": None, "pool_name": "firepfn-by-0412-l"},
+        ),
+        ModelJob(
+            models=("FirePFN", 0),
+            name="gpu",
+            resources={**gpu, "time_limit": 4 * 3600},
+            tasks=TaskSubset(subset=["core2k", "classification", "!medium", "!large"]),
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_firepfn_04122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="firepfn-by-0412",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+)
+plan.setup_jobs()
+```
+
+## 2026-12-04 — firepfn_04122026
+
+- **Model(s):** FirePFN (0 configs: the default config only)
+- **Git SHA:** `b7304ab9`
+- **Validation protocol:** `8x1`
+- **Purpose:** FirePFN 0.0.1a0 (autogluon/tabarena#771) on every TabArena-v0.1 classification split. FirePFN is
+  classification only, so its regression tasks are imputed on the full leaderboard.
+- **Notes:** SkyPilot job pool `firepfn-0412` on spot RTX PRO 6000 (96 GB) VMs in `gcp/us-east1` and `gcp/us-west1`,
+  one item per bundle, 32 workers, the 1 h default time limit. 594 items, about 1 h 15 min wall time, no failures.
+  Processed as suite `tabarena-2026-12-04`, metadata `firepfn_method_metadata` in `models/firepfn/info.py`. Rank 40
+  of 124 on classification (Elo 1506, a field that still included systems and API methods).
+
+```python
+from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.benchmark.task.metadata import TaskSubset
+from tabflow_slurm import (
+    ModelJob,
+    PathSetup,
+    SkyPilotSetup,
+    TabArenaV0pt1BenchmarkPlan,
+    TabArenaV0pt1ResourcesSetup,
+)
+
+plan = TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="firepfn_04122026",
+    model_jobs=[
+        ModelJob(
+            models=("FirePFN", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(subset="classification"),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_firepfn_04122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="firepfn-0412",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+)
+plan.setup_jobs()
+```
+
 ## 2026-12-01 — beyondarena_tabpfn4thinking_core2k_01122026
 
 - **Model(s):** TabPFN-4-Thinking (system, config `TabPFN-4-Thinking_c2`: `{"model_version": "v4", "effort": "max"}`)
