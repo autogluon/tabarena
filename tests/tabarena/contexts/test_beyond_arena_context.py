@@ -49,7 +49,7 @@ class TestPresets:
         # The hosted baselines share one suite; the 2026-09-22 foundation-model run, the 2026-09-24 Linear rerun,
         # the 2026-10-06 Kumo Tabular run, the 2026-10-28 TabM fix, the 2026-11-08 TabPack run, the 2026-11-09 Seldon
         # run, the 2026-11-12 LimiX-2-1016 run, the 2026-11-19 TabPFN-3.5-Thinking (max) run, the 2026-11-24 TabAbax
-        # run and the 2026-11-26 Causilo 1.5 run are their own.
+        # run, the 2026-11-26 Causilo 1.5 run and the 2026-11-30 iLTM run are their own.
         suites = {m.suite for m in ctx.method_metadata_collection.method_metadata_lst}
         assert suites == {
             "beyond_iid_benchmark_2026",

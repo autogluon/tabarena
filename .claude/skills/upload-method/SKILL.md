@@ -332,6 +332,10 @@ Clean up only when all of these hold, and otherwise skip the step and say why in
 2. The `info.py`, `methods.py` and `results_checksums.json` edits are in the working tree, and the
    `BENCHMARK_LOG.md` entry exists (Step 6 reads the run's log timestamps and launch script).
 3. Nothing about the run is pending: no items to relaunch, no eval the maintainer still wants to redo.
+4. The run's logs, launch script and log entry are backed up privately in the sky-cache bucket under
+   `<user>/tabarena/run_records/<benchmark_name>/` (the `benchmark-model` skill's "PR results comment and the
+   assets branch"), now including the inspect and upload logs of this skill; the cleanup removes the only local
+   copies of the logs and setup files. Logs never go to the public `pr-assets` branch.
 
 Remove, for the run's `<benchmark_name>`, `<suite>` and `<Method>` (the workspace is the `PathSetup`
 `workspace` of the launch script or the log entry; the cache root is `$TABARENA_CACHE`, default
