@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from tabarena.models._method_metadata import MethodMetadata, infer_validation_protocol
+from tabarena.models._method_metadata import MethodMetadata, collapse_to_system_rows, infer_validation_protocol
 
 
 def test_location_args_are_first_fields():
@@ -216,7 +216,7 @@ def test_tags_are_sorted_and_deduped():
     [
         ({"tags": ("gpu-only",)}, "Unknown tag"),
         ({"method_class": "pipeline"}, "Unknown method_class"),
-        ({"method_type": "config", "method_class": "system"}, "incompatible"),
+        ({"method_type": "config", "method_class": "system", "can_hpo": False}, "config-system"),
     ],
 )
 def test_invalid_method_class_or_tags_are_rejected(kwargs, match):
@@ -265,6 +265,57 @@ def test_validation_protocol_defaults_to_unknown_and_normalizes_a_protocol_objec
     beyond = MethodMetadata(method="M", suite="s", validation_protocol=BEYONDARENA_VALIDATION_PROTOCOL)
     assert beyond.validation_protocol == BEYONDARENA_VALIDATION_PROTOCOL.key()
     assert beyond.to_info_dict()["validation_protocol"] == BEYONDARENA_VALIDATION_PROTOCOL.key()
+
+
+def _hpo_results(ta_name: str = "M") -> pd.DataFrame:
+    """A two-split ``hpo_results`` frame of one config family: default, tuned and tuned + ensemble rows."""
+    rows = []
+    for subtype, suffix, method_type in [
+        ("default", " (default)", "config"),
+        ("tuned", " (tuned)", "hpo"),
+        ("tuned_ensemble", " (tuned + ensemble)", "hpo"),
+    ]:
+        for fold in (0, 1):
+            rows.append(
+                {
+                    "dataset": "d",
+                    "fold": fold,
+                    "method": f"TA-M{suffix}",
+                    "metric_error": 0.1 * fold,
+                    "method_type": method_type,
+                    "method_subtype": subtype,
+                    "config_type": "TA-M",
+                    "ta_name": ta_name,
+                    "ta_suite": "s",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_config_system_is_a_system_stored_as_configs():
+    mm = MethodMetadata.config_system(method="M", suite="s", ag_key="TA-M", name="M-Portfolio")
+    assert (mm.method_type, mm.method_class, mm.can_hpo, mm.is_bag) == ("config", "system", True, True)
+    assert mm.is_system and mm.is_config_system and mm.follows_model_protocol
+    assert mm.display_name == "M-Portfolio"
+    assert mm.validation_protocol is None  # inferred from the raw results like a model's
+    assert not MethodMetadata.system(method="S", suite="s").follows_model_protocol
+    assert not MethodMetadata.config(method="C", suite="s", ag_key="C").is_config_system
+
+
+def test_config_system_loads_only_its_tuned_ensemble_rows_shaped_like_a_system(tmp_path):
+    mm = MethodMetadata.config_system(method="M", suite="s", ag_key="TA-M", name="M-Portfolio", artifact_dir=tmp_path)
+    mm.path_results.mkdir(parents=True)
+    _hpo_results().to_parquet(mm.path_results_hpo())
+
+    results = mm.load_results(download=False)
+
+    assert results["method"].tolist() == ["M-Portfolio", "M-Portfolio"]
+    assert results["fold"].tolist() == [0, 1]
+    assert set(results["method_type"]) == {"baseline"}
+    assert "method_subtype" not in results and "config_type" not in results
+    assert set(results["ta_name"]) == {"M"}  # the website merge key is kept
+    # Collapsing is idempotent, so a frame stored already collapsed loads unchanged.
+    assert collapse_to_system_rows(results, display_name="other").equals(results)
 
 
 def test_system_declares_its_own_validation_by_default():

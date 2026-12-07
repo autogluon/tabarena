@@ -18,14 +18,13 @@ def declare_validation_protocol(
 
     An arena's roster declares the protocol its hosted results were produced under once, here, instead
     of on every entry: models (configs, model baselines and portfolios, which are built from the
-    models' configs) get ``model_protocol``, systems ``system_protocol``. A method that declares its
-    own value keeps it. Returns ``methods`` for chaining.
+    models' configs) and config-systems get ``model_protocol``, other systems ``system_protocol``. A
+    method that declares its own value keeps it. Returns ``methods`` for chaining.
     """
     for method in methods:
         if method.validation_protocol is not None:
             continue
-        is_system = method.method_class == "system" and method.method_type != "portfolio"
-        method.validation_protocol = system_protocol if is_system else model_protocol
+        method.validation_protocol = model_protocol if method.follows_model_protocol else system_protocol
     return methods
 
 

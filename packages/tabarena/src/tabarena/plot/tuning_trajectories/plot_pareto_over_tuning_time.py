@@ -1111,7 +1111,7 @@ def _prefetch_hpo_trajectories(method_metadata_lst: list, methods_to_display: li
     for m in method_metadata_lst:
         if methods_to_display is not None and m.method not in methods_to_display:
             continue
-        has_trajectories = m.method_type == "config" or m.has_hpo_trajectories
+        has_trajectories = not m.is_config_system and (m.method_type == "config" or m.has_hpo_trajectories)
         if has_trajectories and m.has_remote_cache and not m.path_results_hpo_trajectories().exists():
             m.method_downloader().download_results_hpo_trajectories()
 
@@ -1354,8 +1354,13 @@ def _prepare_tuning_trajectories_data(
         m for m in tabarena_context.method_metadata_collection.method_metadata_lst if pool.admits_metadata(m)
     ]
     # Config methods always have trajectories (downloaded on demand); other method types (e.g.
-    # portfolios) contribute when their artifact ships a `results/hpo_trajectories.parquet`.
-    method_metadata_lst = [m for m in method_metadata_lst_og if m.method_type == "config" or m.has_hpo_trajectories]
+    # portfolios) contribute when their artifact ships a `results/hpo_trajectories.parquet`. A config-system is
+    # shown as one system result, not as a tuning curve.
+    method_metadata_lst = [
+        m
+        for m in method_metadata_lst_og
+        if not m.is_config_system and (m.method_type == "config" or m.has_hpo_trajectories)
+    ]
     results_hpo_lst = []
     for m in method_metadata_lst:
         if methods_to_display is not None and m.method not in methods_to_display:

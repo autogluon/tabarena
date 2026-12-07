@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Self
 import pandas as pd
 from autogluon.common.savers import save_pd
 
-from tabarena.models._method_metadata import infer_validation_protocol
+from tabarena.models._method_metadata import collapse_to_system_rows, infer_validation_protocol
 
 if TYPE_CHECKING:
     from tabarena.models._method_metadata import MethodMetadata
@@ -85,6 +85,8 @@ class MethodResults:
     ) -> pd.DataFrame:
         """Get data to compare results on TabArena leaderboard.
 
+        A config-system (``MethodMetadata.config_system``) reports only its tuned + ensemble rows, as a system.
+
         Args:
                 new_result_prefix (str | None): If not None, add a prefix to the new
                     results to distinguish new results from the original TabArena results.
@@ -93,6 +95,8 @@ class MethodResults:
         use_model_results = self.method_metadata.method_type != "config" or use_model_results
 
         df_results = copy.deepcopy(self.model_results) if use_model_results else copy.deepcopy(self.hpo_results)
+        if not use_model_results and self.method_metadata.is_config_system:
+            df_results = collapse_to_system_rows(df_results, display_name=self.method_metadata.display_name)
 
         if use_suite_in_prefix:
             if new_result_prefix is None:
