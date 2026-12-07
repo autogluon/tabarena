@@ -30,6 +30,7 @@ from tabarena.models.kumo_tabular.info import (
     kumo_tabular_medium_descriptor,
     kumo_tabular_small_descriptor,
 )
+from tabarena.models.lgbm_prep_fte.info import lgbm_prep_fte25_method_metadata
 from tabarena.models.lightgbm.info import lightgbm_descriptor
 from tabarena.models.limix_2.info import limix_2_1016_descriptor, limix_2_descriptor
 from tabarena.models.lr.info import lr_descriptor
@@ -362,6 +363,10 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     # TabPFN-4-Thinking at effort max, run 2026-12-01 with the 8 h time limit for systems
     # (`beyondarena_tabpfn4thinking_core2k_01122026` in BENCHMARK_LOG.md)
     tabpfn_4_thinking_max_metadata,
+    # LightGBM-Prep-FTE25, a config-system run 2026-12-05 (`beyondarena_lgbmprepfte25_05122026` in BENCHMARK_LOG.md):
+    # the official protocol on every core2k split with the 4 h default fit time limit. A recorded divergence: the 105
+    # items that do not fit on the standard 64 GB node ran on 32 vCPU / 256 GB nodes, the fit still capped at 16 CPUs.
+    lgbm_prep_fte25_method_metadata,
     # Models
     beyond_linear_2026_09_metadata,
     beyond_random_forest_metadata,
