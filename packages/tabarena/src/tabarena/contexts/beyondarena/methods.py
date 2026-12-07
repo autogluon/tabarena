@@ -350,7 +350,7 @@ beyond_firepfn_metadata = firepfn_descriptor.method_metadata(
     method="TA-FirePFN",
     ag_key="TA-FIREPFN",
     config_default="TA-FirePFN_c1_BAG_L1",
-    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-04", "date": "2026-12-04", "verified": True},
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-04", "date": "2026-12-04", "verified": False},
 )
 
 beyond_method_metadata_lst: list[MethodMetadata] = [

@@ -107,7 +107,8 @@ def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:  # scheduler="skypilot-po
   encoder on a column without categories (fixed upstream in LUH-AI/FirePFN#5). The wrapper now drops those columns,
   chosen at fit (86464159), and the 16 splits were relaunched from that SHA on `firepfn-by-0412` (16 min); all
   succeeded. Processed as suite `beyondarena-2026-12-04`, metadata `beyond_firepfn_metadata` in
-  `contexts/beyondarena/methods.py`. Rank 16 of 46 on core2k classification (Elo 1179, models-only field).
+  `contexts/beyondarena/methods.py`, hosted unverified (the authors have not confirmed the run). Rank 16 of
+  46 on core2k classification (Elo 1179, models-only field).
 
 ```python
 from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
@@ -167,7 +168,7 @@ plan.setup_jobs()
   classification only, so its regression tasks are imputed on the full leaderboard.
 - **Notes:** SkyPilot job pool `firepfn-0412` on spot RTX PRO 6000 (96 GB) VMs in `gcp/us-east1` and `gcp/us-west1`,
   one item per bundle, 32 workers, the 1 h default time limit. 594 items, about 1 h 15 min wall time, no failures.
-  Processed as suite `tabarena-2026-12-04`, metadata `firepfn_method_metadata` in `models/firepfn/info.py`. Rank 40
+  Processed as suite `tabarena-2026-12-04`, metadata `firepfn_method_metadata` in `models/firepfn/info.py`, hosted unverified. Rank 40
   of 124 on classification (Elo 1506, a field that still included systems and API methods).
 
 ```python

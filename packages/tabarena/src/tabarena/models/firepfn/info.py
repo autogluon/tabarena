@@ -31,7 +31,7 @@ firepfn_method_metadata = firepfn_descriptor.method_metadata(
     date="2026-12-04",
     validation_protocol="8x1",
     suite="tabarena-2026-12-04",
-    verified=True,
+    verified=False,  # the authors have not confirmed the run (autogluon/tabarena#771)
     cache_type="r2",
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
