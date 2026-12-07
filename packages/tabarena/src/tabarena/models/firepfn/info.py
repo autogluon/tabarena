@@ -15,7 +15,10 @@ firepfn_descriptor = ModelDescriptor(
     compute="gpu",
     is_bag=False,
     reference_url="https://arxiv.org/abs/2612.05628",
-    organization="Leibniz University Hannover",
+    # The authors come from several institutions and asked to be shown under the FirePFN logo
+    # (autogluon/tabarena#771): assets/firepfn-logo.png of LUH-AI/FirePFN@2295c966, which the
+    # leaderboard Space maps to "FirePFN" in `ORGANIZATION_LOGOS` (update-leaderboard, Step 1b).
+    organization="FirePFN",
     # Code and FirePFN weights BSD-3-Clause; the frozen Kumo-Tabular encoder in the checkpoint OpenMDW-1.1.
     license="BSD-3-Clause AND OpenMDW-1.1",
     commercial_use=True,
