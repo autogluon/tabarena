@@ -229,15 +229,10 @@ tababax = [
   "tababax @ git+https://github.com/tababax-research/TabAbax.git@1de24dd94ab40dc7671543c5c1575f7c8b908be0",
 ]
 
-# FirePFN (alpha release, pinned exactly). Keep in sync with `pip_extra` in models/firepfn/info.py. Its
-# dependency mamba-ssm ships a CUDA extension that PyPI only has as an sdist, which does not build in an
-# isolated environment, and its prebuilt wheels stop at torch 2.10. The extra is therefore left out of
-# `extended` and `all`; install it next to torch 2.10 (the version the authors run) with the wheel first:
-#   uv pip install "torch==2.10.0" "mamba-ssm @ https://github.com/state-spaces/mamba/releases/download/v2.3.2.post1/mamba_ssm-2.3.2.post1+cu12torch2.10cxx11abiTRUE-cp312-cp312-linux_x86_64.whl" \
-#     "tabarena[firepfn]"
-# flash-linear-attention is pinned to the version of the authors' lock file: FirePFN asks only for >=0.4.1 and
-# patches private fla modules, so a newer release would change the kernels the benchmark runs.
-firepfn = ["FirePFN==0.0.1a0", "flash-linear-attention==0.6.0"]
+# FirePFN (early release, pinned exactly). Keep in sync with `pip_extra` in models/firepfn/info.py. Since 0.0.2 the
+# package vendors its Triton kernels from mamba-ssm and flash-linear-attention, so it needs no CUDA extension; it
+# runs on a CUDA GPU only. It requires Python >= 3.12, so the extra stays out of `extended` and `all`.
+firepfn = ["FirePFN==0.0.3"]
 
 # Core benchmark set: the always-on models for benchmarking, plus the plotting and
 # preprocessing capabilities split out of the core install. Self-references avoid
