@@ -570,6 +570,9 @@ its SHA after a later push or a force-push, so treat every push as permanent. Th
   URL such as the SkyPilot API server, the value of a secret-like environment variable, and any leaderboard
   method that `--public-method` (the PR's model) and `--public-roster <arena>` (the roster on `origin/main`)
   do not cover. The last check matters when the context compares against a method that is not public yet.
+  `--public-roster` imports main's roster module with `--python` (the run venv), because its entries come
+  from each model's `info.py` and their leaderboard names (`model_key`, `config_type`) are computed, not
+  written in `methods.py`.
 - Private: logs, the launch script, the log entry and the drafts go with `--log` / `--note` to `--backup-uri`,
   a `gs://` prefix in the sky-cache bucket the run used, under
   `<user>/tabarena/run_records/<benchmark_name>/` (not the run's `runs/` prefix, which upload-method's
@@ -603,7 +606,7 @@ its SHA after a later push or a force-push, so treat every push as permanent. Th
    python3 .claude/skills/benchmark-model/references/publish_pr_assets.py \
        --benchmark-name <benchmark_name> --eval-dir tmp_scripts/eval_output/<benchmark_name> \
        --title "<Model> on <arena> (PR <n>)" --figure <slice>:<figure> ... \
-       --public-method <ag_key> --public-roster <arena> \
+       --public-method <leaderboard name of the PR's model> --public-roster <arena> --python "$PY" \
        --backup-uri gs://<sky-cache bucket>/<user>/tabarena/run_records/<benchmark_name> \
        --log tmp_scripts/logs/<benchmark_name>_eval.log --log <setup and progress logs> \
        --log <the inspect and upload logs, after upload-method> --log tmp_scripts/run_<model>.py \

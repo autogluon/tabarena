@@ -23,6 +23,7 @@ from tabarena.models.catboost.info import catboost_descriptor
 from tabarena.models.causilo.info import causilo15_descriptor, causilo_descriptor
 from tabarena.models.exaone_tabular.info import exaone_tabular_descriptor
 from tabarena.models.extra_trees.info import extra_trees_descriptor
+from tabarena.models.firepfn.info import firepfn_descriptor
 from tabarena.models.iltm.info import iltm_descriptor
 from tabarena.models.kumo_tabular.info import (
     kumo_tabular_descriptor,
@@ -341,6 +342,18 @@ beyond_causilo15_metadata = causilo15_descriptor.method_metadata(
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-11-26", "date": "2026-11-26", "verified": True},
 )
 
+# -- FirePFN, run 2026-12-04 (`beyondarena_firepfn_04122026` in BENCHMARK_LOG.md) -----------------------------------
+# The official protocol on every core2k classification split (FirePFN is classification only), up to the 1M-row
+# tables, with FirePFN 0.0.1a0 (autogluon/tabarena#771): fit time limits of 16 h on the medium and large tables and the
+# 4 h default on the others. The 16 audiology_diagnosis splits were rerun after the wrapper fix for category columns
+# without categories (86464159).
+beyond_firepfn_metadata = firepfn_descriptor.method_metadata(
+    method="TA-FirePFN",
+    ag_key="TA-FIREPFN",
+    config_default="TA-FirePFN_c1_BAG_L1",
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-04", "date": "2026-12-04", "verified": False},
+)
+
 beyond_method_metadata_lst: list[MethodMetadata] = [
     # Systems: TabPFN-3.5-Thinking at effort max, run 2026-11-19 with the 8 h time limit for systems
     # (`beyondarena_tabpfn35thinking_core2k_19112026` in BENCHMARK_LOG.md)
@@ -385,6 +398,7 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     beyond_seldon_mini_metadata,
     beyond_tababax_metadata,
     beyond_causilo15_metadata,
+    beyond_firepfn_metadata,
 ]
 
 beyond_method_metadata_collection = MethodMetadataCollection(
