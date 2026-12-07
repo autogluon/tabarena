@@ -82,6 +82,7 @@ from tabarena.models.lattice.info import (
     lattice_tiny_1911_method_metadata,
     lattice_tiny_method_metadata,
 )
+from tabarena.models.lgbm_prep_fte.info import lgbm_prep_fte200_method_metadata
 from tabarena.models.lightgbm.info import lightgbm_method_metadata
 from tabarena.models.lightpfn.info import lightpfn_1p0_method_metadata, lightpfn_method_metadata
 from tabarena.models.limix.info import limix_method_metadata as limix_metadata
@@ -228,6 +229,8 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         tabpfn_3_5_thinking_xhigh_metadata,
         tabpfn_4_thinking_xhigh_metadata,
         tabpfn_4_plus_method_metadata,
+        # Config-systems: hosted as configs, shown as their tuned + ensemble row
+        lgbm_prep_fte200_method_metadata,
         # Default tabular models (CPU)
         aplr_method_metadata,
         catboost_new_method_metadata,

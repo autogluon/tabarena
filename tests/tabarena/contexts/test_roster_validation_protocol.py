@@ -28,7 +28,7 @@ def test_every_tabarena_method_declares_its_protocol():
     ):
         for method in collection.method_metadata_lst:
             assert method.validation_protocol is not None, method.method
-            if method.method_class == "system" and method.method_type != "portfolio":
+            if not method.follows_model_protocol:
                 assert method.validation_protocol == "system", method.method
             else:
                 assert method.validation_protocol == TABARENA_V0PT1_VALIDATION_PROTOCOL.key(), method.method
@@ -37,7 +37,7 @@ def test_every_tabarena_method_declares_its_protocol():
 def test_every_beyondarena_method_declares_the_beyondarena_protocol():
     for collection in (beyond_method_metadata_collection, beyond_method_metadata_complete_collection):
         for method in collection.method_metadata_lst:
-            if method.method_class == "system":
+            if not method.follows_model_protocol:
                 assert method.validation_protocol == "system", method.method
             else:
                 assert method.validation_protocol == BEYONDARENA_VALIDATION_PROTOCOL.key(), method.method
