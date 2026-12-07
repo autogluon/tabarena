@@ -11,7 +11,10 @@ Files go to one of two places, by whether they may be public:
   bucket or storage URI, a home path, an email address, an IP address other than localhost, a host-only URL
   (``http://name:port``), the value of a secret-like environment variable, or a leaderboard method that neither
   ``--public-method`` nor ``--public-roster`` covers. The leaderboards list every method the run was compared
-  against, so a method that is not public yet would leak through them.
+  against, so a method that is not public yet would leak through them. ``--public-roster`` imports the arena's
+  roster module from ``origin/main`` (extracted with ``git archive``) with ``--python``, a venv that has the
+  ``tabarena`` dependencies, and allows every name a method there can appear under on a leaderboard
+  (``method``, ``config_type``, ``model_key``, ``ag_key``, the display name).
 - ``--backup-uri`` (a ``gs://`` prefix in the team's sky-cache bucket) gets the logs, the launch script and the notes
   (``--log``, ``--note``), copied unchanged with ``gcloud storage cp``. Logs name buckets, hosts, user names and
   paths, so they never go to GitHub; the script refuses ``--log`` / ``--note`` without a ``gs://`` backup URI.
@@ -21,12 +24,12 @@ methods in the leaderboards) for the maintainer to look over. ``--push`` publish
 public folder, but the earlier commit stays reachable by its SHA (GitHub keeps unreferenced commits), so whatever
 was public once stays public.
 
-Usage (python3, no dependencies; ``gh`` and ``gcloud`` logged in)::
+Usage (python3, no dependencies besides the ``--python`` venv; ``gh`` and ``gcloud`` logged in)::
 
     python3 publish_pr_assets.py --benchmark-name beyondarena_iltm_full_30112026 \
         --eval-dir tmp_scripts/eval_output/beyondarena_iltm_full_30112026 \
         --figure core2k:tuning-impact-elo --figure core2k_large:tuning-impact-elo \
-        --public-method TA-ILTM --public-roster beyondarena \
+        --public-method TA-ILTM --public-roster beyondarena --python ~/.venvs/<run venv>/bin/python \
         --backup-uri gs://p2or-sky-cache-eu-dev/<user>/tabarena/run_records/beyondarena_iltm_full_30112026 \
         --log tmp_scripts/logs/<benchmark_name>_eval.log --note tmp_scripts/pr<n>/results_comment.md \
         --title "iLTM on BeyondArena core2k (PR 687)" [--push]
@@ -55,11 +58,34 @@ DENY = {
     "IP address": re.compile(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b"),
     "host-only URL": re.compile(r"\bhttps?://[A-Za-z0-9_-]+(?::\d+)?(?=[/\s\"'),]|$)"),
 }
-# The arena's roster on origin/main; its ag_key values are the method names of the leaderboard CSVs.
-ROSTER_FILES = {
-    "beyondarena": "packages/tabarena/src/tabarena/contexts/beyondarena/methods.py",
-    "tabarena": "packages/tabarena/src/tabarena/contexts/tabarena/methods.py",
+# The arena's roster module on origin/main. Its entries are built from each model's info.py (descriptors, imported
+# metadata, computed model keys), so the names are read by importing it, not by scanning the file for literals.
+ROSTER_MODULES = {
+    "beyondarena": "tabarena.contexts.beyondarena.methods",
+    "tabarena": "tabarena.contexts.tabarena.methods",
 }
+# Run by --python in the extracted origin/main tree: prints every leaderboard name of every MethodMetadata the roster
+# module holds (single entries, lists, collections), registered and superseded alike, since hosted results of both
+# appear in the leaderboards.
+ROSTER_PRINTER = """
+import importlib, sys
+from tabarena.models._method_metadata import MethodMetadata
+mod = importlib.import_module(sys.argv[1])
+seen = []
+for value in vars(mod).values():
+    items = getattr(value, "method_metadata_lst", value)
+    for m in items if isinstance(items, (list, tuple)) else [items]:
+        if isinstance(m, MethodMetadata):
+            seen.append(m)
+names = set()
+for m in seen:
+    for attr in ("method", "config_type", "model_key", "ag_key", "name", "display_name"):
+        value = getattr(m, attr, None)
+        if isinstance(value, str):
+            names.add(value)
+print(mod.__file__)
+print("\\n".join(sorted(names)))
+"""
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> str:
@@ -69,10 +95,31 @@ def run(cmd: list[str], cwd: Path | None = None) -> str:
     return out.stdout.strip()
 
 
-def roster_keys(arena: str) -> set[str]:
+def roster_keys(arena: str, python: str, tmp: Path) -> set[str]:
     run(["git", "fetch", "-q", "origin", "main"])
-    text = run(["git", "show", f"origin/main:{ROSTER_FILES[arena]}"])
-    return {k.upper() for k in re.findall(r'(?:ag_key|method)="([^"]+)"', text)}
+    tree = tmp / "main"
+    tree.mkdir()
+    archive = tmp / "main.tar"
+    run(["git", "archive", "-o", str(archive), "origin/main", "packages/tabarena/src"])
+    run(["tar", "-xf", str(archive), "-C", str(tree)])
+    src = tree / "packages" / "tabarena" / "src"
+    env = {**os.environ, "PYTHONPATH": str(src)}
+    out = subprocess.run(  # noqa: S603 (fixed argv)
+        [python, "-P", "-c", ROSTER_PRINTER, ROSTER_MODULES[arena]],
+        cwd=tmp,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if out.returncode != 0:
+        sys.exit(f"could not import main's {arena} roster with {python}:\n{out.stderr.strip()[-2000:]}")
+    module_file, *names = out.stdout.strip().splitlines()
+    if not Path(module_file).resolve().is_relative_to(src.resolve()):
+        sys.exit(f"{python} imported {module_file}, not main's roster: its tabarena install shadows PYTHONPATH")
+    if not names:
+        sys.exit(f"main's {arena} roster has no methods")
+    return {n.upper() for n in names}
 
 
 def scan_text(path: Path, secret_values: list[str]) -> list[str]:
@@ -93,7 +140,8 @@ def main() -> None:
     p.add_argument("--eval-dir", required=True, type=Path, help="tmp_scripts/eval_output/<benchmark_name>")
     p.add_argument("--figure", action="append", default=[], help="<slice>:<figure name without .png>; repeatable")
     p.add_argument("--public-method", action="append", default=[], help="a leaderboard method that may be public")
-    p.add_argument("--public-roster", choices=sorted(ROSTER_FILES), help="allow every method on main's roster")
+    p.add_argument("--public-roster", choices=sorted(ROSTER_MODULES), help="allow every method on main's roster")
+    p.add_argument("--python", default=None, help="a venv python with tabarena's dependencies, for --public-roster")
     p.add_argument("--backup-uri", default=None, help="private gs:// prefix for the --log and --note files")
     p.add_argument("--log", action="append", default=[], type=Path, help="a log or script to back up privately")
     p.add_argument("--note", action="append", default=[], type=Path, help="a note to back up privately")
@@ -112,10 +160,12 @@ def main() -> None:
 
     secret_values = [v for k, v in os.environ.items() if SECRET_ENV.search(k) and len(v) >= 8]
     allowed = {m.upper() for m in args.public_method}
-    if args.public_roster:
-        allowed |= roster_keys(args.public_roster)
+    if args.public_roster and not args.python:
+        sys.exit("--public-roster needs --python <venv python>: the roster is read by importing it")
 
     with tempfile.TemporaryDirectory() as tmp:
+        if args.public_roster:
+            allowed |= roster_keys(args.public_roster, args.python, Path(tmp))
         stage = Path(tmp) / "stage"
         figures: list[str] = []
         for spec in args.figure:
