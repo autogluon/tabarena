@@ -67,6 +67,7 @@ from tabarena.models.exaone_tabular.info import (
 )
 from tabarena.models.extra_trees.info import extra_trees_new_method_metadata
 from tabarena.models.fastai.info import fastai_method_metadata
+from tabarena.models.firepfn.info import firepfn_method_metadata
 from tabarena.models.ftfm.info import ftfm_method_metadata
 from tabarena.models.iltm.info import iltm_method_metadata
 from tabarena.models.inpriora.info import inpriora_method_metadata
@@ -295,6 +296,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         tabsil_method_metadata,
         tabsil_1_5_method_metadata,
         causilo15_method_metadata,
+        firepfn_method_metadata,
     ],
 )
 

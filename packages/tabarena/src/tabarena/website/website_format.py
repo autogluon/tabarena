@@ -184,6 +184,7 @@ def get_model_family(model_name: str, system_names: Container[str] = frozenset()
             "LATTICE",
             "LIGHTPFN",
             "INPRIORA",
+            "FIREPFN",
             "TABABAX",
             "TA-TABSIL",
             "TA-TABSIL-1.5",

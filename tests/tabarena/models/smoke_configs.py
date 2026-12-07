@@ -98,6 +98,11 @@ SMOKE_OVERRIDES: dict[str, ModelSmokeTest] = {
     # Exercise the strict 1e-5 single-row equivalence check in FP32. Benchmark runs use the wrapper defaults.
     "Lattice": ModelSmokeTest({"use_amp": False}),
     "Lattice-tiny": ModelSmokeTest({"use_amp": False}),
+    # FirePFN predicts under bf16 autocast, where a row predicted alone or in a batch of another size drifts up to
+    # ~7.5e-3 on the toy data (audit_transduction on an H100: alone/batch/size fail, content/twin/order exact).
+    # In fp32 every probe stays below 5e-7, so the smoke fit runs fp32 with the strict check on; the benchmark
+    # keeps the authors' bf16 default.
+    "FirePFN": ModelSmokeTest({"n_estimators": 1, "precision": "fp32"}),
     # Inpriora predicts under float16 autocast on CUDA, so a row predicted alone vs. inside a batch
     # drifts ~1e-4 (the tolerance is 1e-5). The drift is numerical: with `amp=False` it is ~6e-8,
     # and `FitHelper.verify_model` passes with the check on under CUDA_VISIBLE_DEVICES="".

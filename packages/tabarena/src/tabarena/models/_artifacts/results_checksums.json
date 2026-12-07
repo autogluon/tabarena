@@ -72,6 +72,8 @@
  "artifacts/beyondarena-2026-11-30/methods/TA-iLTM/results/model_results.parquet": "6815a9b33b4e863265795c81e79ed0a5",
  "artifacts/beyondarena-2026-11-30/methods/TabPFN-4-Plus/results/model_results.parquet": "06aa9ca8d65ba27d70cb9d89602c881d",
  "artifacts/beyondarena-2026-12-01/methods/TabPFN-4-Thinking_max/results/model_results.parquet": "03b32d1345ab0f64ef15614361402526",
+ "artifacts/beyondarena-2026-12-04/methods/TA-FirePFN/results/hpo_results.parquet": "86db17ed61f30b2bff382bf43a35f90b",
+ "artifacts/beyondarena-2026-12-04/methods/TA-FirePFN/results/model_results.parquet": "fe74bf514a2df83ad10716f55245404e",
  "artifacts/tabarena-2025-06-12/methods/AutoGluon_v130/results/model_results.parquet": "3525df816c4fd01467362a8b856b4111",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/hpo_results.parquet": "0cb9272dd7bae3df34b61aa176d9c4e0",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/model_results.parquet": "3877455d95edfe52d8b32e3c97feb4da",
@@ -298,6 +300,8 @@
  "artifacts/tabarena-2026-11-26/methods/Causilo-1.5/results/model_results.parquet": "95318b821c88f5e9651da1019fafec26",
  "artifacts/tabarena-2026-11-30/methods/TabPFN-4-Plus/results/model_results.parquet": "e2d5fb08012c2ddf8838cd010f8da326",
  "artifacts/tabarena-2026-12-01/methods/TabPFN-4-Thinking_xhigh/results/model_results.parquet": "f6fb202e84f792e1647795632d33a4b3",
+ "artifacts/tabarena-2026-12-04/methods/FirePFN/results/hpo_results.parquet": "4059c05948bc9e9fc4a7ce11256a3ad9",
+ "artifacts/tabarena-2026-12-04/methods/FirePFN/results/model_results.parquet": "78a6bc06d3464d31d02ba57372aaef30",
  "artifacts/tabarena-2026-12-06/methods/TabSil-1.5/results/hpo_results.parquet": "7be0f2461b4d38e9ec32510ac6bfe84e",
  "artifacts/tabarena-2026-12-06/methods/TabSil-1.5/results/model_results.parquet": "1b24cba0f626de17e659fdc1abe78153"
 }
