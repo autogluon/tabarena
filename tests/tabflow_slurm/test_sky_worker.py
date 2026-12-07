@@ -12,7 +12,14 @@ import pytest
 pytest.importorskip("tabflow_slurm.setup", reason="tabflow_slurm is not installed")
 
 from tabflow_slurm.setup.skypilot import SkyPilotSetup
-from tabflow_slurm.sky_worker import TIMEOUT_EXIT_CODE, Worker, WorkerConfig, same_job
+from tabflow_slurm.sky_worker import (
+    KILLED_EXIT_CODE,
+    MAX_ITEM_STARTS,
+    TIMEOUT_EXIT_CODE,
+    Worker,
+    WorkerConfig,
+    same_job,
+)
 
 _STUB_RUNNER = """
 import argparse, json, os, sys, time
@@ -202,6 +209,21 @@ class TestWorkerRun:
         assert records["cfg_0"]["argv"][records["cfg_0"]["argv"].index("--fold") + 1] == "1"
         assert "skipped (already done)" in local_storage.read_text(f"{queue_uri}/done/000000")
         assert local_storage.exists("gs://b/me/runs/bench/output/data/cfg_0/d/0_1/results.pkl")
+
+    def test_an_item_killed_on_every_start_is_failed_instead_of_rerun(self, local_storage, tmp_path, stub_runner):
+        """A node OOM kills the whole job, which SkyPilot recovers; the item must not loop forever."""
+        queue_uri = _stage_queue(local_storage, tmp_path, [[_item("cfg_0", fold=0), _item("cfg_0", fold=1)]])
+        local_storage.write_text(f"{queue_uri}/claims/000000", "job-1")
+        local_storage.write_text(f"{queue_uri}/starts/000000.0", f"{MAX_ITEM_STARTS}\n")
+        Worker(_config(local_storage, tmp_path, stub_runner, queue_uri)).run()
+        records = _records(tmp_path)
+        assert records["cfg_0"]["argv"][records["cfg_0"]["argv"].index("--fold") + 1] == "1"  # only the mate ran
+        assert local_storage.read_text(f"{queue_uri}/done/000000.0").split()[:2] == [
+            "fail:killed",
+            str(KILLED_EXIT_CODE),
+        ]
+        assert local_storage.list_names(f"{queue_uri}/failed") == ["000000.0"]
+        assert local_storage.read_text(f"{queue_uri}/starts/000000.1").strip() == "1"
 
     def test_timeout_marks_the_item_failed_and_uploads_no_results(self, local_storage, tmp_path, stub_runner):
         queue_uri = _stage_queue(local_storage, tmp_path, [[_item("slow_cfg")]], item_timeout=1)
