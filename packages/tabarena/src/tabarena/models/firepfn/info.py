@@ -30,10 +30,10 @@ firepfn_method_metadata = firepfn_descriptor.method_metadata(
     model_key="FIREPFN",
     config_default="FirePFN_c1_default_BAG_L1",
     can_hpo=False,
-    date="2026-12-04",
+    date="2026-12-07",
     validation_protocol="8x1",
-    suite="tabarena-2026-12-04",
-    verified=False,  # the authors have not confirmed the run (autogluon/tabarena#771)
+    suite="tabarena-2026-12-07",
+    verified=False,  # the authors have not confirmed the 0.0.3 run (autogluon/tabarena#771)
     cache_type="r2",
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
