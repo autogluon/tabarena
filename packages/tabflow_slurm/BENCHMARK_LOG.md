@@ -34,6 +34,103 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-08 — beyondarena_lightpfn2_08122026
+
+- **Model(s):** LightPFN-2 (0 configs: the default config only), all 2,000 BeyondArena `core2k` splits (binary,
+  multiclass, regression)
+- **Git SHA:** `c121d179`, the head of autogluon/tabarena#779 after our fix commit (infinite cells to NaN, a
+  25,000-row warm-up dummy fit for the Triton and fp16 paths), on `045697d1`. lightpfn 2.0.0, weights
+  `ueuegio/LightPFN@9bada837`, torch 2.15.0 (CUDA 13.2), AutoGluon 1.6.4b20261208.
+- **Validation protocol:** `8x1+tiny5x5<=500+task-specific+adapt-classes` (BeyondArena's official protocol)
+- **Purpose:** maintainer run of the LightPFN-2 submission (#779) on BeyondArena.
+- **Notes:** SkyPilot job pools on spot RTX PRO 6000 (96 GB) VMs, one item per bundle, env manifest `408ec5ed3d15`,
+  64 workers per pool (the policy accepted it). Medium and large tables (184 items, 16 h limit) on
+  `lightpfn2-by-0812-l` with the default spot placement (asia-south1 and asia-northeast1 in practice); the other
+  1,816 items (4 h default) on `lightpfn2-by-0812`, pinned to `gcp/us-east1` and `gcp/us-west1`, plus
+  `lightpfn2-by-eu-0812` (europe-west1, -west4, -west2, 64 workers) added at 13:03 CET on the same queue because the
+  cheap US zones were rated low on spot capacity. A second large-table pool was created and taken down at once,
+  since every large item was already claimed. Launched 2026-12-08 12:52 CET, done 13:33 CET; 2,000 items, no
+  failures. The context follows the package default `max_context="auto"`: whole up to 200,000 training rows, a
+  stratified 200k to 500k rows per member above that (15 datasets). Before the launch: three-lens agent review (no
+  blocker; the paper says `n_estimators=8` and the 200k base context were chosen on the Lite suites),
+  `audit_pickle` OK (160 B per training row for the fold models), `audit_warmup` OK, `audit_transduction` OK for
+  classification and one regression probe at 1.00e-5 (a row predicted alone; `content`, `twin`, `order` 0), smoke
+  fit and the model's tests passed. Rank 16 of 50 on core2k (Elo 1214), 31 of 44 on the large tables (Elo 801);
+  median train time 0.80 s per 1K rows.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-12-08`, metadata `beyond_lightpfn_2_metadata` in
+  `contexts/beyondarena/methods.py`, raw included, `verified=True` (maintainer sign-off on 2026-12-08).
+
+```python
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_lightpfn2_08122026",
+    model_jobs=[
+        ModelJob(
+            models=("LightPFN-2", 0),
+            name="gpu_16h",
+            resources={**gpu, "time_limit": 16 * 3600},
+            tasks=TaskSubset(subset=["core2k", "medium|large"]),
+            scheduler={"infra": None, "pool_name": "lightpfn2-by-0812-l"},
+        ),
+        ModelJob(
+            models=("LightPFN-2", 0),
+            name="gpu",
+            resources={**gpu, "time_limit": 4 * 3600},
+            tasks=TaskSubset(subset=["core2k", "!medium", "!large"]),
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lightpfn2_08122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=64,
+        use_pool=True,
+        pool_name="lightpfn2-by-0812",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+).setup_jobs()
+```
+
+## 2026-12-08 — lightpfn2_08122026
+
+- **Model(s):** LightPFN-2 (0 configs: the default config only), all 816 TabArena-v0.1 splits
+- **Git SHA:** `c121d179` (see `beyondarena_lightpfn2_08122026` above for the versions)
+- **Validation protocol:** `8x1`
+- **Purpose:** maintainer run of the LightPFN-2 submission (#779), a separate entrant from LightPFN 1.5.1.
+- **Notes:** SkyPilot job pool `lightpfn2-0812` on spot RTX PRO 6000 (96 GB) VMs in `gcp/us-east1` and
+  `gcp/us-west1`, one item per bundle, 64 workers, the 1 h default time limit, env manifest `408ec5ed3d15`; pool
+  `lightpfn2-eu-0812` (europe-west1, -west4, -west2, 32 workers) added at 13:03 CET on the same queue. Launched
+  2026-12-08 12:47 CET; 815 items done by 13:21 CET. The last one (Is-this-a-good-customer, repeat 9, fold 0) lost its
+  spot VM and waited 40 min for a recovery, so the launch was cancelled at 13:33 CET and the item restaged and run on
+  the EU pool (launch `lightpfn2_08122026_gpu-20261208-123324-573f`, done 13:40 CET). 816 items, no failures. Rank 21
+  of 117 (Elo 1619; LightPFN 1.5.1 rank 35, 1424); median train time 0.48 s and inference 0.054 s per 1K rows.
+- **Upload:** processed and uploaded as suite `tabarena-2026-12-08`, metadata `lightpfn_2_method_metadata` in
+  `models/lightpfn_2/info.py`, raw included, `verified=True` (maintainer sign-off on 2026-12-08).
+
+```python
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="lightpfn2_08122026",
+    model_jobs=[ModelJob(models=("LightPFN-2", 0), name="gpu", resources=gpu)],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lightpfn2_08122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=64, use_pool=True, pool_name="lightpfn2-0812", infra=("gcp/us-east1", "gcp/us-west1")
+    ),
+).setup_jobs()
+```
+
 ## 2026-12-07 — beyondarena_firepfn003_07122026
 
 - **Model(s):** FirePFN (0 configs: the default config only)

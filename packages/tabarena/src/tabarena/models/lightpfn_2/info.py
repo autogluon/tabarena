@@ -22,7 +22,13 @@ lightpfn_2_method_metadata = lightpfn_2_descriptor.method_metadata(
     config_default="LightPFN-2_c1_default_BAG_L1",
     can_hpo=False,
     validation_protocol="8x1",
-    verified=False,
+    # Run lightpfn2_08122026 (SkyPilot pools, RTX PRO 6000, BENCHMARK_LOG.md): all 816 splits at c121d179,
+    # lightpfn 2.0.0, weights ueuegio/LightPFN@9bada837, torch 2.15.0.
+    date="2026-12-08",
+    suite="tabarena-2026-12-08",
+    verified=True,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 lightpfn_2_info = ModelInfo(

@@ -67,6 +67,7 @@ class TestPresets:
             "beyondarena-2026-12-01",
             "beyondarena-2026-12-05",
             "beyondarena-2026-12-07",
+            "beyondarena-2026-12-08",
         }
         assert len(ctx.task_metadata_collection) > 0
 
