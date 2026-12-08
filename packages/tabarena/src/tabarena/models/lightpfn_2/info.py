@@ -35,6 +35,6 @@ lightpfn_2_info = ModelInfo(
     model_cls=LightPFN2Model,
     search_space=gen_lightpfn_2,
     method_metadata=lightpfn_2_method_metadata,
-    pip_extra=("lightpfn==2.0.0",),
+    pip_extra=("lightpfn==2.0.1",),
     prefetch_weights=prefetch_weights,
 )

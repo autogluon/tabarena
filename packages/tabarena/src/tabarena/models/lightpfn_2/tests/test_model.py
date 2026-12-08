@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-lightpfn = pytest.importorskip("lightpfn", minversion="2.0.0")
+lightpfn = pytest.importorskip("lightpfn", minversion="2.0.1")
 import torch
 from lightpfn import Config, LightPFN, save_model
 from lightpfn.precision import shared_fp16_view
@@ -187,3 +187,24 @@ def test_released_weights(tmp_path, monkeypatch, problem_type, n_classes):
     assert model.model.revision == "9bada8372358f06ff6db9a4e283f59c6928929ba"
     assert model.model.max_context == "auto" and model.model.max_features == 500
     assert np.isfinite(model.predict_proba(query)).all()
+
+
+@pytest.mark.parametrize(
+    ("problem_type", "num_gpus", "expected"),
+    [("binary", 1, (True, False)), ("regression", 1, (False, True)), (None, None, (True, True)), ("binary", 0, None)],
+)
+def test_warmup_compiles_kernels_with_pinned_weights(monkeypatch, problem_type, num_gpus, expected):
+    calls = []
+    monkeypatch.setattr("tabarena.models.warmup.warmup_torch", lambda **kwargs: None)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(lightpfn, "warmup", lambda device, **kwargs: calls.append((device, kwargs)))
+    LightPFN2Model.warmup(problem_type=problem_type, num_gpus=num_gpus, hyperparameters={"n_estimators": 4})
+    if expected is None:
+        assert calls == []
+        return
+    ((device, kwargs),) = calls
+    weights = {"repo_id": "ueuegio/LightPFN", "revision": "9bada8372358f06ff6db9a4e283f59c6928929ba"}
+    assert device == "cuda"
+    assert (kwargs["classification"], kwargs["regression"]) == expected
+    assert kwargs["n_estimators"] == 4
+    assert kwargs["classifier_kwargs"] == kwargs["regressor_kwargs"] == weights

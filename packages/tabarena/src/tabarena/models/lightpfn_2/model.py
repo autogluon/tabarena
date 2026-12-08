@@ -15,8 +15,8 @@ def _released_weights() -> tuple[str, str]:
     from lightpfn import __version__
     from lightpfn.checkpoint import pretrained_spec, validate_pretrained_pin
 
-    if __version__ != "2.0.0":
-        raise ImportError("LightPFN-2 requires lightpfn==2.0.0. Install tabarena[lightpfn_2].")
+    if __version__ != "2.0.1":
+        raise ImportError("LightPFN-2 requires lightpfn==2.0.1. Install tabarena[lightpfn_2].")
     return pretrained_spec()["repo_id"], validate_pretrained_pin()
 
 
@@ -77,10 +77,48 @@ class LightPFN2Model(AbstractTorchModel):
         disabled_by=("model",),
     )
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
-    # The library dispatches its Triton kernels from 131,072 cells and switches to fp16 from 2,048 context
-    # cells. A dummy fit of 25,000 x 6 cells crosses both, so the untimed warm-up compiles the kernels and
-    # builds the shared fp16 view instead of the first timed fit on each node.
+    # The dummy fit builds the shared networks and their fp16 view; the Triton kernels compile in `warmup`.
     warmup_dummy_fit_kwargs: ClassVar[dict] = {"n_rows": 25_000}
+
+    @classmethod
+    def warmup(
+        cls,
+        *,
+        problem_type: str | None = None,
+        num_gpus: float | None = None,
+        hyperparameters: dict | None = None,
+        **kwargs,
+    ) -> None:
+        """Compile the library's Triton kernels with ``lightpfn.warmup`` before the timed fits.
+
+        The CUDA kernels specialize on compile-time flags (estimator views, row permutations, categorical
+        columns, cached or one-pass contexts) and on coarse shape classes (narrow or wide tables, short or
+        long contexts), so a single dummy fit leaves variants that would compile inside a timed fit on a
+        fresh node. ``lightpfn.warmup`` fits and predicts synthetic tables from a fixed seed that cover the
+        variants the default configuration reaches, and leaves the global NumPy and PyTorch random states unchanged.
+        """
+        from tabarena.models.warmup import warmup_torch
+
+        cuda = None if num_gpus is None else num_gpus > 0
+        warmup_torch(cuda=cuda)
+        if cuda is False:
+            return
+        import torch
+
+        if not torch.cuda.is_available():
+            return
+        from lightpfn import warmup
+
+        repo_id, revision = _released_weights()
+        weights = {"repo_id": repo_id, "revision": revision}
+        warmup(
+            "cuda",
+            classification=problem_type != REGRESSION,
+            regression=problem_type in (None, REGRESSION),
+            n_estimators=int((hyperparameters or {}).get("n_estimators", 8)),
+            classifier_kwargs=weights,
+            regressor_kwargs=weights,
+        )
 
     def fit(self, **kwargs):
         # Keep an explicit CPU allocation when AutoGluon applies the GPU resource preference.
@@ -92,16 +130,6 @@ class LightPFN2Model(AbstractTorchModel):
 
     def _set_default_params(self):
         self._set_default_param_value("n_estimators", 8)
-
-    def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
-        X = super()._preprocess(X, **kwargs)
-        numeric = X.select_dtypes(include="number")
-        if numeric.empty or not np.isinf(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
-            return X
-        # The library accepts NaN but rejects infinities, so an infinite cell becomes a missing one.
-        X = X.copy()
-        X[numeric.columns] = numeric.replace([np.inf, -np.inf], np.nan)
-        return X
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         import torch
@@ -195,7 +223,7 @@ class LightPFN2Model(AbstractTorchModel):
             self.model._clear_fp16_net()
 
     def __getstate__(self):
-        # Developer fix for LightPFN 2.0.0. AutoGluon's shared-weight pickle bypasses the
+        # Developer fix for LightPFN 2.0.x. AutoGluon's shared-weight pickle bypasses the
         # estimators' pickle hooks. Clear their lazy fp16 views before locating the shared
         # network. A public method to discard these views would remove the private calls.
         self._clear_fp16_views()
