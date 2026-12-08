@@ -78,6 +78,8 @@
  "artifacts/beyondarena-2026-12-05/methods/LightGBM-Prep-FTE25/results/model_results.parquet": "8d595531f456f9f9edf81866b6fe4702",
  "artifacts/beyondarena-2026-12-07/methods/TA-FirePFN/results/hpo_results.parquet": "08713de75758d9c21d093e68be9feb5e",
  "artifacts/beyondarena-2026-12-07/methods/TA-FirePFN/results/model_results.parquet": "9786cd2a99bcdf5c1a0b1974e61f4f32",
+ "artifacts/beyondarena-2026-12-08/methods/TA-LightPFN-2/results/hpo_results.parquet": "c45aea29a2b3ecfaf7f0be18811aae2f",
+ "artifacts/beyondarena-2026-12-08/methods/TA-LightPFN-2/results/model_results.parquet": "2ca612669c1edd415dd06586babd137a",
  "artifacts/tabarena-2025-06-12/methods/AutoGluon_v130/results/model_results.parquet": "3525df816c4fd01467362a8b856b4111",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/hpo_results.parquet": "0cb9272dd7bae3df34b61aa176d9c4e0",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/model_results.parquet": "3877455d95edfe52d8b32e3c97feb4da",
@@ -311,5 +313,7 @@
  "artifacts/tabarena-2026-12-06/methods/TabSil-1.5/results/hpo_results.parquet": "7be0f2461b4d38e9ec32510ac6bfe84e",
  "artifacts/tabarena-2026-12-06/methods/TabSil-1.5/results/model_results.parquet": "1b24cba0f626de17e659fdc1abe78153",
  "artifacts/tabarena-2026-12-07/methods/FirePFN/results/hpo_results.parquet": "ff3da316916b1bc201b609cd16de8386",
- "artifacts/tabarena-2026-12-07/methods/FirePFN/results/model_results.parquet": "1454d12ca0691c0c2a25846043508706"
+ "artifacts/tabarena-2026-12-07/methods/FirePFN/results/model_results.parquet": "1454d12ca0691c0c2a25846043508706",
+ "artifacts/tabarena-2026-12-08/methods/LightPFN-2/results/hpo_results.parquet": "57ce16d7ac7908455d345629aa9bcdfe",
+ "artifacts/tabarena-2026-12-08/methods/LightPFN-2/results/model_results.parquet": "7f4f40cee4e107b836dda8848be9558d"
 }

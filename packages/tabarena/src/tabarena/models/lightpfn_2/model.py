@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, ClassVar
+
+import numpy as np
+from autogluon.core.constants import REGRESSION
+from autogluon.core.models.abstract import SharedWeights
+from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+
+def _released_weights() -> tuple[str, str]:
+    from lightpfn import __version__
+    from lightpfn.checkpoint import pretrained_spec, validate_pretrained_pin
+
+    if __version__ != "2.0.0":
+        raise ImportError("LightPFN-2 requires lightpfn==2.0.0. Install tabarena[lightpfn_2].")
+    return pretrained_spec()["repo_id"], validate_pretrained_pin()
+
+
+def _context_storage(value, *, tensors: bool):
+    """Convert training arrays and row index plans to tensors for AutoGluon's sidecar."""
+    import torch
+
+    if isinstance(value, np.ndarray) and tensors:
+        return torch.from_numpy(value)
+    if isinstance(value, torch.Tensor) and not tensors:
+        return value.cpu().numpy()
+    if isinstance(value, tuple | list):
+        return type(value)(_context_storage(item, tensors=tensors) for item in value)
+    return value
+
+
+class LightPFN2Model(AbstractTorchModel):
+    """Synthetic-pretrained tabular foundation models for classification and quantile regression.
+
+    Paper `LightPFN 2: Hub-and-Spoke In-Context Learning for Tables with Millions of Rows`
+    (https://github.com/GioOtto/LightPFN/blob/main/paper/LightPFN2_paper.pdf) by Giorgio Ottoboni.
+    Code and weights are Apache-2.0 (https://github.com/GioOtto/LightPFN).
+
+    The estimators handle categoricals and missing values natively. The classifier uses the library's
+    multiclass decomposition and class hierarchies. Regression returns the predictive mean.
+    The library prepares a training context with frozen weights and exposes no validation or fit time
+    limit, so the wrapper has no use for ``X_val``, ``y_val`` or ``time_limit``. The benchmark config
+    encodes contexts at out-of-fold prediction for fold models and at fit for the refit model.
+    """
+
+    ag_key = "TA-LIGHTPFN-2"
+    ag_name = "TA-LightPFN-2"
+    ag_priority = 65
+    seed_name = "random_state"
+    warmup_modules: ClassVar[tuple[str, ...]] = (
+        "lightpfn.sklearn",
+        "lightpfn.regressor",
+        "lightpfn.checkpoint",
+        "lightpfn.multiclass",
+        "safetensors.torch",
+    )
+    _supported_problem_types = ["binary", "multiclass", "regression"]
+    default_resources_physical_cores_only = True
+    default_num_gpus = 1
+    minimum_num_gpus = 0
+    _default_auxiliary_params_extra = {"valid_raw_types": ["int", "float", "category"], "max_classes": None}
+    _default_ag_args_ensemble_extra = {
+        "fold_fitting_strategy": "sequential_local",
+        "refit_folds": True,
+        "vary_seed_across_folds": False,
+    }
+    shared_weights: ClassVar[SharedWeights] = SharedWeights(
+        loader=(
+            "lightpfn.sklearn:LightPFNClassifier._initialize_backend",
+            "lightpfn.regressor:LightPFNRegressor._initialize_backend",
+        ),
+        key=("checkpoint", "repo_id", "revision", "fold", "cache_dir", "local_files_only"),
+        disabled_by=("model",),
+    )
+    cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
+    # The library dispatches its Triton kernels from 131,072 cells and switches to fp16 from 2,048 context
+    # cells. A dummy fit of 25,000 x 6 cells crosses both, so the untimed warm-up compiles the kernels and
+    # builds the shared fp16 view instead of the first timed fit on each node.
+    warmup_dummy_fit_kwargs: ClassVar[dict] = {"n_rows": 25_000}
+
+    def fit(self, **kwargs):
+        # Keep an explicit CPU allocation when AutoGluon applies the GPU resource preference.
+        self._fit_num_gpus_requested = kwargs.get("num_gpus")
+        try:
+            return super().fit(**kwargs)
+        finally:
+            self.__dict__.pop("_fit_num_gpus_requested", None)
+
+    def _set_default_params(self):
+        self._set_default_param_value("n_estimators", 8)
+
+    def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
+        X = super()._preprocess(X, **kwargs)
+        numeric = X.select_dtypes(include="number")
+        if numeric.empty or not np.isinf(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
+            return X
+        # The library accepts NaN but rejects infinities, so an infinite cell becomes a missing one.
+        X = X.copy()
+        X[numeric.columns] = numeric.replace([np.inf, -np.inf], np.nan)
+        return X
+
+    def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
+        import torch
+        from lightpfn.device import resolve_device
+        from lightpfn.regressor import LightPFNRegressor
+        from lightpfn.sklearn import LightPFNClassifier
+
+        repo_id, revision = _released_weights()
+        if getattr(self, "_fit_num_gpus_requested", None) == 0:
+            num_gpus = 0
+        params = self._get_model_params()
+        if all(params.get(name) is None for name in ("model", "checkpoint", "repo_id", "revision")):
+            # Pass the package pin explicitly so its environment-based checkpoint override is bypassed.
+            params.update(repo_id=repo_id, revision=revision)
+        requested = params.get("device")
+        device = (
+            self._resolve_fit_device(num_gpus=num_gpus) if requested in (None, "auto") else resolve_device(requested)
+        )
+        if str(device).startswith("cuda") and num_gpus <= 0:
+            raise ValueError("An explicit CUDA device requires num_gpus > 0.")
+        if str(device).startswith("vulkan"):
+            raise ValueError("LightPFN-2 benchmarking requires a PyTorch CPU or CUDA/ROCm device.")
+        self.device = device
+        self._inference_threads = num_cpus
+        self.__dict__.pop("_cuda_precision", None)
+
+        previous_threads = torch.get_num_threads()
+        previous_rng = torch.random.get_rng_state()
+        try:
+            torch.set_num_threads(num_cpus)
+            params.update(device=device, n_threads=None)
+            estimator = LightPFNRegressor if self.problem_type == REGRESSION else LightPFNClassifier
+            self.model = estimator(**params).fit(self.preprocess(X), np.asarray(y))
+            engine = getattr(self.model, "regressor_", self.model)
+            self.model._tabarena_context_inputs = {}
+            input_names = (
+                ("_uncached_data", "_uncached_y", "_row_sets")
+                if self.problem_type == REGRESSION
+                else ("_uncached_data",)
+            )
+            for name in input_names:
+                self.model._tabarena_context_inputs[name] = _context_storage(getattr(engine, name), tensors=True)
+                setattr(engine, name, None)
+            decomp = getattr(engine, "decomp_", None)
+            if decomp is not None and decomp["X"] is not None:
+                # The refit classifier keeps a training table for its auxiliary binary members.
+                self.model._tabarena_decomp_data = _context_storage((decomp["X"], decomp["y"]), tensors=True)
+                decomp["X"] = decomp["y"] = None
+        finally:
+            torch.random.set_rng_state(previous_rng)
+            torch.set_num_threads(previous_threads)
+
+    def _predict_proba(self, X, **kwargs):
+        import torch
+
+        engine = getattr(self.model, "regressor_", self.model)
+        stored_inputs = self.model._tabarena_context_inputs
+        inputs = {name: _context_storage(value, tensors=False) for name, value in stored_inputs.items()}
+        decomp_data = getattr(self.model, "_tabarena_decomp_data", None)
+        previous_threads = torch.get_num_threads()
+        try:
+            torch.set_num_threads(self._inference_threads)
+            for name, value in inputs.items():
+                setattr(engine, name, value)
+            if decomp_data is not None:
+                engine.decomp_["X"], engine.decomp_["y"] = _context_storage(decomp_data, tensors=False)
+            if self.problem_type == REGRESSION:
+                return super()._predict_proba(X, **kwargs)
+            proba = self.model.predict_proba(self.preprocess(X, **kwargs))
+            ordered = np.zeros((len(X), self.num_classes), dtype=proba.dtype)
+            ordered[:, self.model.classes_.astype(int)] = proba
+            return self._convert_proba_to_unified_form(ordered)
+        finally:
+            for name, value in inputs.items():
+                current = getattr(engine, name)
+                if current is not value:  # CUDA OOM recovery can replace the fitted input plan.
+                    stored_inputs[name] = _context_storage(current, tensors=True)
+                setattr(engine, name, None)
+            if decomp_data is not None:
+                engine.decomp_["X"] = engine.decomp_["y"] = None
+            torch.set_num_threads(previous_threads)
+
+    def _clear_fp16_views(self):
+        """Detach derived projections before AutoGluon traverses the estimator's graph."""
+        if self.model is None:
+            return
+        if self.problem_type == REGRESSION:
+            self.model.regressor_.__dict__.pop("_fp16_net", None)
+        else:
+            # Also clears every node of a fitted class hierarchy.
+            self.model._clear_fp16_net()
+
+    def __getstate__(self):
+        # Developer fix for LightPFN 2.0.0. AutoGluon's shared-weight pickle bypasses the
+        # estimators' pickle hooks. Clear their lazy fp16 views before locating the shared
+        # network. A public method to discard these views would remove the private calls.
+        self._clear_fp16_views()
+        return super().__getstate__()
+
+    def get_device(self) -> str:
+        return self.model.device_
+
+    def set_device(self, device: str):
+        device = str(device)
+        engine = getattr(self.model, "regressor_", self.model)
+        already_on_device = device == engine.fit_device_ == self.model.device_
+        normalize_cpu_precision = device == "cpu" and engine.precision_ == "fp16"
+        if engine.precision_ == "fp16":
+            self._cuda_precision = "fp16"
+        self._clear_fp16_views()
+        super().set_device(device)
+        if self._shared_state is not None and (not already_on_device or normalize_cpu_precision):
+            # On a device change the library updates context precision and aliases. On a same-device
+            # reload, leave host-offloaded parts in place so prediction can stream them as before.
+            self._set_device(device)
+        if device.startswith("cuda") and getattr(self, "_cuda_precision", None) == "fp16":
+            engine.precision_ = "fp16"
+
+    def _set_device(self, device: str):
+        self.model.to(device)
+
+    def _more_tags(self) -> dict:
+        return {"can_refit_full": True}
+
+
+def prefetch_weights() -> str:
+    """Fetch both released networks at the immutable revision pinned in the package."""
+    from huggingface_hub import snapshot_download
+
+    repo_id, revision = _released_weights()
+    return snapshot_download(
+        repo_id,
+        revision=revision,
+        allow_patterns=[
+            f"{task}/{filename}"
+            for task in ("classifier", "regressor")
+            for filename in ("config.json", "model.safetensors")
+        ],
+    )

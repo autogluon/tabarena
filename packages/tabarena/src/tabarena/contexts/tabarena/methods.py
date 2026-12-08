@@ -86,6 +86,7 @@ from tabarena.models.lattice.info import (
 from tabarena.models.lgbm_prep_fte.info import lgbm_prep_fte200_method_metadata
 from tabarena.models.lightgbm.info import lightgbm_method_metadata
 from tabarena.models.lightpfn.info import lightpfn_1p0_method_metadata, lightpfn_method_metadata
+from tabarena.models.lightpfn_2.info import lightpfn_2_method_metadata
 from tabarena.models.limix.info import limix_method_metadata as limix_metadata
 from tabarena.models.limix_2.info import limix_2_1016_method_metadata, limix_2_method_metadata
 from tabarena.models.lr.info import (
@@ -287,6 +288,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         kumo_tabular_medium_method_metadata,
         kumo_tabular_small_method_metadata,
         lightpfn_method_metadata,
+        lightpfn_2_method_metadata,
         ftfm_method_metadata,
         tababax_method_metadata,
         seldon_method_metadata,
