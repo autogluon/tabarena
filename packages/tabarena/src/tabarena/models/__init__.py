@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from tabarena.models.lattice.model import LatticeModel, LatticeTinyModel
     from tabarena.models.lgbm_prep_fte.model import LGBMPrepFTE25Model, LGBMPrepModel
     from tabarena.models.lightpfn.model import LightPFNModel
+    from tabarena.models.lightpfn_2.model import LightPFN2Model
     from tabarena.models.limix.model import LimiXModel
     from tabarena.models.limix_2.model import LimiX2Model
     from tabarena.models.mitra_v2.model import MitraV2Model
@@ -87,6 +88,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "LatticeTinyModel": "tabarena.models.lattice.model",
     "LGBMPrepFTE25Model": "tabarena.models.lgbm_prep_fte.model",
     "LGBMPrepModel": "tabarena.models.lgbm_prep_fte.model",
+    "LightPFN2Model": "tabarena.models.lightpfn_2.model",
     "LightPFNModel": "tabarena.models.lightpfn.model",
     "LimiXModel": "tabarena.models.limix.model",
     "LimiX2Model": "tabarena.models.limix_2.model",

@@ -17,6 +17,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _require_lightpfn_151():
+    from lightpfn import __version__
+
+    if __version__ != "1.5.1":
+        raise ImportError("LightPFN requires lightpfn==1.5.1. Install tabarena[lightpfn] in a separate environment.")
+
+
 def _context_storage(value, *, tensors: bool):
     """Keep uncached fold inputs in AutoGluon's tensor sidecar; NumPy views are temporary."""
     import torch
@@ -166,6 +173,7 @@ class LightPFNModel(AbstractTorchModel):
         from lightpfn import LightPFNClassifier, LightPFNRegressor
         from lightpfn.device import resolve_device
 
+        _require_lightpfn_151()
         if getattr(self, "_fit_num_gpus_requested", None) == 0:
             num_gpus = 0
         self.__dict__.pop("_uncached_context", None)  # legacy saved wrappers
@@ -329,6 +337,7 @@ def prefetch_weights() -> str:
     from huggingface_hub import snapshot_download
     from lightpfn.checkpoint import pretrained_spec, validate_pretrained_pin
 
+    _require_lightpfn_151()
     local = os.environ.get("LIGHTPFN_WEIGHTS_DIR")
     if local:
         for task in ("classifier", "regressor"):
