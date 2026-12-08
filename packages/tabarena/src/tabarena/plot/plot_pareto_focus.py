@@ -132,6 +132,7 @@ def plot_pareto_focus(
     focus_methods: list[str] | None = None,
     emphasize_all: bool = False,
     label_halo: bool = True,
+    imputed_col: str | None = None,
     y_margin: float = 0.1,
     muted_size: float = 70,
     muted_alpha: float = 0.55,
@@ -171,6 +172,10 @@ def plot_pareto_focus(
         Draw the white stroke behind each label. Matplotlib writes text that carries
         path effects as glyph outlines, so pass False to keep the labels as text in
         an SVG.
+    imputed_col
+        Optional column holding each point's imputed-task fraction (0 to 1). A labeled
+        method whose labeled point has a positive fraction gets it in its label, e.g.
+        ``"FirePFN (31% imputed)"``, so a partly imputed score is not read as a measured one.
     y_margin
         Autoscale margin of the y axis, as a fraction of the data range on each side:
         room for the labels above the top points and below the bottom ones.
@@ -291,10 +296,13 @@ def plot_pareto_focus(
             continue
         p = g.loc[g[y_col].idxmax() if max_Y else g[y_col].idxmin()]
         is_focus = method in focus_methods
+        label = method
+        if imputed_col is not None and imputed_col in g.columns and p[imputed_col] > 0:
+            label = f"{method} ({p[imputed_col] * 100:.0f}% imputed)"
         txt = ax.text(
             p[x_col],
             p[y_col],
-            method,
+            label,
             fontsize=10.5 if is_focus else 9.5,
             color=_family_color(method),
             fontweight="bold",

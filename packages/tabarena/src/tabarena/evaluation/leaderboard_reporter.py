@@ -2244,6 +2244,7 @@ class LeaderboardReporter:
             focus_methods=focus_methods,
             emphasize_all=emphasize_all,
             variant_markers=self.style_markers,
+            imputed_col="imputed" if "imputed" in data.columns else None,
             title=title,
             save_path=str(Path(self.output_dir) / f"{file_name}.{self.figure_file_type}"),
             show=False,

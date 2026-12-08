@@ -98,3 +98,23 @@ def test_a_shaded_system_is_drawn_and_named_in_its_shade(tmp_path):
     assert "System with LLMs" in svg
     # No unshaded system is on show, so the plain System color has nothing to mark.
     assert FAMILY_COLORS["System"] not in svg
+
+
+def test_imputed_col_adds_the_imputed_share_to_the_label(tmp_path):
+    """A labeled method with imputed tasks shows its share; a fully measured one keeps its name."""
+    data = _toy_points().assign(imputed=[0.0, 0.0, 0.31, 0.0])
+    save_path = tmp_path / "pareto_focus.svg"
+    with matplotlib.rc_context({"svg.fonttype": "none"}):
+        plot_pareto_focus(
+            data=data,
+            x_col="x",
+            y_col="y",
+            focus_methods=["B", "C"],
+            label_halo=False,
+            imputed_col="imputed",
+            save_path=save_path,
+        )
+    svg = save_path.read_text()
+    assert "B (31% imputed)" in svg
+    assert ">C<" in svg or "C</text>" in svg
+    assert "C (" not in svg
