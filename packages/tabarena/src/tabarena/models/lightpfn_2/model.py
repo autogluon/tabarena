@@ -77,6 +77,10 @@ class LightPFN2Model(AbstractTorchModel):
         disabled_by=("model",),
     )
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
+    # The library dispatches its Triton kernels from 131,072 cells and switches to fp16 from 2,048 context
+    # cells. A dummy fit of 25,000 x 6 cells crosses both, so the untimed warm-up compiles the kernels and
+    # builds the shared fp16 view instead of the first timed fit on each node.
+    warmup_dummy_fit_kwargs: ClassVar[dict] = {"n_rows": 25_000}
 
     def fit(self, **kwargs):
         # Keep an explicit CPU allocation when AutoGluon applies the GPU resource preference.
@@ -88,6 +92,16 @@ class LightPFN2Model(AbstractTorchModel):
 
     def _set_default_params(self):
         self._set_default_param_value("n_estimators", 8)
+
+    def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
+        X = super()._preprocess(X, **kwargs)
+        numeric = X.select_dtypes(include="number")
+        if numeric.empty or not np.isinf(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
+            return X
+        # The library accepts NaN but rejects infinities, so an infinite cell becomes a missing one.
+        X = X.copy()
+        X[numeric.columns] = numeric.replace([np.inf, -np.inf], np.nan)
+        return X
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         import torch
