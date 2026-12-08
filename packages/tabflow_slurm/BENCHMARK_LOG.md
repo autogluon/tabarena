@@ -51,7 +51,8 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
   most 32,000 rows). A `max_context_rows=None` variant was staged and dropped before it ran. Rank 20 of 53 on core2k
   classification (Elo 1185, against 1186 for 0.0.1a0); median train time 0.72 s per 1K rows (0.84 s for 0.0.1a0).
 - **Upload:** processed and uploaded as suite `beyondarena-2026-12-07`, metadata `beyond_firepfn_metadata` in
-  `contexts/beyondarena/methods.py`, raw included, `verified=False` until the authors confirm the run.
+  `contexts/beyondarena/methods.py`, raw included. `verified=True` since 2026-12-08, when the authors confirmed the
+  run on #771; the hosted `metadata.yaml` was re-uploaded with it.
 
 ```python
 gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
@@ -104,7 +105,8 @@ TabArenaBenchmarkPlan(
   2026-12-08 00:21 CET; 594 items, no failures. Rank 31 of 114 on classification (Elo 1503, against 1504 for
   0.0.1a0); median train time 0.32 s per 1K rows (0.52 s for 0.0.1a0).
 - **Upload:** processed and uploaded as suite `tabarena-2026-12-07`, metadata `firepfn_method_metadata` in
-  `models/firepfn/info.py`, raw included, `verified=False` until the authors confirm the run.
+  `models/firepfn/info.py`, raw included. `verified=True` since 2026-12-08, when the authors confirmed the run on
+  #771; the hosted `metadata.yaml` was re-uploaded with it.
 
 ```python
 TabArenaV0pt1BenchmarkPlan(
