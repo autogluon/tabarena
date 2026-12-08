@@ -5,9 +5,8 @@ from tabarena.models._model_info import ModelInfo
 from tabarena.models.firepfn.hpo import gen_firepfn
 from tabarena.models.firepfn.model import FirePFNModel, prefetch_weights
 
-#: Keep in sync with the `firepfn` extra in pyproject.toml. The release is an alpha, so it is pinned exactly.
-#: mamba-ssm, a dependency of firepfn, needs a prebuilt wheel that matches torch (see the extra's comment).
-_PIP_EXTRA = ("FirePFN==0.0.1a0", "flash-linear-attention==0.6.0")
+#: Keep in sync with the `firepfn` extra in pyproject.toml. The release is an early one, so it is pinned exactly.
+_PIP_EXTRA = ("FirePFN==0.0.3",)
 
 #: Intrinsic facts shared by every run of the model.
 firepfn_descriptor = ModelDescriptor(
@@ -31,10 +30,10 @@ firepfn_method_metadata = firepfn_descriptor.method_metadata(
     model_key="FIREPFN",
     config_default="FirePFN_c1_default_BAG_L1",
     can_hpo=False,
-    date="2026-12-04",
+    date="2026-12-07",
     validation_protocol="8x1",
-    suite="tabarena-2026-12-04",
-    verified=False,  # the authors have not confirmed the run (autogluon/tabarena#771)
+    suite="tabarena-2026-12-07",
+    verified=True,  # the authors confirmed the 0.0.3 run on autogluon/tabarena#771
     cache_type="r2",
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 HF_REPO_ID = "LUHAI/FirePFN"
 HF_FILENAME = "fire-pfn.ckpt"
-#: Hub commit of the released checkpoint, the revision ``firepfn==0.0.1a0`` pins in ``firepfn.loading``.
+#: Hub commit of the released checkpoint, the revision ``firepfn==0.0.3`` pins in ``firepfn.loading``.
 #: ``fire-pfn.ckpt`` is unchanged since its upload in 64989b6 (2026-11-24); later commits touch the model card.
 HF_REVISION = "30bb0e95b0b1eb19ba7b746b0951c6f0933be7b6"
 
@@ -37,7 +37,7 @@ def prefetch_weights() -> str:
 def _drop_library_network_cache() -> None:
     """Empty ``firepfn.classifier._model_cache``, so the next fit's network comes through ``load_model``.
 
-    Developer fix (firepfn 0.0.1a0): ``FirePFNClassifier._load_model`` keeps the network in a module-level
+    Developer fix (firepfn 0.0.3): ``FirePFNClassifier._load_model`` keeps the network in a module-level
     dict per process and calls ``firepfn.loading.load_model`` only on a miss, so from the second fit in a
     process the shared-weights loader never runs, the fit records no shared network and its pickle carries
     the whole network. With the dict empty every fit calls the loader, which the shared-weights registry
@@ -74,13 +74,18 @@ class FirePFNModel(AbstractTorchModel):
     class-tree node above ten classes), bounded by ``max_context_rows``. A time budget for
     ``FirePFNClassifier.fit`` is the upstream ask.
 
-    Importing the network patches three things for the whole process: ``torch.nn.LayerNorm.forward``
-    (row-chunked for tensors of more than 2**31 elements without grad, where torch 2.9 is wrong),
-    mamba_ssm's fused ``_layer_norm_fwd`` (int32 row indexing) and the autotuners of five fla kernels
-    (the unused ``NB`` key is bucketed to powers of two, so fewer context sizes trigger a new autotune).
-    The results are unchanged up to chunking; the fla autotune runs inside the timed fit.
+    Importing the network patches two things for the whole process: ``torch.nn.LayerNorm.forward``
+    (row-chunked for tensors of more than 2**31 elements without grad, where torch 2.9 is wrong) and the
+    autotuners of four vendored fla kernels (the unused ``NB`` key is bucketed to powers of two). The
+    results are unchanged up to chunking.
 
-    The Mamba-3 and flash-linear-attention kernels are Triton kernels, so the model needs a CUDA GPU.
+    The Mamba-3 and Gated DeltaNet kernels are Triton kernels vendored in the package, so the model needs a
+    CUDA GPU. On a GPU without a shipped table of kernel launch configurations (the RTX PRO 6000 has none in
+    0.0.3), the first fit of a process autotunes every kernel key a fit can reach on synthetic data, before
+    it sees the training rows, and keeps the result in ``~/.cache/firepfn/kernel_configs``. The keys depend
+    on the precision, the number of ensemble members batched together and shape buckets bounded by
+    environment caps, not on the data. The warm-up's dummy fit runs the default configuration, so it takes
+    that cost and no timed fit autotunes.
 
     Paper: FirePFN: Fast In-Context Representation Encoding for Scaling Tabular PFNs
     Authors: Felix Koch, Sasa Mladenovic, Marius Lindauer, Benjamin Tischler, Marcel Wever
@@ -123,8 +128,8 @@ class FirePFNModel(AbstractTorchModel):
         "firepfn.model.deltanet",
         "firepfn.model.linear_attention",
         "firepfn.model.fla_autotune",
-        "fla",
-        "mamba_ssm",
+        "firepfn.model.kernel_autotune",
+        "firepfn.model.kernel_sweep",
         "sklearn.model_selection",
     )
     #: ``firepfn.loading.load_model(path, device)`` builds the network and returns ``(network, config)``;
@@ -132,10 +137,9 @@ class FirePFNModel(AbstractTorchModel):
     #: because the method sets no attribute (it returns the tuple, which ``fit`` stores), so a method loader
     #: would record nothing to keep out of the pickle.
     shared_weights: ClassVar[SharedWeights] = SharedWeights(loader="firepfn.loading:load_model", key=("path",))
-    #: Knobs that make the warm-up's dummy fit cheap without touching the network.
-    cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
-    #: Category columns without categories in the training rows, dropped at fit and at predict.
-    _empty_category_columns: tuple[str, ...] = ()
+    #: No cheapness knobs: the dummy fit runs the default configuration, so firepfn's kernel sweep tunes the
+    #: kernel keys of two ensemble members batched together, the ones every benchmark fit uses.
+    cheap_hyperparameters: ClassVar[dict] = {}
 
     def _fit(
         self,
@@ -186,7 +190,7 @@ class FirePFNModel(AbstractTorchModel):
             torch.set_num_threads(num_threads)
 
     def _set_default_params(self):
-        # The package defaults of firepfn 0.0.1a0, stated here so a run records them.
+        # The package defaults of firepfn 0.0.3, stated here so a run records them.
         default_params = {
             "n_estimators": 2,
             "max_features": 200,
@@ -203,22 +207,8 @@ class FirePFNModel(AbstractTorchModel):
 
     def _preprocess(self, X: pd.DataFrame, is_train: bool = False, **kwargs) -> pd.DataFrame:
         import numpy as np
-        import pandas as pd
 
         X = super()._preprocess(X, **kwargs)
-        # Developer fix (firepfn 0.0.1a0): the library's ordinal encoder indexes an empty level array for a
-        # category column without categories (`encoding._OrdinalEncoder.transform`, IndexError), which BeyondArena's
-        # audiology_diagnosis reaches. In the training rows such a column holds only missing values, so dropping it
-        # loses nothing. The columns are chosen once, at fit: the model-specific category generator keeps levels
-        # unseen in training, so the same column can carry categories at predict and must still be dropped.
-        # Upstream fix: https://github.com/LUH-AI/FirePFN/pull/5; drop this block once a release includes it.
-        if is_train:
-            self._empty_category_columns = tuple(
-                c for c in X.columns if isinstance(X[c].dtype, pd.CategoricalDtype) and len(X[c].cat.categories) == 0
-            )
-        empty = [c for c in self._empty_category_columns if c in X.columns]
-        if empty:
-            X = X.drop(columns=empty)
         numeric = X.select_dtypes(include="number")
         if numeric.empty or not np.isinf(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
             return X

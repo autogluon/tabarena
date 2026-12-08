@@ -34,6 +34,105 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-07 — beyondarena_firepfn003_07122026
+
+- **Model(s):** FirePFN (0 configs: the default config only)
+- **Git SHA:** `0d8a9d4c`
+- **Validation protocol:** `8x1+tiny5x5<=500+task-specific+adapt-classes` (BeyondArena's official protocol)
+- **Purpose:** rerun of FirePFN with `FirePFN==0.0.3` (vendored Triton kernels, kernel autotuning moved into the
+  warm-up; autogluon/tabarena#771) on every core2k classification split. It replaces the 0.0.1a0 run
+  `beyondarena_firepfn_04122026`.
+- **Notes:** SkyPilot job pools on spot RTX PRO 6000 (96 GB) VMs, one item per bundle, up to 32 workers per pool, the
+  same split of the task set as the 0.0.1a0 run: medium and large tables with a 16 h time limit on
+  `firepfn3-by-0712-l` (default spot placement), the rest with the 4 h default on `firepfn3-by-0712`, pinned to
+  `gcp/us-east1` and `gcp/us-west1`. Spot capacity was scarce at the start (the first worker took about 70 min to
+  come up). Launched 2026-12-07 23:26 CET, done 2026-12-08 01:10 CET; 1,446 items, no failures. The context stays at
+  the package default of 100,000 rows: the authors asked for it on #771 (the checkpoint was trained on tables of at
+  most 32,000 rows). A `max_context_rows=None` variant was staged and dropped before it ran. Rank 20 of 53 on core2k
+  classification (Elo 1185, against 1186 for 0.0.1a0); median train time 0.72 s per 1K rows (0.84 s for 0.0.1a0).
+- **Upload:** processed and uploaded as suite `beyondarena-2026-12-07`, metadata `beyond_firepfn_metadata` in
+  `contexts/beyondarena/methods.py`, raw included. `verified=True` since 2026-12-08, when the authors confirmed the
+  run on #771; the hosted `metadata.yaml` was re-uploaded with it.
+
+```python
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_firepfn003_07122026",
+    model_jobs=[
+        ModelJob(
+            models=("FirePFN", 0),
+            name="gpu_16h",
+            resources={**gpu, "time_limit": 16 * 3600},
+            tasks=TaskSubset(subset=["core2k", "classification", "medium|large"]),
+            scheduler={"infra": None, "pool_name": "firepfn3-by-0712-l"},
+        ),
+        ModelJob(
+            models=("FirePFN", 0),
+            name="gpu",
+            resources={**gpu, "time_limit": 4 * 3600},
+            tasks=TaskSubset(subset=["core2k", "classification", "!medium", "!large"]),
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_firepfn_04122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="firepfn3-by-0712",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+).setup_jobs()
+```
+
+## 2026-12-07 — firepfn003_07122026
+
+- **Model(s):** FirePFN (0 configs: the default config only)
+- **Git SHA:** `0d8a9d4c`
+- **Validation protocol:** `8x1`
+- **Purpose:** rerun of FirePFN with `FirePFN==0.0.3` (autogluon/tabarena#771) on every TabArena-v0.1 classification
+  split. It replaces the 0.0.1a0 run `firepfn_04122026`.
+- **Notes:** SkyPilot job pool `firepfn3-0712` on spot RTX PRO 6000 (96 GB) VMs in `gcp/us-east1` and
+  `gcp/us-west1`, one item per bundle, up to 32 workers, the 1 h default time limit. The warm-up's dummy fit now runs
+  the default configuration, which runs firepfn's kernel sweep (the RTX PRO 6000 has no shipped kernel table) before
+  the timed fit: the first split of a worker took 87 s, later ones about 16 s. Launched 2026-12-07 23:26 CET, done
+  2026-12-08 00:21 CET; 594 items, no failures. Rank 31 of 114 on classification (Elo 1503, against 1504 for
+  0.0.1a0); median train time 0.32 s per 1K rows (0.52 s for 0.0.1a0).
+- **Upload:** processed and uploaded as suite `tabarena-2026-12-07`, metadata `firepfn_method_metadata` in
+  `models/firepfn/info.py`, raw included. `verified=True` since 2026-12-08, when the authors confirmed the run on
+  #771; the hosted `metadata.yaml` was re-uploaded with it.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="firepfn003_07122026",
+    model_jobs=[
+        ModelJob(models=("FirePFN", 0), name="gpu", resources={"num_gpus": 1, "fake_memory_for_estimates": 96}),
+    ],
+    task_subset=TaskSubset(subset="classification"),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_firepfn_04122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="firepfn3-0712",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+).setup_jobs()
+```
+
+---
+
 ## 2026-12-06 — tabsil15_06122026
 
 - **Model(s):** TabSil-1.5 (0 configs: the default only, no search space; train context off for the fold models,
