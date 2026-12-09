@@ -26,14 +26,11 @@ from typing import TYPE_CHECKING
 import sdm
 import torch
 
+from tabarena.models.kumo_tabular._pin import HF_REPO_ID, HF_REVISION
+
 if TYPE_CHECKING:
     from sdm.cache import Cache
 
-HF_REPO_ID = "nvidia/Kumo-Tabular"
-#: Commit of the Hub tag ``v1.0.1``, the revision the library itself loads: the ``v1.0.0`` checkpoints plus the
-#: ``config.json`` the Hub's download statistics count. Pinned so a push to the repo never silently changes the
-#: benchmarked weights.
-HF_REVISION = "b2f5a9d6404e3574df6c30cc6ae66a30b8e4f06f"
 SIZES = ("small", "medium", "large")
 
 

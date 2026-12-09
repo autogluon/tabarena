@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from autogluon.common.space import Categorical, Real
-from autogluon.tabular.models import LinearModel
 
+from tabarena.models.lr.model import LinearModel
 from tabarena.utils.config_utils import ConfigGenerator
 
 search_space = {

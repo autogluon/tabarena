@@ -7,12 +7,16 @@ from autogluon.core.constants import BINARY, MULTICLASS, REGRESSION
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models.kumo_tabular._pin import HF_REPO_ID, HF_REVISION
+
 if TYPE_CHECKING:
     import pandas as pd
 
 _TARGET = "__target__"
 #: Smallest query pass the out-of-memory fallback in ``_predict_values`` splits down to.
 _MIN_QUERY_PASS_ROWS = 512
+#: The most rows a task with more than ten classes is fitted on in a TabArena-v0.2 run (``pipeline_elements``).
+MANY_CLASSES_MAX_ROWS = 25_000
 
 
 def to_signed_integers(X: pd.DataFrame) -> pd.DataFrame:
@@ -86,6 +90,14 @@ class KumoTabularModel(AbstractTorchModel):
     turns the cache back on for the refit model through ``ag.refit_hyperparameters``.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": ("config.json", "large/classifier.pt", "large/regressor.pt"),
+        },
+    )
     ag_key = "TA-KUMO-TABULAR"
     ag_name = "TA-Kumo-Tabular"
     ag_priority = 65
@@ -116,6 +128,23 @@ class KumoTabularModel(AbstractTorchModel):
     cheap_hyperparameters: ClassVar[dict] = {"num_estimators": 1}
     #: The KV cache stays on the CPU and is streamed to the GPU per batch; AutoGluon pins it on load.
     pin_tensors_on_load: ClassVar[bool] = True
+
+    #: TabArena-v0.2: a task with more than ten classes is fitted on a class-stratified sample of its rows
+    #: (``tabarena.method.settings.declared_pipeline``). The network's head has ten classes. Above ten the library
+    #: predicts through coded tasks, 8 of them for 11 to 72 classes, and the time of a fit and the host memory of
+    #: the context cache grow by that factor. The bound is ``default_max_context_size`` divided by those 8, so
+    #: such a task costs about what 200,000 rows cost at ten classes. Measured on an RTX PRO 6000 with 76
+    #: numeric columns: at 11 classes the refit model takes 103 seconds and 75 GB of host memory on 25,000 rows,
+    #: 242 seconds and 123 GB on 50,000, and more than the 177 GB of the machine on 100,000. At ten classes it
+    #: takes 80 seconds and 30 GB on 100,000 rows. Without the bound, one fold of a bag took 5,006 seconds on a
+    #: task with 973,462 rows and 11 classes.
+    pipeline_elements: ClassVar[dict] = {
+        "sampler": {
+            "id": "stratified_subsample",
+            "version": 1,
+            "params": {"max_rows": MANY_CLASSES_MAX_ROWS, "above_classes": 10},
+        },
+    }
 
     #: The checkpoint size this class runs.
     size: ClassVar[str] = "large"
@@ -381,6 +410,14 @@ class KumoTabularModel(AbstractTorchModel):
 class KumoTabularMediumModel(KumoTabularModel):
     """Kumo Tabular with the medium checkpoint and 8 estimators."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": ("config.json", "medium/classifier.pt", "medium/regressor.pt"),
+        },
+    )
     ag_key = "TA-KUMO-TABULAR-MEDIUM"
     ag_name = "TA-Kumo-Tabular-Medium"
     size = "medium"
@@ -390,6 +427,14 @@ class KumoTabularMediumModel(KumoTabularModel):
 class KumoTabularSmallModel(KumoTabularModel):
     """Kumo Tabular with the small checkpoint and 8 estimators."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": ("config.json", "small/classifier.pt", "small/regressor.pt"),
+        },
+    )
     ag_key = "TA-KUMO-TABULAR-SMALL"
     ag_name = "TA-Kumo-Tabular-Small"
     size = "small"

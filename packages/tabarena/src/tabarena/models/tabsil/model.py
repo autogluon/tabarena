@@ -58,6 +58,8 @@ class TabSilModel(AbstractTorchModel):
     License: Apache-2.0 (code and weights)
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": HF_REPO, "commit": HF_REVISION, "files": ("model.safetensors", "config.json")},)
     ag_key = "TA-TABSIL-1.5"
     ag_name = "TA-TabSil-1.5"
     ag_priority = 65

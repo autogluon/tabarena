@@ -261,6 +261,16 @@ class TabDPTModel(TabDPTModelBase):
     ag_name = "TA-TabDPT"
 
     _checkpoint_filename: ClassVar[str] = "tabdpt1_1.safetensors"
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). No branch name:
+    #: every read names the commit, and the versions of TabDPT read two commits of the repository.
+    hub_weights = (
+        {
+            "repo": TabDPTModelBase._hf_repo_id,
+            "commit": TabDPTModelBase._hf_revision,
+            "files": (_checkpoint_filename,),
+            "refs": (),
+        },
+    )
     _constructor_defaults: ClassVar[dict[str, object]] = {
         "normalizer": "standard",
         "missing_indicators": False,
@@ -299,6 +309,16 @@ class TabDPTTurboModel(TabDPTModelBase):
     cheap_hyperparameters: ClassVar[dict] = {"n_ensembles": 1}
 
     _checkpoint_filename: ClassVar[str] = "tabdpt1_2.safetensors"
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). No branch name:
+    #: every read names the commit, and the versions of TabDPT read two commits of the repository.
+    hub_weights = (
+        {
+            "repo": TabDPTModelBase._hf_repo_id,
+            "commit": TabDPTModelBase._hf_revision,
+            "files": (_checkpoint_filename,),
+            "refs": (),
+        },
+    )
     _constructor_defaults: ClassVar[dict[str, object]] = {
         # `compile` is off by default: torch.compile adds per-fit compilation overhead (costly
         # across TabArena's many small bagged/refit fits) and a compiled module complicates
@@ -355,6 +375,16 @@ class TabDPTv13Model(TabDPTTurboModel):
     #: The commit that uploaded ``tabdpt1_3.safetensors`` (2026-09-08); the base pin predates it.
     _hf_revision: ClassVar[str] = "a5ca6e01c0fa09ec68c73e958e5199d1932abb3a"
     _checkpoint_filename: ClassVar[str] = "tabdpt1_3.safetensors"
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). No branch name:
+    #: every read names the commit, and the versions of TabDPT read two commits of the repository.
+    hub_weights = (
+        {
+            "repo": TabDPTModelBase._hf_repo_id,
+            "commit": _hf_revision,
+            "files": (_checkpoint_filename,),
+            "refs": (),
+        },
+    )
 
     def _shares_weights(self) -> bool:
         """Whether this fit takes its network from the registry; a compiling configuration builds its own.

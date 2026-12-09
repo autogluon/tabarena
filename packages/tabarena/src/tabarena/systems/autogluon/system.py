@@ -45,6 +45,7 @@ class AutoGluonSystemModel(ExternalSystemModel):
         self.path = path
         self._predictor = None
         self._predictor_path: str | None = None
+        self._trained: dict = {}
 
     def _fit_system(
         self,
@@ -79,7 +80,7 @@ class AutoGluonSystemModel(ExternalSystemModel):
             problem_type=problem_type,
             eval_metric=eval_metric,
             path=self._predictor_path,
-            verbosity=0,
+            verbosity=2,  # the log of the fit is what a failed run is read from
         ).fit(
             X,
             presets=self.preset,
@@ -88,7 +89,16 @@ class AutoGluonSystemModel(ExternalSystemModel):
             memory_limit=memory_limit,
             time_limit=time_limit,
         )
+        self._trained = trained_models(self._predictor.model_names(), self._predictor.model_best)
         return self
+
+    def get_metadata(self) -> dict:
+        """The preset and the models the fit trained, counted by family, for the record of the run.
+
+        AutoGluon skips a model whose fit raises, or that its time does not reach, and goes on. A family that
+        is missing here was therefore not trained on the task, although the run passed.
+        """
+        return {"preset": self.preset, **self._trained}
 
     def _predict(self, X: pd.DataFrame) -> pd.Series:
         return self._predictor.predict(X)
@@ -100,3 +110,16 @@ class AutoGluonSystemModel(ExternalSystemModel):
         # Only remove a directory we created: an explicit `path` belongs to the caller.
         if self._predictor_path and self.path is None:
             shutil.rmtree(self._predictor_path, ignore_errors=True)
+
+
+def trained_models(names: list[str], best: str | None) -> dict:
+    """The models of a fitted predictor by family: the part of a model's name before its first underscore.
+
+    AutoGluon names the variants of a model in that part (``LightGBMXT``, ``RandomForestGini``), so each variant
+    counts as a family of its own.
+    """
+    families: dict[str, int] = {}
+    for name in names:
+        family = name.split("_")[0]
+        families[family] = families.get(family, 0) + 1
+    return {"n_models": len(names), "models": dict(sorted(families.items())), "best_model": best}

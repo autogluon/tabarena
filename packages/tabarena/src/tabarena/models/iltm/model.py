@@ -166,6 +166,17 @@ class ILTMModel(AbstractTorchModel):
     License: Apache-2.0
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``). The library
+    #: keeps them in the folder ``ILTM_CKPT_DIR`` names, which it reads at every load.
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": tuple(f"{name}.pth" for name in CHECKPOINT_NAMES),
+            "refs": (),
+            "folder_env": CKPT_DIR_ENV,
+        },
+    )
     ag_key = "TA-ILTM"
     ag_name = "TA-iLTM"
     ag_priority = 65

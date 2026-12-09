@@ -37,22 +37,26 @@ _CORE_MODELS = frozenset(
 
 # The models TabArena defines whose bag gives each fold model a seed of its own: the models trained
 # on the task's data, and Mitra-v2, TabSTAR-v1.1 and iLTM, which are fine-tuned per fold and not refit
-# (their bag predicts).
+# (their bag predicts). RandomForest, ExtraTrees and LinearModel are AutoGluon's classes with TabArena's
+# time-limit fixes; they keep AutoGluon's declaration.
 # Every other model TabArena defines is a pretrained (foundation) model, whose bag keeps one seed so
 # that the fold models are the refit that predicts.
 _VARY_SEED_ACROSS_FOLDS_MODELS = frozenset(
     {
         "CTBoost",
         "ChimeraBoost",
+        "ExtraTrees",
         "KNeighbors",
         "LightGBM-Prep-FTE200",
         "LightGBM-Prep-FTE25",
+        "LinearModel",
         "MLP-A",
         "Mitra-v2",
         "ModernNCA",
         "ModernNCA_GPU",
         "PerpetualBooster",
         "PrismBoost",
+        "RandomForest",
         "RealMLP",
         "RealMLP_GPU",
         "TabM",

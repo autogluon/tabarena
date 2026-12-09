@@ -193,6 +193,8 @@ class LimiXModel(AbstractTorchModel):
     vendored under ``_vendor/`` next to this file.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _DEFAULT_HF_REPO, "commit": _DEFAULT_HF_REVISION, "files": (_DEFAULT_HF_FILENAME,)},)
     ag_key = "TA-LIMIX"
     warmup_modules: ClassVar[tuple[str, ...]] = (
         "tabarena.models.limix._vendor.inference.predictor",
