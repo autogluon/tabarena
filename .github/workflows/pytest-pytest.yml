@@ -50,11 +50,13 @@ jobs:
           # [plot] + [preprocessing] extras (plotting/skrub unit tests), [data-foundry]
           # (un-skips the data_foundry-gated task/validation tests) and [search_spaces]
           # (ConfigSpace, so bundle tests can sample random configs), plus the
-          # tabflow_slurm package so its tests run instead of importorskip-ing. We
+          # tabflow and tabflow_slurm packages so their tests run and the import
+          # contracts (`[tool.importlinter]` in pyproject.toml) see all three. We
           # intentionally do NOT install [text]/[benchmark]: those pull the model
           # libs; model-fitting tests run in the nightly workflow, keeping this job fast.
           uv pip install --system --prerelease=allow \
             -e "./packages/tabarena[plot,preprocessing,data-foundry,search_spaces]" \
+            -e "./packages/tabflow" \
             -e "./packages/tabflow_slurm"
 
           # The CPU build of torch (about 200 MB, no CUDA libraries) so the torch-gated
@@ -63,8 +65,9 @@ jobs:
           # guards against a top-level torch import in the package.
           uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
 
-          # Optional tools
-          uv pip install --system pytest
+          # Test tools. import-linter checks the import contracts from inside pytest
+          # (tests/integration/test_import_contract.py).
+          uv pip install --system pytest import-linter
 
       - name: Test with pytest
         run: |
