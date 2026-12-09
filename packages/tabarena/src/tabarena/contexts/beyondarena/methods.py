@@ -356,9 +356,9 @@ beyond_firepfn_metadata = firepfn_descriptor.method_metadata(
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-07", "date": "2026-12-07", "verified": True},
 )
 
-# -- LightPFN-2, run 2026-12-08 (`beyondarena_lightpfn2_08122026` in BENCHMARK_LOG.md) ------------------------------
+# -- LightPFN-2, run 2026-12-08 (`beyondarena_lightpfn201_08122026` in BENCHMARK_LOG.md) ----------------------------
 # The official protocol on every core2k split (binary, multiclass, regression), up to the 1M-row tables, with lightpfn
-# 2.0.0 (autogluon/tabarena#779): fit time limits of 16 h on the medium and large tables and the 4 h default on the
+# 2.0.1 (autogluon/tabarena#781): fit time limits of 16 h on the medium and large tables and the 4 h default on the
 # others. The context follows the package default `max_context="auto"`: whole up to 200,000 training rows, above that
 # a stratified subsample of 200,000 to 500,000 rows per member by table width (15 of the 142 datasets).
 beyond_lightpfn_2_metadata = lightpfn_2_descriptor.method_metadata(
