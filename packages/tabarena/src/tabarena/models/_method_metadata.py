@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Self, TypeVar
 import pandas as pd
 import yaml
 
-from tabarena.benchmark.result.raw_loading import get_info_from_result, load_raw, results_to_holdout
-from tabarena.benchmark.validation_protocol import ValidationProtocol
+from tabarena.legacy.benchmark.result.raw_loading import get_info_from_result, load_raw, results_to_holdout
+from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
 from tabarena.loaders import get_tabarena_cache_root
 from tabarena.repository.evaluation_repository import EvaluationRepository
 from tabarena.repository.generate_repo import generate_repo_from_results_lst
@@ -24,8 +24,8 @@ from tabarena.utils.pickle_utils import fetch_all_pickles
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from tabarena.benchmark.result import BaselineResult
-    from tabarena.benchmark.task.metadata.collection import TaskMetadataCollection
+    from tabarena.legacy.benchmark.result import BaselineResult
+    from tabarena.legacy.benchmark.task.metadata.collection import TaskMetadataCollection
     from tabarena.models._artifacts.downloader import MethodDownloader
     from tabarena.models._artifacts.uploader import MethodUploader
 
@@ -271,7 +271,7 @@ class MethodMetadata:
     #: (enforced in :meth:`__post_init__`) — baselines/portfolios are recorded as ``False``.
     is_bag: bool = False
     #: The inner validation protocol the method's results were fit under, as the key of a
-    #: :class:`~tabarena.benchmark.validation_protocol.ValidationProtocol`: ``"8x1"`` is TabArena-v0.1,
+    #: :class:`~tabarena.legacy.benchmark.validation_protocol.ValidationProtocol`: ``"8x1"`` is TabArena-v0.1,
     #: ``"8x1+tiny5x5<=500+task-specific+adapt-classes"`` BeyondArena; ``"system"`` for a system that owns its
     #: validation; ``"<flavour>:<key>"`` for a holdout, outer or full-predictor fit (never mistakable for the
     #: bagged protocol); ``"mixed"`` when the raw results disagree; ``None`` when unknown (results that

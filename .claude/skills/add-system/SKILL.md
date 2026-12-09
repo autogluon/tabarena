@@ -38,7 +38,7 @@ Systems stay **out** of the AutoGluon model registry on purpose: no `ag_key`, no
 
 ## Step 1: `system.py`
 
-Subclass `ExternalSystemModel` (`tabarena/benchmark/exec_models/external.py`) and implement `_fit_system`, `_predict` and `_predict_proba`. Read that class's docstring for the full argument contract; the parts that matter most:
+Subclass `ExternalSystemModel` (`tabarena/legacy/benchmark/exec_models/external.py`) and implement `_fit_system`, `_predict` and `_predict_proba`. Read that class's docstring for the full argument contract; the parts that matter most:
 
 - Everything the fit needs is **passed in**, never read off `self`: the raw frames, `target_name`, `problem_type`, `eval_metric`, `validation_metadata`, the compute budget (`num_cpus` / `num_gpus` / `memory_limit` / `time_limit`) and the per-split `random_state`.
 - `X` is yours to edit in place. There is no validation split; carve your own from `X`/`y` if the system wants one.

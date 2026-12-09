@@ -890,7 +890,7 @@ def warmup_dummy_fit(
         with rng_guard(cuda=resolved_gpus > 0 or bool(cuda_initialized())):
             from autogluon.core.metrics import get_metric
 
-            from tabarena.benchmark.task.metrics import default_eval_metric
+            from tabarena.legacy.benchmark.task.metrics import default_eval_metric
             from tabarena.utils.synthetic_data import make_synthetic_frames
 
             X, y, X_predict = make_synthetic_frames(

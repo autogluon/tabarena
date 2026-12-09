@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("tabflow_slurm.setup", reason="tabflow_slurm is not installed")
 
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 from tabflow_slurm.setup.sky_cache import (
     CacheEntry,
     CacheSeedReport,
@@ -85,8 +85,8 @@ class TestEntries:
         assert openml_task_entries(1, openml_root=tmp_path / "empty") == []
 
     def test_user_task_entries_take_portable_pickles_and_their_text_cache(self, tmp_path):
-        from tabarena.benchmark.preprocessing.text_cache import embedding_id
-        from tabarena.benchmark.task.user_task import UserTask
+        from tabarena.legacy.benchmark.preprocessing.text_cache import embedding_id
+        from tabarena.legacy.benchmark.task.user_task import UserTask
 
         task = UserTask(task_name="airfoil/uuid-1")
         openml_root, tabarena_root = tmp_path / "openml", tmp_path / "tabarena"
@@ -106,7 +106,7 @@ class TestEntries:
         assert all(not e.is_dir for e in entries)
 
     def test_a_legacy_user_task_pickle_is_skipped_with_a_warning(self, tmp_path):
-        from tabarena.benchmark.task.user_task import UserTask
+        from tabarena.legacy.benchmark.task.user_task import UserTask
 
         task = UserTask(task_name="mice/uuid-2")
         openml_root = tmp_path / "openml"
@@ -216,7 +216,7 @@ class _UpgradableCollection:
 class TestLegacyUpgrade:
     @staticmethod
     def _legacy(tmp_path):
-        from tabarena.benchmark.task.user_task import UserTask
+        from tabarena.legacy.benchmark.task.user_task import UserTask
 
         task = UserTask(task_name="mice/uuid-2")
         openml_root = tmp_path / "openml"

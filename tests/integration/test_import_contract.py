@@ -24,6 +24,7 @@ LEGACY: list[str] = _CONTRACTS["v0pt2-imports-no-legacy"]["forbidden_modules"]
 BRIDGES: list[str] = _CONTRACTS["v0pt2-imports-no-legacy"]["ignore_imports"]
 
 SHARED = {
+    "_moved",
     "baselines",
     "caching",
     "contexts",
@@ -46,10 +47,10 @@ SHARED = {
 v0.2 side, the two legacy contexts and their base class are on the legacy side."""
 
 LEGACY_RUN = [
-    "tabarena.benchmark.experiment",
-    "tabarena.benchmark.exec_models",
-    "tabarena.benchmark.preprocessing",
-    "tabarena.end_to_end",
+    "tabarena.legacy.benchmark.experiment",
+    "tabarena.legacy.benchmark.exec_models",
+    "tabarena.legacy.benchmark.preprocessing",
+    "tabarena.legacy.end_to_end",
     "tabarena.contexts.abstract_arena_context",
     "tabarena.contexts.tabarena",
     "tabarena.contexts.beyondarena",

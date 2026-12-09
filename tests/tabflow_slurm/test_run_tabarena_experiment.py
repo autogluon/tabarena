@@ -109,8 +109,8 @@ def _save_minimal_batch(path, *, validation_expectation=None, experiment_protoco
     import pandas as pd
     from autogluon.tabular.models import LGBModel
 
-    from tabarena.benchmark.experiment import AGModelBagExperiment, Job, JobBatch, ValidationProtocol
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.experiment import AGModelBagExperiment, Job, JobBatch, ValidationProtocol
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
     experiment = AGModelBagExperiment(
         name="exp_a",
@@ -214,7 +214,7 @@ class TestRunExperimentAppliesCacheConfig:
     def test_applies_batch_cache_config(self, monkeypatch, tmp_path):
         import types
 
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
         from tabarena.caching import CacheConfig
         from tabarena.loaders import get_tabarena_cache_root, set_tabarena_cache_root
 
@@ -270,7 +270,7 @@ class TestRunExperimentValidationExpectation:
 
     @staticmethod
     def _fake_runner(monkeypatch):
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
 
         class _FakeRunner:
             def __init__(self, **kwargs):
@@ -282,8 +282,8 @@ class TestRunExperimentValidationExpectation:
         monkeypatch.setattr(exp_mod, "ExperimentBatchRunner", _FakeRunner)
 
     def test_a_foreign_experiment_in_an_enforced_batch_is_refused(self, tmp_path, monkeypatch):
-        from tabarena.benchmark.experiment import ValidationExpectation, ValidationProtocol
-        from tabarena.benchmark.validation_protocol import ValidationProtocolError
+        from tabarena.legacy.benchmark.experiment import ValidationExpectation, ValidationProtocol
+        from tabarena.legacy.benchmark.validation_protocol import ValidationProtocolError
 
         self._fake_runner(monkeypatch)
         batch_dir = tmp_path / "batch"
@@ -293,7 +293,7 @@ class TestRunExperimentValidationExpectation:
             self._run(batch_dir, tmp_path)
 
     def test_a_matching_experiment_in_an_enforced_batch_runs(self, tmp_path, monkeypatch):
-        from tabarena.benchmark.experiment import ValidationExpectation, ValidationProtocol
+        from tabarena.legacy.benchmark.experiment import ValidationExpectation, ValidationProtocol
 
         self._fake_runner(monkeypatch)
         batch_dir = tmp_path / "batch"
@@ -303,8 +303,8 @@ class TestRunExperimentValidationExpectation:
         assert self._run(batch_dir, tmp_path) == [{"metric_error": 0.1}]
 
     def test_an_enforced_stamp_without_expectation_is_refused(self, tmp_path, monkeypatch):
-        from tabarena.benchmark.experiment import ValidationProtocol
-        from tabarena.benchmark.validation_protocol import ValidationProtocolError
+        from tabarena.legacy.benchmark.experiment import ValidationProtocol
+        from tabarena.legacy.benchmark.validation_protocol import ValidationProtocolError
 
         self._fake_runner(monkeypatch)
         batch_dir = tmp_path / "batch"
@@ -314,7 +314,7 @@ class TestRunExperimentValidationExpectation:
             self._run(batch_dir, tmp_path)
 
     def test_an_opted_out_batch_runs_any_protocol(self, tmp_path, monkeypatch):
-        from tabarena.benchmark.experiment import ValidationExpectation, ValidationProtocol
+        from tabarena.legacy.benchmark.experiment import ValidationExpectation, ValidationProtocol
 
         self._fake_runner(monkeypatch)
         batch_dir = tmp_path / "batch"
@@ -331,8 +331,8 @@ class TestRunExperimentValidationExpectation:
 def _in_memory_batch(experiment):
     import pandas as pd
 
-    from tabarena.benchmark.experiment import Job, JobBatch
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.experiment import Job, JobBatch
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
     collection = TaskMetadataCollection.from_legacy_df(
         pd.DataFrame(
@@ -358,7 +358,7 @@ class TestResolveSetupRay:
     def test_sequential_local_bag_does_not_start_ray(self):
         from autogluon.tabular.models import LGBModel
 
-        from tabarena.benchmark.experiment import AGModelBagExperiment, ValidationProtocol
+        from tabarena.legacy.benchmark.experiment import AGModelBagExperiment, ValidationProtocol
         from tabflow_slurm.run_tabarena_experiment import job_problem_type, resolve_setup_ray
 
         experiment = AGModelBagExperiment(
@@ -394,7 +394,7 @@ class TestRunExperimentWorkerFlags:
     @staticmethod
     def _fake_runner(monkeypatch):
         """Stub the fit; record the collection the runner was handed."""
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
 
         seen: dict = {}
 
@@ -426,7 +426,7 @@ class TestRunExperimentWorkerFlags:
 
         import openml
 
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
         from tabarena.caching import CacheConfig
         from tabarena.loaders import get_tabarena_cache_root, set_tabarena_cache_root
 
@@ -463,7 +463,7 @@ class TestRunExperimentWorkerFlags:
         assert seen["task_metadata"].dataset_fold_repeats() == [("ds_a", 0, 0)]
 
     def test_materialize_tasks_downloads_through_the_recorded_suite(self, monkeypatch, tmp_path):
-        from tabarena.benchmark.task.metadata import TaskMetadataCollection
+        from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
         seen = self._fake_runner(monkeypatch)
         materialized: list = []
@@ -483,7 +483,7 @@ class TestRunExperimentWorkerFlags:
         """A batch whose job-scoped collection holds one task with the given id / uri and no real source."""
         import types
 
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
 
         job = types.SimpleNamespace(
             experiment=types.SimpleNamespace(name="exp_a"),
@@ -524,7 +524,7 @@ class TestRunExperimentWorkerFlags:
         """A custom data-foundry collection (no registered suite) runs from the converted task seeded into the cache."""
         import openml
 
-        from tabarena.benchmark.task.user_task import UserTask
+        from tabarena.legacy.benchmark.task.user_task import UserTask
 
         seen = self._fake_runner(monkeypatch)
         task_id_str = "UserTask|1|ds_a/uuid"

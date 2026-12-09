@@ -58,8 +58,8 @@ A setup script composes a `TabArenaBenchmarkPlan` and calls `setup_jobs()`. Mini
 (the `setup` half of [`experiments/run_tabarena_v0pt1.py`](experiments/run_tabarena_v0pt1.py)):
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts.tabarena.context import TabArenaContext
 from tabflow_slurm import (
     GCPSlurmSetup,

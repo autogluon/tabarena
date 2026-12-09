@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 from tabarena.tools.audit_system import (
     FAIL,
     INFO,

@@ -21,7 +21,7 @@ from tabarena.evaluation.subset_grid import (
     get_all_subset_combinations,
     get_website_folder_name,
 )
-from tabarena.nips2025_utils.compare import filter_to_valid_tasks, subset_tasks
+from tabarena.legacy.nips2025_utils.compare import filter_to_valid_tasks, subset_tasks
 from tabarena.plot.interactive.pareto_explorer import X_AXIS_KEYS, build_pareto_explorer_html, leaderboard_time_columns
 from tabarena.plot.interactive.per_dataset_explorer import PER_DATASET_TRAJECTORIES_FILE
 from tabarena.plot.plot_pareto_focus import MUTED_COLOR, color_of, legend_swatches

@@ -274,7 +274,7 @@ class TabPFNModel(AbstractTorchModel):
                 "log_loss": "log_loss",
                 "rmse": "mse",
             }
-            from tabarena.benchmark.task.metrics import normalize_eval_metric
+            from tabarena.legacy.benchmark.task.metrics import normalize_eval_metric
 
             eval_metric = metric_map.get(normalize_eval_metric(self.stopping_metric.name))
             model_base = FinetunedTabPFNClassifier if is_classification else FinetunedTabPFNRegressor

@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     import pandas as pd
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 
 def _timeout_cap(effort: str, model_path: str) -> float | None:

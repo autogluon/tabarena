@@ -21,8 +21,8 @@ from pathlib import Path
 
 from autogluon.tabular.models import LGBModel
 
-from tabarena.benchmark.experiment import AGModelBagExperiment, TabArenaV0pt1ExperimentBundle, ValidationProtocol
 from tabarena.contexts import TABARENA_V0PT1_VALIDATION_PROTOCOL, TabArenaContext
+from tabarena.legacy.benchmark.experiment import AGModelBagExperiment, TabArenaV0pt1ExperimentBundle, ValidationProtocol
 
 DATASETS = ["blood-transfusion-service-center", "anneal"]
 

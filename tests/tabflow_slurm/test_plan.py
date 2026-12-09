@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from tabarena.benchmark.experiment import TabArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskMetadataCollection, TaskSubset
 from tabarena.contexts import AbstractArenaContext
+from tabarena.legacy.benchmark.experiment import TabArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection, TaskSubset
 
 # Import a real submodule (see test_setup.py for why a bare namespace won't skip).
 pytest.importorskip("tabflow_slurm.setup", reason="tabflow_slurm is not installed")
@@ -119,7 +119,7 @@ class TestModelJobNormalization:
     def test_prebuilt_experiments_are_copied(self):
         from autogluon.tabular.models import LGBModel
 
-        from tabarena.benchmark.experiment import AGModelBagExperiment
+        from tabarena.legacy.benchmark.experiment import AGModelBagExperiment
 
         experiment = AGModelBagExperiment(name="lgb", model_cls=LGBModel, model_hyperparameters={})
         job_a, job_b = ModelJob(models=experiment), ModelJob(models=[experiment])
@@ -331,8 +331,8 @@ class TestTabArenaV0pt1BenchmarkPlan:
         return TabArenaV0pt1BenchmarkPlan(**defaults)
 
     def test_defaults_prewired(self):
-        from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
         from tabarena.contexts import TabArenaContext
+        from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
         from tabflow_slurm.setup.resources import TabArenaV0pt1ResourcesSetup
         from tabflow_slurm.setup.scheduler import GCPSlurmSetup
 

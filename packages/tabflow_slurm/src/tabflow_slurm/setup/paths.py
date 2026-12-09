@@ -97,7 +97,7 @@ class PathSetup:
         """Directory of the run's ``JobBatch`` artifact (experiments + task metadata + jobs).
 
         This is the self-contained sweep specification the compute nodes load (see
-        :class:`tabarena.benchmark.experiment.job_batch.JobBatch`); the per-array-task
+        :class:`tabarena.legacy.benchmark.experiment.job_batch.JobBatch`); the per-array-task
         JSON items reference its experiments by name.
         """
         return str(self.get_setup_out_path(benchmark_name) / f"job_batch_{safe_benchmark_name}")

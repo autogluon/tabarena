@@ -3,9 +3,9 @@
 For every BeyondArena task that carries text, this downloads/converts the task (via the
 ``BeyondArena`` task-metadata preset), computes its semantic embeddings, and writes the per-task cache to
 the canonical, encoder-versioned location
-(:func:`~tabarena.benchmark.preprocessing.text_cache.text_cache_path`). This is the *producer* side;
+(:func:`~tabarena.legacy.benchmark.preprocessing.text_cache.text_cache_path`). This is the *producer* side;
 end users instead download these caches (see
-:func:`~tabarena.benchmark.task.data_foundry.text_cache.download_text_cache`).
+:func:`~tabarena.legacy.benchmark.task.data_foundry.text_cache.download_text_cache`).
 
 Heavy + GPU-bound (loads the sentence-transformer encoder) and requires the optional ``data-foundry``
 extra. Run once when the BeyondArena text tasks or the encoder change.
@@ -14,9 +14,9 @@ extra. Run once when the BeyondArena text tasks or the encoder change.
 
 In production these caches are *shipped inside each Data Foundry container* (as
 ``tabarena_text_cache.parquet``) and imported automatically when the dataset is materialized — see
-:mod:`tabarena.benchmark.task.data_foundry.text_cache`. This script is the local (re)generation path:
+:mod:`tabarena.legacy.benchmark.task.data_foundry.text_cache`. This script is the local (re)generation path:
 it writes each cache to the canonical, encoder-versioned location
-(:func:`~tabarena.benchmark.preprocessing.text_cache.text_cache_path`), useful for regenerating a
+(:func:`~tabarena.legacy.benchmark.preprocessing.text_cache.text_cache_path`), useful for regenerating a
 cache to upload into a container, or for purely-local use without re-downloading.
 """
 
@@ -27,9 +27,9 @@ import argparse
 
 def generate_beyond_arena_text_caches(*, dataset_names: list[str] | None = None, ignore_cache: bool = False) -> int:
     """Generate caches for all (or the named) BeyondArena text tasks; returns the count generated."""
-    from tabarena.benchmark.preprocessing.text_cache import generate_text_cache
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
-    from tabarena.benchmark.task.user_task import UserTask
+    from tabarena.legacy.benchmark.preprocessing.text_cache import generate_text_cache
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.task.user_task import UserTask
 
     collection = TaskMetadataCollection.from_preset("BeyondArena")
     if dataset_names is not None:

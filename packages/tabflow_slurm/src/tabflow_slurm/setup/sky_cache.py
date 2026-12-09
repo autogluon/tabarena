@@ -51,12 +51,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tabarena.benchmark.task.metadata.schema import tid_from_task_id_str
+from tabarena.legacy.benchmark.task.metadata.schema import tid_from_task_id_str
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
     from tabflow_slurm.setup.sky_storage import Storage
 
 _USER_TASK_PREFIX = "UserTask|"
@@ -117,8 +117,8 @@ def user_task_entries(task_id_str: str, *, openml_root: Path, tabarena_root: Pat
     A legacy pickle (one that points at ``local/datasets/`` of this machine) is skipped with a
     warning; the worker then materializes that dataset from its source as it would without a cache.
     """
-    from tabarena.benchmark.preprocessing.text_cache import embedding_id
-    from tabarena.benchmark.task.user_task import UserTask
+    from tabarena.legacy.benchmark.preprocessing.text_cache import embedding_id
+    from tabarena.legacy.benchmark.task.user_task import UserTask
 
     slug = UserTask.from_task_id_str(task_id_str).slug
     task_path = openml_root / "tabarena_tasks" / f"{slug}.pkl"

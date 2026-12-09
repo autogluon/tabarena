@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from tabarena.benchmark.validation_protocol import (
-    BEYONDARENA_VALIDATION_PROTOCOL,
-    TABARENA_V0PT1_VALIDATION_PROTOCOL,
-)
 from tabarena.contexts import BeyondArenaContext, TabArenaContext
 from tabarena.contexts.beyondarena.methods import (
     beyond_method_metadata_2026_06_paper_collection,
@@ -17,6 +13,10 @@ from tabarena.contexts.tabarena.methods import (
     tabarena_method_metadata_2025_06_12_collection,
     tabarena_method_metadata_collection,
     tabarena_method_metadata_complete_collection,
+)
+from tabarena.legacy.benchmark.validation_protocol import (
+    BEYONDARENA_VALIDATION_PROTOCOL,
+    TABARENA_V0PT1_VALIDATION_PROTOCOL,
 )
 
 

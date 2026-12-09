@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Self
 import numpy as np
 import pandas as pd
 
-from tabarena.benchmark.task.openml import OpenMLTaskWrapper
+from tabarena.legacy.benchmark.task.openml import OpenMLTaskWrapper
 from tabarena.simulation.single_best_config_scorer import SingleBestConfigScorer
 from tabarena.utils.cache import SaveLoadMixin
 

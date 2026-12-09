@@ -198,7 +198,7 @@ class LatticeModel(AbstractTorchModel):
         The refit's KV cache is the encoded training context, so it is not placed
         here: the library's ``predict`` / ``predict_proba`` moves it to the device
         inside the predict timer, as every other in-context model stages its context
-        (see the hook contract in ``tabarena.benchmark.exec_models.base``).
+        (see the hook contract in ``tabarena.legacy.benchmark.exec_models.base``).
         """
         super().prepare_for_inference()
         model = getattr(self, "model", None)

@@ -133,7 +133,7 @@ def test_a_unit_or_group_that_a_cut_in_time_passes_through_is_not_fitted_where_i
 
 
 def test_blocked_folds_are_the_blocks_of_beyondarena():
-    from tabarena.benchmark.exec_models.autogluon_utils import split_time_index_into_intervals
+    from tabarena.legacy.benchmark.exec_models.autogluon_utils import split_time_index_into_intervals
 
     train = toy_train(1000, time="numeric")
     splits = blocked_folds(train, k=8, gap=None, keep_apart=None)

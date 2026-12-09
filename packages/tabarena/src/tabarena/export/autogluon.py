@@ -5,8 +5,8 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.experiment.experiment_constructor import AGModelExperiment
-    from tabarena.benchmark.validation_protocol import ValidationProtocol
+    from tabarena.legacy.benchmark.experiment.experiment_constructor import AGModelExperiment
+    from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
 
 
 class AutoGluonExporter:

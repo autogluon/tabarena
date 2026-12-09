@@ -20,9 +20,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     BeyondArenaResourcesSetup,
     LocalSequentialSetup,

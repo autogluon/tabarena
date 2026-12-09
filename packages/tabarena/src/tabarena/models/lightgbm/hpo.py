@@ -48,7 +48,7 @@ gen_lightgbm = CustomAGConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     experiments = gen_lightgbm.generate_all_bag_experiments(num_random_configs=200)
     YamlExperimentSerializer.to_yaml(

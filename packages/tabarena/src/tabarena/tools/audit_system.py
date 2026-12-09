@@ -233,8 +233,8 @@ def load_tabarena_split(
     seed: int = 0,
 ) -> ProbeData:
     """Load one TabArena-v0.1 split by dataset name (from the local OpenML cache when materialized)."""
-    from tabarena.benchmark.task.spec import task_spec_from_task_id_str
     from tabarena.contexts import TabArenaContext
+    from tabarena.legacy.benchmark.task.spec import task_spec_from_task_id_str
 
     meta = TabArenaContext().task_metadata
     rows = meta[(meta["dataset"] == dataset) | (meta["tabarena_task_name"] == dataset)]

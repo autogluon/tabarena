@@ -2,7 +2,7 @@
 
 The unit is a core ``Job``: an experiment (referenced *by name*) on one
 ``(dataset, fold, repeat)`` split. Both sides of the reference live in the shipped
-:class:`~tabarena.benchmark.experiment.job_batch.JobBatch` artifact
+:class:`~tabarena.legacy.benchmark.experiment.job_batch.JobBatch` artifact
 (``--job_batch_dir``): the experiment is loaded from its ``experiments.yaml`` and the
 dataset resolves against its ``task_metadata.csv``, so this runner executes through
 exactly the same :meth:`ExperimentBatchRunner.run_jobs` path (same task resolution,
@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Literal
 from tabflow_slurm.slurm_utils import apply_offline_weights_env, setup_slurm_job
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.experiment import Job, JobBatch
+    from tabarena.legacy.benchmark.experiment import Job, JobBatch
 
 #: Set to keep the Ray temp dir of an item for inspection instead of removing it.
 KEEP_RAY_TEMP_DIR_ENV = "TABARENA_KEEP_RAY_TEMP_DIR"
@@ -67,7 +67,7 @@ def load_job(
     :func:`_check_validation_expectation`), so an edited batch cannot run a foreign protocol as
     official.
     """
-    from tabarena.benchmark.experiment import JobBatch
+    from tabarena.legacy.benchmark.experiment import JobBatch
 
     batch = JobBatch.load(job_batch_dir)
     # Point this worker at the caches the run was configured with (OpenML / HuggingFace /
@@ -145,7 +145,7 @@ def run_job(
     where the experiment does not set them itself), which ``Experiment.run`` forwards to the runner.
     The loaded experiment lives only in this process, so the shipped batch is untouched.
     """
-    from tabarena.benchmark.experiment import ExperimentBatchRunner
+    from tabarena.legacy.benchmark.experiment import ExperimentBatchRunner
 
     experiment_kwargs = getattr(job.experiment, "experiment_kwargs", None)
     if isinstance(experiment_kwargs, dict):
@@ -180,7 +180,7 @@ def _check_validation_expectation(batch, job, *, job_batch_dir: str) -> None:
     stamped as enforced in a batch that carries no enforced expectation (a deleted or edited
     ``validation_protocol.json``) is refused too.
     """
-    from tabarena.benchmark.validation_protocol import ValidationProtocolError, check_experiments
+    from tabarena.legacy.benchmark.validation_protocol import ValidationProtocolError, check_experiments
 
     expectation = getattr(batch, "validation_expectation", None)
     experiment = job.experiment
@@ -211,7 +211,7 @@ def _materialize_job_task(batch, job, *, job_batch_dir: str | None = None):
     id that embeds a cache path (the 4-segment form) names a directory of another machine and is
     refused as well.
     """
-    from tabarena.benchmark.task.user_task import UserTask
+    from tabarena.legacy.benchmark.task.user_task import UserTask
 
     collection = batch.task_metadata.subset_to_jobs([job])
     missing_data_foundry_tasks = []

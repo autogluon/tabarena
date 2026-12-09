@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
 from tabarena.contexts import AbstractArenaContext
-from tabarena.end_to_end import MethodResults
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.end_to_end import MethodResults
 from tabarena.models._in_memory_method_metadata import InMemoryMethodMetadata
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.models._method_metadata_collection import MethodMetadataCollection
@@ -397,7 +397,7 @@ class TestRegister:
         # Stub the heavy raw->methods conversion; register's job is the wiring + scoping.
         im = self._im("NewA", datasets=("d1",))
         monkeypatch.setattr(
-            "tabarena.end_to_end.end_to_end.EndToEnd.from_raw_to_methods",
+            "tabarena.legacy.end_to_end.end_to_end.EndToEnd.from_raw_to_methods",
             lambda **kwargs: [im],
         )
         ctx = AbstractArenaContext(methods=[], task_metadata=_task_metadata())
@@ -410,7 +410,7 @@ class TestRegister:
     def test_register_without_scoping_keeps_full_task_metadata(self, monkeypatch):
         im = self._im("NewA", datasets=("d1",))
         monkeypatch.setattr(
-            "tabarena.end_to_end.end_to_end.EndToEnd.from_raw_to_methods",
+            "tabarena.legacy.end_to_end.end_to_end.EndToEnd.from_raw_to_methods",
             lambda **kwargs: [im],
         )
         ctx = AbstractArenaContext(methods=[], task_metadata=_task_metadata())
@@ -430,7 +430,7 @@ class _StubExperiment:
 
 
 def _jobs(dataset: str = "d1"):
-    from tabarena.benchmark.experiment import Job
+    from tabarena.legacy.benchmark.experiment import Job
 
     return [Job.create(_StubExperiment(), dataset, fold=0, repeat=0)]
 
@@ -440,7 +440,7 @@ class TestRunJobs:
 
     @staticmethod
     def _patch_runner(monkeypatch, captured: dict, *, results):
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
 
         class FakeRunner:
             def __init__(self, **kwargs):
@@ -560,7 +560,7 @@ class TestCompareReturnFlags:
 
     @staticmethod
     def _ctx_and_results(monkeypatch):
-        import tabarena.nips2025_utils.compare as compare_mod
+        import tabarena.legacy.nips2025_utils.compare as compare_mod
 
         # Stub the lower-level scoring with a leaderboard over baseline + new method.
         monkeypatch.setattr(
@@ -646,7 +646,7 @@ class TestCompareReturnFlags:
         assert row["method"] == "[New] M"
 
     def test_return_single_raises_when_multiple_new_methods(self, monkeypatch, tmp_path):
-        import tabarena.nips2025_utils.compare as compare_mod
+        import tabarena.legacy.nips2025_utils.compare as compare_mod
 
         monkeypatch.setattr(
             compare_mod,
@@ -674,7 +674,7 @@ class TestCompareWithoutOutputDir:
     @staticmethod
     def _spy(monkeypatch) -> dict:
         """Patch the lower-level ``compare`` and capture the kwargs the context passes it."""
-        import tabarena.nips2025_utils.compare as compare_mod
+        import tabarena.legacy.nips2025_utils.compare as compare_mod
 
         seen: dict = {}
 
@@ -718,7 +718,7 @@ class TestTempDir:
     def test_run_jobs_temp_dir_is_used_and_cleaned(self, monkeypatch):
         import os
 
-        import tabarena.benchmark.experiment as exp_mod
+        import tabarena.legacy.benchmark.experiment as exp_mod
 
         seen: dict = {}
 

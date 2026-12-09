@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
 
 
 @dataclass

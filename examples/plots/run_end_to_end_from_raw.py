@@ -25,8 +25,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from tabarena.contexts import TabArenaContext
-from tabarena.end_to_end import EndToEnd
-from tabarena.nips2025_utils.artifacts.download_utils import download_and_extract_zip
+from tabarena.legacy.end_to_end import EndToEnd
+from tabarena.legacy.nips2025_utils.artifacts.download_utils import download_and_extract_zip
 
 if __name__ == "__main__":
     # Public raw artifacts of TabPFN-3, used here as a stand-in for "your own method".

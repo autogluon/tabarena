@@ -4,8 +4,8 @@ The committed reference CSV shipped with the metadata source
 (``benchmark/task/metadata/sources/data/<name>_tasks_metadata.csv``) already carries the
 warehouse-level fields inline (``task_type``, ``num_text_cols``, ``num_high_cardinality_cats``,
 ``num_cols_after_preprocessing``, ``missing_value_fraction``, ``domain``, ``dataset_year``,
-``source``), so the loaded :class:`~tabarena.benchmark.task.metadata.TaskMetadataCollection` is
-self-contained: its :meth:`~tabarena.benchmark.task.metadata.TaskMetadataCollection.per_dataset_frame`
+``source``), so the loaded :class:`~tabarena.legacy.benchmark.task.metadata.TaskMetadataCollection` is
+self-contained: its :meth:`~tabarena.legacy.benchmark.task.metadata.TaskMetadataCollection.per_dataset_frame`
 carries every column the BeyondArena subset predicates need (incl. ``max_train_rows``) — no
 warehouse merge needed.
 """
@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
-from tabarena.benchmark.task.metadata.sources.base import (
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.task.metadata.sources.base import (
     InMemoryTaskMetadataSource,
     committed_metadata_path,
 )

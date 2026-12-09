@@ -20,20 +20,20 @@ import dataclasses
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from tabarena.benchmark.experiment import (
+from tabarena.contexts import BeyondArenaContext, TabArenaContext
+from tabarena.legacy.benchmark.experiment import (
     BeyondArenaExperimentBundle,
     Experiment,
     TabArenaV0pt1ExperimentBundle,
 )
-from tabarena.benchmark.task.metadata import TaskSubset
-from tabarena.contexts import BeyondArenaContext, TabArenaContext
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm.setup.benchmark import TabArenaBenchmarkSetup
 from tabflow_slurm.setup.resources import BeyondArenaResourcesSetup, TabArenaV0pt1ResourcesSetup
 from tabflow_slurm.setup.scheduler import GCPSlurmSetup
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.experiment import TabArenaExperimentBundle
     from tabarena.contexts import AbstractArenaContext
+    from tabarena.legacy.benchmark.experiment import TabArenaExperimentBundle
     from tabarena.models.prefetch import PrefetchReport
     from tabarena.utils.config_utils import SystemConfigGenerator
     from tabflow_slurm.setup.paths import PathSetup
@@ -507,7 +507,7 @@ class TabArenaV0pt1BenchmarkPlan(TabArenaBenchmarkPlan):
 
     Every TabArena-v0.1 launch script pairs the same four pieces: the
     :class:`~tabarena.contexts.TabArenaContext`, a
-    :class:`~tabarena.benchmark.experiment.TabArenaV0pt1ExperimentBundle` template, the
+    :class:`~tabarena.legacy.benchmark.experiment.TabArenaV0pt1ExperimentBundle` template, the
     :class:`~tabflow_slurm.setup.scheduler.GCPSlurmSetup` scheduler, and
     :class:`~tabflow_slurm.setup.resources.TabArenaV0pt1ResourcesSetup`. This subclass
     supplies them as defaults (via ``default_factory`` so each plan gets its own
@@ -532,7 +532,7 @@ class BeyondArenaBenchmarkPlan(TabArenaBenchmarkPlan):
 
     Every BeyondArena launch script pairs the same four pieces: the data-foundry
     :class:`~tabarena.contexts.beyondarena.context.BeyondArenaContext`, a
-    :class:`~tabarena.benchmark.experiment.BeyondArenaExperimentBundle` template, the
+    :class:`~tabarena.legacy.benchmark.experiment.BeyondArenaExperimentBundle` template, the
     :class:`~tabflow_slurm.setup.scheduler.GCPSlurmSetup` scheduler, and
     :class:`~tabflow_slurm.setup.resources.BeyondArenaResourcesSetup`. This subclass
     supplies them as defaults (via ``default_factory`` so each plan gets its own

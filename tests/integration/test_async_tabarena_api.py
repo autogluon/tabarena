@@ -29,11 +29,11 @@ from autogluon.core.models import DummyModel
 from sklearn.datasets import make_classification, make_regression
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from tabarena.benchmark.experiment import Job, TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task import UserTask
-from tabarena.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
-from tabarena.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
 from tabarena.contexts import AbstractArenaContext
+from tabarena.legacy.benchmark.experiment import Job, TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task import UserTask
+from tabarena.legacy.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
+from tabarena.legacy.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
 from tabarena.models._in_memory_method_metadata import InMemoryMethodMetadata
 from tabarena.utils.config_utils import ConfigGenerator
 

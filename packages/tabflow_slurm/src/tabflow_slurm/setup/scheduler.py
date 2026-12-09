@@ -12,8 +12,8 @@ from tabarena.utils.ray_utils import to_batch_list
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from tabarena.benchmark.experiment import Job
-    from tabarena.benchmark.task.metadata import SplitMetadata, TaskMetadataCollection
+    from tabarena.legacy.benchmark.experiment import Job
+    from tabarena.legacy.benchmark.task.metadata import SplitMetadata, TaskMetadataCollection
     from tabflow_slurm.setup.paths import PathSetup
     from tabflow_slurm.setup.resources import ResourcesSetup
 

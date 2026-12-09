@@ -8,7 +8,7 @@ from tabarena.models._method_metadata import MethodClass
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tabarena.benchmark.exec_models import ExternalSystemModel
+    from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
     from tabarena.models._method_metadata import MethodMetadata
     from tabarena.utils.config_utils import SystemConfigGenerator
 

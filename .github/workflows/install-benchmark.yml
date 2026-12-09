@@ -128,7 +128,7 @@ jobs:
           assert "site-packages" in str(pkg), pkg
           for rel in (
               "models/limix/_vendor/config/cls_default_16M_retrieval.json",
-              "benchmark/task/metadata/data/curated_tabarena_dataset_metadata.csv",
+              "legacy/benchmark/task/metadata/data/curated_tabarena_dataset_metadata.csv",
               "metrics/_cpp_metrics/cpp_metrics.cpp",
           ):
               assert (pkg / rel).is_file(), f"missing from the wheel install: {rel}"

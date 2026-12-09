@@ -33,8 +33,8 @@ import argparse
 import importlib
 from pathlib import Path
 
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
-from tabarena.benchmark.validation_protocol import (
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.validation_protocol import (
     BEYONDARENA_VALIDATION_PROTOCOL,
     TABARENA_V0PT1_VALIDATION_PROTOCOL,
 )

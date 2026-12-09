@@ -38,8 +38,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
 from tabarena.contexts import BeyondArenaContext
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
 from tabflow_slurm import (
     BeyondArenaResourcesSetup,
     GCPSlurmSetup,

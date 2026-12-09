@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING, Literal
 
 import ray
 
-from tabarena.benchmark.experiment import JobBatch, ValidationExpectation, job_cache_status_batch
-from tabarena.benchmark.task.metadata import TaskSubset
-from tabarena.benchmark.validation_protocol import ValidationProtocolError
+from tabarena.legacy.benchmark.experiment import JobBatch, ValidationExpectation, job_cache_status_batch
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.validation_protocol import ValidationProtocolError
 from tabarena.utils.ray_utils import ray_map_list, to_batch_list
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.experiment import Job, TabArenaExperimentBundle
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
     from tabarena.contexts import AbstractArenaContext
+    from tabarena.legacy.benchmark.experiment import Job, TabArenaExperimentBundle
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
     from tabflow_slurm.setup.paths import PathSetup
     from tabflow_slurm.setup.resources import ResourcesSetup
     from tabflow_slurm.setup.scheduler import SchedulerSetup

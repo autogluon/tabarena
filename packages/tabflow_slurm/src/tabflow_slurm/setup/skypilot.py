@@ -469,7 +469,7 @@ class SkyPilotSetup(SchedulerSetup):
         csv_path = job_batch_dir / "task_metadata.csv"
         if not csv_path.exists():
             return None
-        from tabarena.benchmark.task.metadata import TaskMetadataCollection
+        from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
         collection = TaskMetadataCollection.from_source(csv_path)
         source_path = job_batch_dir / "task_source.json"

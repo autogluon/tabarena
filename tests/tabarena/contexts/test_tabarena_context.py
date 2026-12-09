@@ -3,9 +3,9 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.task.metadata import TaskMetadataCollection, TaskSubset
 from tabarena.contexts import AbstractArenaContext, TabArenaContext
 from tabarena.contexts.tabarena.context import FEATURE_COUNT_THRESHOLD
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection, TaskSubset
 
 
 def _ctx() -> TabArenaContext:
@@ -228,7 +228,7 @@ class TestCompareFoldSimilarityForwarding:
 
     @staticmethod
     def _capture(monkeypatch) -> dict:
-        import tabarena.nips2025_utils.compare as compare_mod
+        import tabarena.legacy.nips2025_utils.compare as compare_mod
 
         captured: dict = {}
 
@@ -368,7 +368,7 @@ class TestComparePlotOnlyForwarding:
 
     @staticmethod
     def _capture(monkeypatch) -> dict:
-        import tabarena.nips2025_utils.compare as compare_mod
+        import tabarena.legacy.nips2025_utils.compare as compare_mod
 
         captured: dict = {}
 
@@ -400,7 +400,7 @@ class TestCompareParetoFocusNewMethods:
 
     @staticmethod
     def _capture(monkeypatch) -> dict:
-        import tabarena.nips2025_utils.compare as compare_mod
+        import tabarena.legacy.nips2025_utils.compare as compare_mod
 
         captured: dict = {}
 

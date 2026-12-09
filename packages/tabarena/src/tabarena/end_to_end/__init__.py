@@ -1,12 +1,7 @@
-"""End-to-end pipeline from raw benchmark results to TabArena artifacts and results."""
+"""The old name of a package that lives in :mod:`tabarena.legacy`; :mod:`tabarena._moved` says why this file exists."""
 
 from __future__ import annotations
 
-from tabarena.end_to_end.end_to_end import EndToEnd, EndToEndResults
-from tabarena.end_to_end.method_results import MethodResults
+from tabarena._moved import stand_in
 
-__all__ = [
-    "EndToEnd",
-    "EndToEndResults",
-    "MethodResults",
-]
+stand_in(__name__)

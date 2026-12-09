@@ -23,11 +23,11 @@ import pandas as pd
 from sklearn.datasets import make_classification, make_regression
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task import UserTask
-from tabarena.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
-from tabarena.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
 from tabarena.contexts import TABARENA_V0PT1_VALIDATION_PROTOCOL, AbstractArenaContext
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task import UserTask
+from tabarena.legacy.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
+from tabarena.legacy.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
 
 
 def _toy_frame(*, classification: bool) -> pd.DataFrame:

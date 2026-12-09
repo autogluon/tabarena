@@ -25,18 +25,18 @@ from typing import TYPE_CHECKING
 
 from data_foundry.examples import load_toy_container
 
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.data_foundry import (
+from tabarena.contexts import BeyondArenaContext
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.data_foundry import (
     DEFAULT_EVAL_METRICS,
     convert_curated_container_to_user_task,
 )
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
-from tabarena.contexts import BeyondArenaContext
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
 if TYPE_CHECKING:
     from data_foundry.curation_container import CuratedContainer
 
-    from tabarena.benchmark.task import UserTask
+    from tabarena.legacy.benchmark.task import UserTask
 
 
 def load_container() -> CuratedContainer:
