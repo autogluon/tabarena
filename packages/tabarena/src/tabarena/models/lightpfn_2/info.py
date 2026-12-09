@@ -22,8 +22,8 @@ lightpfn_2_method_metadata = lightpfn_2_descriptor.method_metadata(
     config_default="LightPFN-2_c1_default_BAG_L1",
     can_hpo=False,
     validation_protocol="8x1",
-    # Run lightpfn2_08122026 (SkyPilot pools, RTX PRO 6000, BENCHMARK_LOG.md): all 816 splits at c121d179,
-    # lightpfn 2.0.0, weights ueuegio/LightPFN@9bada837, torch 2.15.0.
+    # Run lightpfn201_08122026 (SkyPilot pools, RTX PRO 6000, BENCHMARK_LOG.md): all 816 splits at 3fee815d,
+    # lightpfn 2.0.1, weights ueuegio/LightPFN@9bada837, torch 2.15.0.
     date="2026-12-08",
     suite="tabarena-2026-12-08",
     verified=True,
@@ -35,6 +35,6 @@ lightpfn_2_info = ModelInfo(
     model_cls=LightPFN2Model,
     search_space=gen_lightpfn_2,
     method_metadata=lightpfn_2_method_metadata,
-    pip_extra=("lightpfn==2.0.0",),
+    pip_extra=("lightpfn==2.0.1",),
     prefetch_weights=prefetch_weights,
 )

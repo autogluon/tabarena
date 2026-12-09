@@ -216,7 +216,7 @@ lightpfn = [
   "tabpfn-extensions[many_class]>=0.6.1",  # the output coding of datasets with more than ten classes
 ]
 # LightPFN-2 handles more than ten classes internally. Keep in sync with models/lightpfn_2/info.py.
-lightpfn_2 = ["lightpfn==2.0.0"]
+lightpfn_2 = ["lightpfn==2.0.1"]
 # FTFM is not published on PyPI; pinned to a commit so the benchmarked code is fixed (empty extra on
 # PyPI). Keep in sync with `pip_extra` in models/ftfm/info.py.
 ftfm = ["ftfm @ git+https://github.com/machinelearningnuremberg/ftfm-official.git@7e5e237daa26ef20f0faec1650d000b04de5122e"]

@@ -34,6 +34,101 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-08 — beyondarena_lightpfn201_08122026
+
+- **Model(s):** LightPFN-2 (0 configs: the default config only), all 2,000 BeyondArena `core2k` splits (binary,
+  multiclass, regression)
+- **Git SHA:** `3fee815d`, the head of autogluon/tabarena#781 on `f5bb2253`. lightpfn 2.0.1 (an untimed Triton
+  warm-up through `lightpfn.warmup()`, infinite cells to NaN inside the library), weights `ueuegio/LightPFN@9bada837`,
+  torch 2.15.0 (CUDA 13.2), AutoGluon 1.6.4b20261208.
+- **Validation protocol:** `8x1+tiny5x5<=500+task-specific+adapt-classes` (BeyondArena's official protocol)
+- **Purpose:** rerun of LightPFN-2 with lightpfn 2.0.1, replacing the 2.0.0 results of `beyondarena_lightpfn2_08122026`
+  under the same name, as its authors asked in #779.
+- **Notes:** the setup of `beyondarena_lightpfn2_08122026` with new pool names. SkyPilot job pools on spot RTX PRO 6000
+  (96 GB) VMs, one item per bundle, env manifest `65b8f3c53345`, 64 workers per pool. Medium and large tables (184
+  items, 16 h limit) on `lightpfn201-by-0812-l` with the default spot placement; the other 1,816 items (4 h default)
+  on `lightpfn201-by-0812`, pinned to `gcp/us-east1` and `gcp/us-west1`, plus `lightpfn201-by-eu-0812` (europe-west1,
+  -west4, -west2, 64 workers) added at 22:30 CET on the same queue because spot capacity in the US zones was short.
+  At 22:38 CET 32 more jobs of this queue (and 32 of `lightpfn201_08122026`) were launched on the large-table pool once
+  its items were all claimed. Launched 2026-12-08 22:15 CET, done 23:15 CET; 2,000 items, no failures. Before the
+  launch: smoke fit, the model's tests and `audit_pickle` passed; `audit_transduction` OK for classification and one
+  regression probe at 2.55e-5 (a row predicted alone; 2.0.0 had 1.00e-5; `content`, `twin`, `order` 0). Elo
+  unchanged against 2.0.0 (1214 on core2k, rank 15 of 50); median train time 0.65 s per 1K rows on core2k (2.0.0:
+  0.80 s), inference 0.081 s (0.097 s); the large tables unchanged.
+- **Upload:** processed and uploaded as suite `beyondarena-2026-12-08`, overwriting the 2.0.0 results there, metadata
+  `beyond_lightpfn_2_metadata` in `contexts/beyondarena/methods.py`, raw included, `verified=True`.
+
+```python
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_lightpfn201_08122026",
+    model_jobs=[
+        ModelJob(
+            models=("LightPFN-2", 0),
+            name="gpu_16h",
+            resources={**gpu, "time_limit": 16 * 3600},
+            tasks=TaskSubset(subset=["core2k", "medium|large"]),
+            scheduler={"infra": None, "pool_name": "lightpfn201-by-0812-l"},
+        ),
+        ModelJob(
+            models=("LightPFN-2", 0),
+            name="gpu",
+            resources={**gpu, "time_limit": 4 * 3600},
+            tasks=TaskSubset(subset=["core2k", "!medium", "!large"]),
+        ),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lightpfn201_08122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=64,
+        use_pool=True,
+        pool_name="lightpfn201-by-0812",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+).setup_jobs()
+```
+
+## 2026-12-08 — lightpfn201_08122026
+
+- **Model(s):** LightPFN-2 (0 configs: the default config only), all 816 TabArena-v0.1 splits
+- **Git SHA:** `3fee815d` (see `beyondarena_lightpfn201_08122026` above for the versions)
+- **Validation protocol:** `8x1`
+- **Purpose:** rerun of LightPFN-2 with lightpfn 2.0.1, replacing the 2.0.0 results of `lightpfn2_08122026` under the
+  same name, as its authors asked in #779.
+- **Notes:** SkyPilot job pool `lightpfn201-0812` on spot RTX PRO 6000 (96 GB) VMs in `gcp/us-east1` and
+  `gcp/us-west1`, one item per bundle, 64 workers, the 1 h default time limit, env manifest `65b8f3c53345`; pool
+  `lightpfn201-eu-0812` (europe-west1, -west4, -west2, 32 workers) added at 22:30 CET on the same queue, and 32 jobs on
+  the idle large-table pool of `beyondarena_lightpfn201_08122026` from 22:38 CET. Launched 2026-12-08 22:15 CET, done
+  23:06 CET; 816 items, no failures. Elo unchanged against 2.0.0 (1619, rank 21 of 117); median train time 0.28 s per
+  1K rows (2.0.0: 0.48 s) and inference 0.027 s (0.054 s), since the Triton kernels now compile in the untimed warm-up.
+- **Upload:** processed and uploaded as suite `tabarena-2026-12-08`, overwriting the 2.0.0 results there, metadata
+  `lightpfn_2_method_metadata` in `models/lightpfn_2/info.py`, raw included, `verified=True`.
+
+```python
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="lightpfn201_08122026",
+    model_jobs=[ModelJob(models=("LightPFN-2", 0), name="gpu", resources=gpu)],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_lightpfn201_08122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=64, use_pool=True, pool_name="lightpfn201-0812", infra=("gcp/us-east1", "gcp/us-west1")
+    ),
+).setup_jobs()
+```
+
 ## 2026-12-08 — beyondarena_lightpfn2_08122026
 
 - **Model(s):** LightPFN-2 (0 configs: the default config only), all 2,000 BeyondArena `core2k` splits (binary,
@@ -58,7 +153,8 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
   fit and the model's tests passed. Rank 16 of 50 on core2k (Elo 1214), 31 of 44 on the large tables (Elo 801);
   median train time 0.80 s per 1K rows.
 - **Upload:** processed and uploaded as suite `beyondarena-2026-12-08`, metadata `beyond_lightpfn_2_metadata` in
-  `contexts/beyondarena/methods.py`, raw included, `verified=True` (maintainer sign-off on 2026-12-08).
+  `contexts/beyondarena/methods.py`, raw included, `verified=True` (maintainer sign-off on 2026-12-08). Replaced in
+  the same suite by the lightpfn 2.0.1 rerun on 2026-12-09 (entry above).
 
 ```python
 gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
@@ -111,7 +207,8 @@ TabArenaBenchmarkPlan(
   the EU pool (launch `lightpfn2_08122026_gpu-20261208-123324-573f`, done 13:40 CET). 816 items, no failures. Rank 21
   of 117 (Elo 1619; LightPFN 1.5.1 rank 35, 1424); median train time 0.48 s and inference 0.054 s per 1K rows.
 - **Upload:** processed and uploaded as suite `tabarena-2026-12-08`, metadata `lightpfn_2_method_metadata` in
-  `models/lightpfn_2/info.py`, raw included, `verified=True` (maintainer sign-off on 2026-12-08).
+  `models/lightpfn_2/info.py`, raw included, `verified=True` (maintainer sign-off on 2026-12-08). Replaced in
+  the same suite by the lightpfn 2.0.1 rerun on 2026-12-09 (entry above).
 
 ```python
 gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
