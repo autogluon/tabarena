@@ -17,18 +17,20 @@ class CppMetrics:
     """
 
     def __init__(self):
-        if not self.plugin_path().exists():
+        if self._outdated():
             self._compile()
             assert self.plugin_path().exists(), (
                 "Missing cpp_metrics.so compiled file... You must first compile the C++ code to use this metric. "
             )
         self._handle = ctypes.CDLL(self.plugin_path())
-        self._handle.cpp_auc_ext.argtypes = [
-            ndpointer(ctypes.c_float, flags="C_CONTIGUOUS"),
-            ndpointer(ctypes.c_bool, flags="C_CONTIGUOUS"),
-            ctypes.c_size_t,
-        ]
-        self._handle.cpp_auc_ext.restype = ctypes.c_double
+        for name in ("cpp_auc_ext", "cpp_auc_exact_ext"):
+            kernel = getattr(self._handle, name)
+            kernel.argtypes = [
+                ndpointer(ctypes.c_float, flags="C_CONTIGUOUS"),
+                ndpointer(ctypes.c_bool, flags="C_CONTIGUOUS"),
+                ctypes.c_size_t,
+            ]
+            kernel.restype = ctypes.c_double
         self._handle.cpp_rmse_ext.argtypes = [
             ndpointer(ctypes.c_double, flags="C_CONTIGUOUS"),
             ndpointer(ctypes.c_double, flags="C_CONTIGUOUS"),
@@ -51,6 +53,22 @@ class CppMetrics:
         # this is zero-copy when y_score is already a contiguous float32 array.
         y_score = np.ascontiguousarray(y_score, dtype=np.float32)
         return self._handle.cpp_auc_ext(y_score, y_true, n)
+
+    def roc_auc_score_exact(self, y_true: np.ndarray, y_score: np.ndarray) -> float:
+        """The ROC AUC of float32 scores, with two scores tied only when they are equal.
+
+        :meth:`roc_auc_score` ties scores closer than 2^-23; this kernel sorts every bit of the score and gives the
+        value of ``sklearn.metrics.roc_auc_score`` on the same scores.
+
+        Args:
+            y_true: 1D numpy array of dtype=np.bool_ as true labels.
+            y_score: 1D numpy array of dtype=np.float32; scores of another dtype are converted to float32 first.
+
+        Returns:
+            The AUC; -1.0 when a score is negative, -2.0 when one is NaN or infinite (the kernel scores neither).
+        """
+        y_score = np.ascontiguousarray(y_score, dtype=np.float32)
+        return self._handle.cpp_auc_exact_ext(y_score, np.ascontiguousarray(y_true, dtype=np.bool_), len(y_true))
 
     def rmse(self, y_true: np.array, y_pred: np.array) -> float:
         """A method to calculate root mean squared error via C++ lib.
@@ -125,6 +143,21 @@ class CppMetrics:
             os.replace(tmp_path, plugin_path)
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    @classmethod
+    def _outdated(cls) -> bool:
+        """Whether the library is missing or older than its source or compile script, which a checkout of another
+        version of the kernels makes it: it is compiled again before it is loaded.
+        """
+        plugin = cls.plugin_path()
+        if not plugin.exists():
+            return True
+        sources = (cls.source_path(), cls.compile_script_path())
+        return plugin.stat().st_mtime < max(source.stat().st_mtime for source in sources)
+
+    @staticmethod
+    def source_path() -> Path:
+        return Path(__file__).parent / "cpp_metrics.cpp"
 
     @staticmethod
     def compile_script_path() -> Path:
