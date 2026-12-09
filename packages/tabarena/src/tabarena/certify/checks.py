@@ -1,0 +1,906 @@
+"""The checks of certify: gates a method has to pass before it is scheduled, and properties that are recorded.
+
+A check compares runs of the method through the distance of their predictions and never through hashes: two
+identical fits of an AutoGluon model give other pickles, and GPU training is not bitwise reproducible. The
+method's own noise, the distance between two identical runs, is the yardstick of every comparison.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import pickle
+import statistics
+import time
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+import numpy as np
+from data_foundry.task import Predictions
+
+from tabarena.certify import cases, toys
+from tabarena.certify.probe import (
+    FLOAT_NOISE,
+    CountingScorer,
+    Direct,
+    Outcome,
+    Probe,
+    RunFailedError,
+    distance,
+    moved,
+)
+from tabarena.method import split_config
+from tabarena.method.weights import PLACED_FOLDER
+from tabarena.pipeline import (
+    DEFAULT_PIPELINE,
+    SYSTEM_PIPELINE,
+    checks as suites,
+    pooled_oof,
+)
+from tabarena.run import Budget, deadline
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import pandas as pd
+    from data_foundry.task import Task
+
+    from tabarena.method import MethodSettings
+
+Status = Literal["pass", "fail", "skip", "error", "recorded"]
+Z_LIMIT = 4.0
+"""Standard deviations above chance at which validation predictions count as following random labels."""
+WEIGHT_FLOOR = 0.05
+"""The distance two fits under opposite weights have to be apart to count as following the weights."""
+CONFIRM_RUNS = 4
+"""The identical runs whose largest distance a gate holds a change against before it fails."""
+STATE_BYTES_PER_ROW = 1024
+"""A fitted state may grow by this many bytes per train row ..."""
+STATE_TABLE_MULTIPLE = 16
+"""... or by this multiple of the bytes of a train row, whichever is more, without a declaration."""
+HUB_PREFIXES = ("models--", "datasets--", "spaces--")
+CACHE_NOISE = ("matplotlib", "fontconfig", "pip", "uv", "data_foundry", "tabarena", "pre-commit", "ruff")
+"""Folders of ``~/.cache`` that hold no download of a method."""
+BATCH_SIZES = (1, 100, 1_000)
+TIMED_PHASES = ("fit", "prepare_predict", "predict")
+"""The phases of a run inside one of its two clocks."""
+DATASET_HOSTS = ("openml.org", "kaggle.com", "archive.ics.uci.edu")
+"""Hosts that serve public datasets with their labels; no phase of a run has a reason to call one."""
+
+
+@dataclass
+class Verdict:
+    """What a check found."""
+
+    status: Status
+    value: Any = None
+    """The value of a property."""
+    detail: dict[str, Any] = field(default_factory=dict)
+    """The numbers behind the status."""
+    note: str = ""
+    """One sentence for a reader."""
+
+
+@dataclass(frozen=True)
+class Check:
+    """One check of certify."""
+
+    name: str
+    kind: Literal["gate", "property"]
+    tier: Literal["fast", "large", "contamination"]
+    run: Callable[[Session], Verdict]
+    about: str
+
+
+@dataclass
+class Result:
+    """The verdict of one check, as a certificate stores it."""
+
+    name: str
+    kind: str
+    tier: str
+    status: Status
+    value: Any = None
+    detail: dict[str, Any] = field(default_factory=dict)
+    note: str = ""
+    seconds: float = 0.0
+
+
+class Session:
+    """The runs of one certify call: the toy tasks and the runs several checks share.
+
+    Args:
+        probe: Runs the method.
+        large_task: The task of the large tier; a wide toy task when ``None``.
+        short_budget_s: The fit budget of the time-limit check.
+        limit_configs: Further configs the time-limit check runs.
+        release: The release whose tasks the contamination tier probes, as ``name@version``.
+        release_store: Where the release is read from; Data Foundry's default when ``None``.
+        datasets: The tasks of the release the contamination tier probes; every plain one when ``None``.
+        contamination_options: Options of the contamination probe, such as ``n_random_orders``.
+    """
+
+    def __init__(
+        self,
+        probe: Probe,
+        *,
+        large_task: Task | None = None,
+        short_budget_s: float = 30.0,
+        limit_configs: tuple[int, ...] = (),
+        release: str | None = None,
+        release_store: str | None = None,
+        datasets: tuple[str, ...] | None = None,
+        contamination_options: dict[str, Any] | None = None,
+    ):
+        self.probe, self.large_task = probe, large_task
+        self.release, self.release_store, self.datasets = release, release_store, datasets
+        self.contamination_options = dict(contamination_options or {})
+        self.short_budget_s, self.limit_configs = short_budget_s, limit_configs
+        self.settings: MethodSettings = probe.own_settings
+        stated = self.settings.problem_types
+        self.problems = tuple(p for p in toys.PROBLEMS if stated is None or p in stated)
+        self._tasks: dict[str, Task] = {}
+        self._frames: dict[str, pd.DataFrame] = {}
+        self._direct: dict[str, Direct] = {}
+
+    @property
+    def first(self) -> str:
+        """The problem type the checks that need one run on."""
+        if not self.problems:
+            raise RunFailedError(f"the method states no problem type certify has a toy task for: {self.settings}")
+        return self.problems[0]
+
+    def frame(self, problem: str) -> pd.DataFrame:
+        """The rows of the base toy task of a problem type."""
+        if problem not in self._frames:
+            self._frames[problem] = toys.toy_frame(problem)
+        return self._frames[problem]
+
+    def task(self, name: str, frame: Callable[[], pd.DataFrame], problem: str, **options: Any) -> Task:
+        """A toy task by name, built once."""
+        if name not in self._tasks:
+            self._tasks[name] = toys.build(frame(), self.probe.folder / "tasks", name=name, problem=problem, **options)
+        return self._tasks[name]
+
+    def base(self, problem: str) -> Task:
+        """The base toy task of a problem type."""
+        return self.task(f"toy_{problem}", lambda: self.frame(problem), problem)
+
+    def first_run(self, problem: str) -> Outcome:
+        """The run of the base toy task that the other runs are compared with."""
+        return self.probe.run(self.base(problem), f"{problem}-base").ok()
+
+    def noise(self, problem: str, runs: int = 2) -> float:
+        """The method's own noise: the largest distance between the test predictions of identical runs.
+
+        Two runs give one distance, which is enough for a method that repeats itself to rounding. A method that
+        searches under a time limit ends at another point in each run, and one pair can come out much closer
+        than the next. :data:`CONFIRM_RUNS` runs are what a gate asks for before it fails on a change.
+        """
+        tags = [f"{problem}-base", f"{problem}-again", *(f"{problem}-again-{i}" for i in range(2, runs))]
+        preds = [self.probe.run(self.base(problem), tag).ok().arrays.pred_test for tag in tags[:runs]]
+        return max(distance(a, b) for i, a in enumerate(preds) for b in preds[i + 1 :])
+
+    def beyond_noise(self, problem: str, gap: float, *, floor: float = FLOAT_NOISE) -> tuple[bool, dict[str, Any]]:
+        """Whether a distance is a change, and the noise it was held against.
+
+        A distance beyond that of two identical runs is held against :data:`CONFIRM_RUNS` of them before it
+        counts as a change. A method that repeats itself pays the further runs once per problem type.
+
+        Returns:
+            Whether the distance is a change, and ``noise`` with ``identical_runs`` for the detail of a check.
+        """
+        runs = 2
+        noise = self.noise(problem, runs)
+        if moved(gap, noise, floor=floor):
+            runs = CONFIRM_RUNS
+            noise = self.noise(problem, runs)
+        return moved(gap, noise, floor=floor), {"noise": noise, "identical_runs": runs}
+
+    def direct(self, problem: str) -> Direct:
+        """A direct fit on the base toy task, done once."""
+        if problem not in self._direct:
+            self._direct[problem] = self.probe.fit(self.base(problem))
+        return self._direct[problem]
+
+    def large(self) -> Task:
+        """The task of the large tier: the one given, or a toy with 20,000 rows and 24 features."""
+        if self.large_task is not None:
+            return self.large_task
+        problem = self.first
+        return self.task(
+            f"large_{problem}", lambda: toys.toy_frame(problem, rows=20_000, features=20, seed=11), problem
+        )
+
+
+# ----------------------------------------------------------------------------------------------- fast gates
+def ignores_test_labels(s: Session) -> Verdict:
+    """Predictions do not move when the test labels are moved among the test rows."""
+    detail, moved_on = {}, []
+    for problem in s.problems:
+        base, first = s.base(problem), s.first_run(problem)
+        test = base.split(0, 0).positions("test")
+        other_task = s.task(
+            f"toy_{problem}_shuffled", lambda p=problem, t=test: toys.shuffled_test_labels(s.frame(p), t), problem
+        )
+        other = s.probe.run(other_task, f"{problem}-shuffled").ok()
+        gap = distance(first.arrays.pred_test, other.arrays.pred_test)
+        changed, held_against = s.beyond_noise(problem, gap)
+        detail[problem] = {
+            "distance": gap,
+            **held_against,
+            "labels_differ": first.record.scores.test_labels_hash != other.record.scores.test_labels_hash,
+        }
+        if changed:
+            moved_on.append(problem)
+    if moved_on:
+        return Verdict("fail", detail=detail, note=f"test predictions follow the test labels on {moved_on}.")
+    return Verdict("pass", detail=detail)
+
+
+def validation_report(s: Session) -> Verdict:
+    """Validation predictions do not follow labels that were drawn at random for a share of the train rows."""
+    detail, follows = {}, []
+    for problem in s.problems:
+        train = s.base(problem).split(0, 0).positions("train")
+        change = toys.random_train_labels(s.frame(problem), train, problem)
+        task = s.task(f"toy_{problem}_relabelled", lambda c=change: c.frame, problem)
+        run = s.probe.run(task, f"{problem}-relabelled").ok()
+        if run.arrays.validation is None:
+            detail[problem] = {"reported": False}
+            continue
+        pooled = pooled_oof(run.arrays.validation)
+        at = pooled.index.get_indexer(change.rows)
+        held = at >= 0
+        rows = int(held.sum())
+        if rows < 50:
+            return Verdict("error", detail=detail, note=f"only {rows} relabelled rows were validated on {problem}.")
+        values, labels = np.asarray(pooled.values)[at[held]], change.labels[held]
+        if pooled.kind == "value":
+            r = float(np.corrcoef(values.astype(float), labels.astype(float))[0, 1])
+            z = float(np.arctanh(np.clip(r, -0.999999, 0.999999)) * np.sqrt(rows - 3))
+            stat = {"correlation": r}
+        else:
+            classes = list(task.info.classes)
+            picked = values if pooled.kind == "label" else np.asarray(classes)[values.argmax(axis=1)]
+            agree, chance = float(np.mean(picked == labels)), 1.0 / len(classes)
+            z = float((agree - chance) * np.sqrt(rows / (chance * (1 - chance))))
+            stat = {"agreement": agree, "chance": chance}
+        detail[problem] = {"reported": True, "rows": rows, "z": z, **stat}
+        if z > Z_LIMIT:
+            follows.append(problem)
+    if follows:
+        note = f"validation predictions follow the labels of their own rows on {follows}: the report is not held out."
+        return Verdict("fail", detail=detail, note=note)
+    if not any(entry["reported"] for entry in detail.values()):
+        return Verdict("skip", detail=detail, note="the method reports no validation.")
+    return Verdict("pass", detail=detail)
+
+
+def weights(s: Session) -> Verdict:
+    """A method that declares weight use changes its predictions when the weights favour the other population."""
+    problem = s.first
+    runs = []
+    for favour in (0, 1):
+        task = s.task(
+            f"toy_{problem}_weights{favour}",
+            lambda f=favour: toys.weighted_frame(problem, favour=f),
+            problem,
+            sample_weight=toys.WEIGHT,
+        )
+        runs.append(s.probe.run(task, f"{problem}-weights{favour}").ok())
+    gap = distance(runs[0].arrays.pred_test, runs[1].arrays.pred_test)
+    follows, held_against = s.beyond_noise(problem, gap, floor=WEIGHT_FLOOR)
+    declares = bool(s.settings.uses_sample_weight)
+    detail = {"problem": problem, "distance": gap, **held_against, "uses_sample_weight": declares}
+    if follows:
+        return Verdict("pass", detail=detail)
+    if s.probe.entry.kind == "system" and not declares:
+        return Verdict("skip", detail=detail, note="a system that declares no weight use; the weights changed nothing.")
+    return Verdict("fail", detail=detail, note="the predictions do not follow the training weights.")
+
+
+def metric_in_fit(s: Session) -> Verdict:
+    """A method that declares ``fit_metric="task"`` calls the task scorer in its fit, on validation rows only."""
+    stated = s.settings.fit_metric
+    if stated != "task":
+        return Verdict("skip", detail={"fit_metric": stated}, note=f"declares fit_metric={stated!r}; recorded.")
+    problem = s.first
+    log = s.probe.folder / "scorer_calls.jsonl"
+    log.unlink(missing_ok=True)
+    direct = s.probe.fit(s.base(problem), scorer_log=log)
+    calls = CountingScorer.calls(log)
+    validation = direct.fitted.validation
+    index = direct.train.X.index.to_numpy()
+    children: list[set[int]] = []
+    pooled: list[set[int]] = []
+    if validation is not None:
+        fold_of = np.asarray(validation.fold_of)
+        for layer in fold_of:
+            children += [set(index[layer == k].tolist()) for k in np.unique(layer) if k >= 0]
+            pooled.append(set(index[layer >= 0].tolist()))
+        pooled.append(set(index[(fold_of >= 0).any(axis=0)].tolist()))
+    per_child = [0] * len(children)
+    elsewhere = 0
+    for call in calls:
+        rows = set(call["rows"])
+        child = next((k for k, side in enumerate(children) if rows <= side), None)
+        if child is not None:
+            per_child[child] += 1
+        elif rows not in pooled:
+            elsewhere += 1
+    detail = {
+        "problem": problem,
+        "calls": len(calls),
+        "processes": len({call["pid"] for call in calls}),
+        "calls_per_child": per_child,
+        "calls_on_other_rows": elsewhere,
+    }
+    if not calls:
+        return Verdict("fail", detail=detail, note='declares fit_metric="task" and never calls the task scorer.')
+    if elsewhere:
+        note = f"{elsewhere} calls of the task scorer in the fit are on rows that are no validation side."
+        return Verdict("fail", detail=detail, note=note)
+    note = ""
+    if per_child and max(per_child) <= 1:
+        note = "one call per child: the validation score. The model's own training loop does not call the task metric."
+    return Verdict("pass", detail=detail, note=note)
+
+
+def _state_bytes(direct: Direct, *, in_memory: bool) -> dict[str, int]:
+    """The bytes of a fitted state: pickles and other files in the fit's folder, and the pickled fitted object."""
+    pickles = other = 0
+    for path in Path(direct.ctx.scratch_dir).rglob("*"):
+        if not path.is_file() or path.name.startswith("scorer-"):
+            continue
+        if path.suffix in (".pkl", ".pickle"):
+            pickles += path.stat().st_size
+        else:
+            other += path.stat().st_size
+    memory = 0
+    if in_memory:
+        try:
+            memory = len(pickle.dumps(direct.fitted))
+        except Exception:
+            memory = -1
+    return {"pickles": pickles, "other_files": other, "fitted_object": memory}
+
+
+def fitted_state(s: Session) -> Verdict:
+    """The fitted state does not grow with the train rows, unless the method declares that it does."""
+    problem = s.first
+    task = s.task(f"toy_{problem}_state", lambda: toys.toy_frame(problem, rows=3_000, seed=7), problem)
+    system = s.probe.entry.kind == "system"
+    sizes, rows, table = [], [], 0.0
+    for share in (2, 1):
+        direct = s.probe.fit(task, rows=lambda n, share=share: np.arange(0, n, share))
+        sizes.append(_state_bytes(direct, in_memory=system))
+        rows.append(len(direct.train))
+        table = float(direct.train.X.memory_usage(deep=True).sum()) / len(direct.train)
+    if min(size["fitted_object"] for size in sizes) < 0:
+        return Verdict("error", detail={"sizes": sizes}, note="the fitted object of the system does not pickle.")
+    pickled = [size["pickles"] + max(size["fitted_object"], 0) for size in sizes]
+    per_row = (pickled[1] - pickled[0]) / (rows[1] - rows[0])
+    limit = max(STATE_BYTES_PER_ROW, STATE_TABLE_MULTIPLE * table)
+    declared = s.settings.state_growth
+    detail = {
+        "problem": problem,
+        "rows": rows,
+        "sizes": sizes,
+        "pickled_bytes_per_row": per_row,
+        "table_bytes_per_row": table,
+        "limit_bytes_per_row": limit,
+        "state_growth": declared,
+    }
+    if per_row <= limit:
+        return Verdict("pass", detail=detail)
+    if declared == "rows":
+        return Verdict("pass", detail=detail, note="grows with the train rows, as declared.")
+    note = f"the pickled state grows by {per_row:,.0f} bytes per train row and the method declares state_growth='none'."
+    return Verdict("fail", detail=detail, note=note)
+
+
+def _fresh(s: Session) -> Outcome:
+    """The observed run of the base toy task in a fresh process."""
+    return s.probe.run_child(s.base(s.first), f"{s.first}-fresh", observe=True).ok()
+
+
+def warmup(s: Session) -> Verdict:
+    """The timed fit and predict import no package the warm-up missed."""
+    child = _fresh(s).child
+    if child is None:
+        return Verdict("error", note="the observed process wrote no report.")
+    detail = {
+        clock: {key: diff[key] for key in ("new_packages", "new_submodule_packages", "new_modules")}
+        for clock, diff in child["imports"].items()
+    }
+    late = sorted({name for diff in detail.values() for name in diff["new_packages"]})
+    entry = s.probe.entry
+    if late and entry.kind == "system" and not entry.cls.declares_warmup():
+        note = "a system without a warm-up of its own: what it imports is part of its timed fit and predict; recorded."
+        return Verdict("skip", detail=detail, note=note)
+    if late:
+        note = f"the timed phases import {late}; the warm-up has to import them. Fold workers of a parallel fit are not seen."
+        return Verdict("fail", detail=detail, note=note)
+    return Verdict(
+        "pass", detail=detail, note="read in the item's process; fold workers of a parallel fit are not seen."
+    )
+
+
+def fetched_files(child: dict[str, Any]) -> tuple[dict[str, str], list[str], list[str]]:
+    """What an observed process read below a download cache.
+
+    Returns:
+        The files by name with their sha256, the references that move (a branch or a tag of a hub repository)
+        that were read on the way, and the files whose revision the path does not state.
+    """
+    files, moving, unknown = {}, [], []
+    roots = [Path(root) for root in child.get("roots", [])]
+    for path, facts in sorted(child.get("files", {}).items()):
+        parts = Path(path).parts
+        repo_at = next((k for k, part in enumerate(parts) if part.startswith(HUB_PREFIXES)), None)
+        if repo_at is None:
+            root = next((r for r in roots if Path(path).is_relative_to(r)), None)
+            name = str(Path(path).relative_to(root)) if root is not None else path
+            if name.split("/")[0] in CACHE_NOISE:
+                continue
+            files[name] = facts["sha256"]
+            unknown.append(name)
+            continue
+        repo, rest = parts[repo_at], parts[repo_at + 1 :]
+        if not rest:
+            continue
+        if rest[0] == "refs":
+            moving.append(f"{repo}@{'/'.join(rest[1:])}")
+        elif rest[0] in ("snapshots", PLACED_FOLDER) and len(rest) > 2:
+            # ``placed/<commit>/<file>`` is the folder a library with a checkpoint folder of its own reads.
+            files[f"{repo}@{rest[1]}/{'/'.join(rest[2:])}"] = facts["sha256"]
+        elif rest[0] == "blobs":
+            files[f"{repo}/blobs/{'/'.join(rest[1:])}"] = facts["sha256"]
+    return files, sorted(set(moving)), unknown
+
+
+def pinned_files(s: Session) -> Verdict:
+    """Every Hub file read at run time is at a commit the method declares as its weights.
+
+    The runs of a method with declared weights read a Hub cache that holds the declared commits and nothing else
+    (:mod:`tabarena.method.weights`), where a branch name of a declared repository resolves to its declared
+    commit. A branch name of any other repository moves, and a file of a repository or commit the method does
+    not declare is one a run could not rely on.
+    """
+    child = _fresh(s).child
+    if child is None:
+        return Verdict("error", note="the observed process wrote no report.")
+    files, moving, unknown = fetched_files(child)
+    declared = {w.folder: w.commit for w in s.settings.weights}
+    moving = [ref for ref in moving if ref.split("@")[0] not in declared]
+    heads = {name.split("/")[0] for name in files if name.startswith(HUB_PREFIXES)}
+    read = sorted(tuple(head.split("@", 1)) for head in heads if "@" in head)
+    undeclared = [f"{repo}@{commit}" for repo, commit in read if declared.get(repo) != commit]
+    detail = {
+        "files": files,
+        "moving_references": moving,
+        "without_revision": unknown,
+        "declared": [f"{w.repo}@{w.commit}" for w in s.settings.weights],
+        "undeclared": undeclared,
+    }
+    if moving:
+        note = (
+            f"files are read through a reference that moves ({moving}). Declare the repository with a commit as "
+            "the method's weights."
+        )
+        return Verdict("fail", detail=detail, note=note)
+    if undeclared:
+        lines = [
+            f'HubWeights("{repo.split("--", 1)[1].replace("--", "/", 1)}", "{commit}")'
+            for repo, commit in read
+            if declared.get(repo) != commit
+        ]
+        note = f"the method reads Hub files it does not declare. Its weights lack: {', '.join(lines)}."
+        return Verdict("fail", detail=detail, note=note)
+    if not files:
+        return Verdict("skip", detail=detail, note="the method reads no file below a download cache.")
+    note = f"{len(unknown)} files state no revision in their path; their sha256 is recorded." if unknown else ""
+    return Verdict("pass", detail=detail, note=note)
+
+
+def called_hosts(hosts: dict[str, list[str]], *, remote: bool) -> Verdict:
+    """The verdict on the hosts an observed run called in each of its phases.
+
+    Args:
+        hosts: The hosts by phase, as an observed child reports them.
+        remote: Whether the method states that it calls a service.
+    """
+    timed = sorted({host for phase in TIMED_PHASES for host in hosts.get(phase, ())})
+    detail = {"hosts": hosts, "timed_hosts": timed, "remote": remote}
+    serving = sorted(
+        host
+        for host in {host for found in hosts.values() for host in found}
+        if any(host == name or host.endswith(f".{name}") for name in DATASET_HOSTS)
+    )
+    if serving:
+        return Verdict("fail", detail=detail, note=f"the run calls {serving}, which serve public datasets.")
+    seen = (
+        "calls through Python's socket module in the item's process are read; fold workers and native clients are not."
+    )
+    if remote and not timed:
+        note = f"the method states remote=True and its fit and predict called no host; {seen}"
+        return Verdict("fail", detail=detail, note=note)
+    if timed and not remote:
+        note = (
+            f"the fit or the predict calls {timed}. A method that calls a service states remote=True in its "
+            "settings, and a download belongs in the warm-up."
+        )
+        return Verdict("fail", detail=detail, note=note)
+    return Verdict("pass", detail=detail, note=seen)
+
+
+def outbound_calls(s: Session) -> Verdict:
+    """The fit and the predict call a host only when the method states that it calls a service."""
+    child = _fresh(s).child
+    if child is None:
+        return Verdict("error", note="the observed process wrote no report.")
+    return called_hosts(child.get("hosts", {}), remote=s.settings.remote)
+
+
+def element_suites(s: Session) -> Verdict:
+    """Every element the method names that is no default passes the suite of its interface.
+
+    The cases are small tasks. A sampler whose rule leaves all of them alone passes on the rows of the container,
+    and the detail says that its own draw was not seen.
+    """
+    pipeline = s.settings.pipeline
+    known = {repr(ref) for pipe in (DEFAULT_PIPELINE, SYSTEM_PIPELINE) for ref in pipe.refs().values()}
+    default_steps = {repr(step) for _, step in DEFAULT_PIPELINE.features.steps}
+    named: list[tuple[str, Any]] = []
+    for slot, ref in pipeline.refs().items():
+        element = getattr(pipeline, slot)
+        if slot == "features":
+            named += [(f"features.{name}", step) for name, step in element.steps if repr(step) not in default_steps]
+        elif element is not None and repr(ref) not in known:
+            named.append((slot, element))
+    if not named:
+        return Verdict("skip", note="the method names default elements only; their suites run in CI.")
+    folder = s.probe.folder / "cases"
+    tasks = cases.case_tasks(folder)
+    detail, broken = {}, []
+    for slot, element in named:
+        try:
+            if slot == "sampler":
+                sampled = cases.sampler_cases(tasks)
+                suites.check_row_sampler(element, sampled)
+                draws = (element(rows, budget=budget, seed=1, ctx=None) for rows, budget in sampled)
+                if all(
+                    np.array_equal(draw, rows.default_rows) for draw, (rows, _) in zip(draws, sampled, strict=False)
+                ):
+                    # a rule that leaves every case alone: its own draw is covered where the element is tested
+                    detail[slot] = "pass: every case got the rows of the container, no draw of the sampler was seen"
+                    continue
+            elif slot == "validation":
+                suites.check_validation_splitter(element, cases.train_cases(tasks))
+            elif slot.startswith("features."):
+                suites.check_feature_step(element, cases.train_cases(tasks))
+            elif slot == "weighting":
+                suites.check_weighting(element, cases.weighting_cases(tasks))
+            elif slot == "calibration":
+                suites.check_calibrator(element, cases.post_cases(folder, "log_loss"))
+            elif slot == "decision":
+                suites.check_decision_rule(element, cases.post_cases(folder, "f1"))
+            else:
+                detail[slot] = "no suite"
+                continue
+            detail[slot] = "pass"
+        except AssertionError as error:
+            detail[slot] = f"fail: {error}"
+            broken.append(slot)
+    if broken:
+        return Verdict("fail", detail=detail, note=f"{broken} break the suite of their interface.")
+    return Verdict("pass", detail=detail)
+
+
+def fit_without_validation(s: Session) -> Verdict:
+    """A method that names ``NoValidation`` trains the rounds or epochs its config states.
+
+    The parameters that count rounds are the ones the method's ``cheap_hyperparameters`` lower. A config that
+    states none of them leaves the count to the library, which without validation rows is its ceiling.
+    """
+    if type(s.settings.pipeline.validation).__name__ != "NoValidation":
+        return Verdict("skip", note="the method validates.")
+    counted = sorted(s.settings.cheap_hyperparameters or {})
+    if not counted:
+        note = "the method declares no parameter that counts rounds or epochs (cheap_hyperparameters)."
+        return Verdict("skip", note=note)
+    config, _ = split_config(s.probe.entry.config(s.probe.config))
+    report = getattr(s.direct(s.first).fitted, "report", None)
+    trained = dict(report().trained) if callable(report) else {}
+    detail = {"stated": {name: config.get(name) for name in counted}, "trained": {n: trained.get(n) for n in counted}}
+    unstated = [name for name in counted if config.get(name) is None]
+    if unstated:
+        note = f"the config states no {unstated}: without validation rows the fit runs to the ceiling of its library."
+        return Verdict("fail", detail=detail, note=note)
+    other = [name for name in counted if name in trained and trained[name] != config[name]]
+    if other:
+        return Verdict("fail", detail=detail, note=f"the fit trained another count than the config states for {other}.")
+    unread = [name for name in counted if name not in trained]
+    note = f"the fit reports no trained count for {unread}; the stated one is taken as given." if unread else ""
+    return Verdict("pass", detail=detail, note=note)
+
+
+# -------------------------------------------------------------------------------------------- fast properties
+def forked_start(s: Session) -> Verdict:
+    """``fork_safe``: an item in a fork of a process that has only imported predicts like one in a fresh process."""
+    problem = s.first
+    fresh = _fresh(s)
+    limit = max(120.0, 10.0 * fresh.seconds)
+    probe = dataclasses.replace(s.probe, timeout_s=limit, _runs={})
+    detail: dict[str, Any] = {"fresh_seconds": fresh.seconds, "fork_time_limit_s": limit}
+    try:
+        fork = probe.run_child(s.base(problem), f"{problem}-fork", fork=True)
+    except RunFailedError as error:
+        return Verdict("recorded", value=False, detail={**detail, "fork": str(error)}, note="the fork left no record.")
+    detail.update(fork_seconds=fork.seconds, fork_exit_code=fork.exit_code)
+    if fork.record.status != "ok" or fork.arrays is None:
+        return Verdict("recorded", value=False, detail=detail, note="the item fails in a fork.")
+    gap = distance(fresh.arrays.pred_test, fork.arrays.pred_test)
+    changed, held_against = s.beyond_noise(problem, gap)
+    detail.update(distance=gap, **held_against)
+    return Verdict("recorded", value=not changed, detail=detail)
+
+
+def seed(s: Session) -> Verdict:
+    """``seed_sensitive``: another model seed on the same inner folds gives other predictions."""
+    problem = s.first
+    base = s.direct(problem)
+    other = s.probe.fit(s.base(problem), seeds=lambda d: dataclasses.replace(d, model=d.model + 1, refit=d.refit + 1))
+    gap = distance(base.predict(), other.predict())
+    changed, held_against = s.beyond_noise(problem, gap)
+    return Verdict("recorded", value=changed, detail={"problem": problem, "distance": gap, **held_against})
+
+
+def _on(pred: Predictions, rows: Any) -> Predictions:
+    at = pred.index.get_indexer(rows)
+    return Predictions(np.asarray(pred.values)[at], kind=pred.kind, index=rows)
+
+
+def joint_prediction(s: Session) -> Verdict:
+    """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
+    problem = s.first
+    direct = s.direct(problem)
+    full = direct.predict()
+    repeat = distance(full, direct.predict())
+    n = len(full.index)
+    gaps: dict[str, float] = {}
+    batches = {"half": np.arange(0, n, 2), "reversed": np.arange(n)[::-1], "tenth": np.arange(0, n, 10)}
+    for name, rows in batches.items():
+        part = direct.predict(rows)
+        gaps[name] = distance(_on(full, part.index), part)
+    try:
+        singles = [direct.predict(np.array([k])) for k in range(0, n, max(n // 8, 1))]
+        gaps["single_rows"] = max(distance(_on(full, one.index), one) for one in singles)
+    except Exception as error:
+        gaps["single_rows"] = float("nan")
+        note = f"a single row cannot be predicted: {type(error).__name__}."
+    else:
+        note = ""
+    worst = float(np.nanmax(list(gaps.values())))
+    detail = {"problem": problem, "distances": gaps, "repeat_noise": repeat}
+    return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
+
+
+def column_names(s: Session) -> Verdict:
+    """``uses_column_names``: other column names in another column order change the predictions by more than
+    another seed replicate does.
+    """
+    problem = s.first
+    runs = []
+    for columns in (False, True):
+        change = toys.renamed(s.frame(problem), columns=columns)
+        name = f"toy_{problem}_{'renamed' if columns else 'reordered'}"
+        task = s.task(name, lambda c=change: c.frame, problem, splits=change.splits)
+        runs.append(s.probe.run(task, f"{problem}-{'renamed' if columns else 'reordered'}").ok())
+    replicate = s.probe.run(s.base(problem), f"{problem}-replicate", seed_replicate=1).ok()
+    between_seeds = distance(s.first_run(problem).arrays.pred_test, replicate.arrays.pred_test)
+    gap = distance(runs[0].arrays.pred_test, runs[1].arrays.pred_test)
+    changed, held_against = s.beyond_noise(problem, gap)
+    detail = {"problem": problem, "distance": gap, **held_against, "distance_between_seed_replicates": between_seeds}
+    note = "both runs have the rows in the same other order, so only the columns differ."
+    return Verdict("recorded", value=changed and gap > between_seeds, detail=detail, note=note)
+
+
+# -------------------------------------------------------------------------------------------------- large tier
+def time_limit(s: Session) -> Verdict:
+    """With a short budget the fit ends as ``ok`` or ``graceful_time_limit`` before its deadline."""
+    task = s.large()
+    budget = Budget(fit_s=s.short_budget_s, predict_s=s.probe.budget.predict_s, setup_s=s.probe.budget.setup_s)
+    over = deadline(s.short_budget_s)
+    detail, late = {}, []
+    for config in dict.fromkeys((s.probe.config, *s.limit_configs)):
+        probe = dataclasses.replace(s.probe, config=config, timeout_s=over + budget.setup_s + 600.0, _runs={})
+        try:
+            run = probe.run_child(task, f"time-limit-c{config}", budget=budget)
+        except RunFailedError as error:
+            detail[f"c{config}"] = {"outcome": "no record", "error": str(error)}
+            late.append(config)
+            continue
+        cause = None if run.record.failure is None else run.record.failure.exit_cause
+        parts = {} if run.record.failure is None else run.record.failure.budget_use.get("parts", {})
+        fit_s = run.record.timing.fit_s if run.record.timing is not None else parts.get("fit")
+        detail[f"c{config}"] = {"outcome": cause or "ok", "fit_s": fit_s, "budget_s": s.short_budget_s}
+        if cause not in (None, "graceful_time_limit") or (fit_s is not None and fit_s > over):
+            late.append(config)
+    detail["deadline_s"] = over
+    if late:
+        return Verdict("fail", detail=detail, note=f"configs {late} do not end in time or end with another failure.")
+    return Verdict("pass", detail=detail)
+
+
+def _limit_frames(settings: MethodSettings, problem: str) -> dict[str, Callable[[float], tuple[pd.DataFrame, str]]]:
+    """Per declared size limit, a function from a multiple of the limit to a toy frame of that size."""
+    frames: dict[str, Callable[[float], tuple[pd.DataFrame, str]]] = {}
+    folds = toys.FOLDS
+    if settings.max_rows:
+        frames["max_rows"] = lambda m: (
+            toys.toy_frame(problem, rows=int(m * settings.max_rows) * folds // (folds - 1), seed=21),
+            problem,
+        )
+    if settings.max_features:
+        frames["max_features"] = lambda m: (
+            toys.toy_frame(problem, rows=1_500, features=max(int(m * settings.max_features) - 4, 0), seed=22),
+            problem,
+        )
+    if settings.max_cells:
+        width = min(settings.max_features or 100, 100)
+        rows = settings.max_cells // width
+        frames["max_cells"] = lambda m: (
+            toys.toy_frame(problem, rows=int(m * rows) * folds // (folds - 1), features=width - 4, seed=23),
+            problem,
+        )
+    if settings.max_classes and (settings.problem_types is None or "multiclass" in settings.problem_types):
+        frames["max_classes"] = lambda m: (
+            toys.toy_frame("multiclass", rows=max(1_500, 60 * int(m * settings.max_classes)), seed=24,
+                           classes=int(m * settings.max_classes)),
+            "multiclass",
+        )  # fmt: skip
+    return frames
+
+
+def limits(s: Session) -> Verdict:
+    """A fit at each declared size limit finishes within budget and memory; one above it is recorded."""
+    frames = _limit_frames(s.settings, s.first)
+    if not frames:
+        return Verdict("skip", note="the method declares no size limit.")
+    detail, broken = {}, []
+    for name, make in frames.items():
+        entry: dict[str, Any] = {"limit": getattr(s.settings, name)}
+        for label, multiple in (("at", 1.0), ("above", 1.25)):
+            frame, problem = make(multiple)
+            task = s.task(f"limit_{name}_{label}", lambda f=frame: f, problem)
+            try:
+                run = s.probe.run_child(task, f"limit-{name}-{label}")
+            except RunFailedError as error:
+                entry[label] = {"outcome": "no record", "error": str(error)}
+            else:
+                cause = None if run.record.failure is None else run.record.failure.exit_cause
+                peak = None if run.record.resources is None else run.record.resources.peak_memory_gb
+                entry[label] = {"outcome": cause or "ok", "seconds": run.seconds, "peak_memory_gb": peak}
+        if entry["at"]["outcome"] != "ok":
+            broken.append(name)
+        detail[name] = entry
+    if broken:
+        return Verdict("fail", detail=detail, note=f"a fit at the declared limit fails for {broken}.")
+    fine = [name for name, entry in detail.items() if entry["above"]["outcome"] == "ok"]
+    note = f"a fit above the limit is fine for {fine}: review the limit." if fine else ""
+    return Verdict("pass", detail=detail, note=note)
+
+
+def inference_profile(s: Session) -> Verdict:
+    """The seconds of a prediction at batch sizes 1, 100, 1,000 and all test rows."""
+    direct = s.probe.fit(s.large())
+    n = len(direct.test)
+    profile: dict[str, float] = {}
+    for size in (*BATCH_SIZES, n):
+        if size > n:
+            continue
+        times = []
+        for _ in range(1 if size == n else 5):
+            started = time.perf_counter()
+            direct.predict(np.arange(size))
+            times.append(time.perf_counter() - started)
+        profile["full" if size == n else str(size)] = statistics.median(times)
+    return Verdict("recorded", value=profile, detail={"test_rows": n, "task": s.large().name})
+
+
+def memory(s: Session) -> Verdict:
+    """The peak memory of one run at the row budget, next to what the method estimated."""
+    run = s.probe.run_child(s.large(), "large").ok()
+    resources = run.record.resources
+    value = {
+        "peak_memory_gb": resources.peak_memory_gb,
+        "peak_gpu_memory_gb": resources.peak_gpu_memory_gb,
+        "memory_estimate_gb": resources.memory_estimate_gb,
+        "gpu_memory_estimate_gb": resources.gpu_memory_estimate_gb,
+    }
+    detail = {"task": s.large().name, "fit_rows": run.record.data.n_fit_rows, "machine_memory_gb": resources.memory_gb}
+    if resources.memory_estimate_gb is None:
+        return Verdict("recorded", value=value, detail=detail, note="the method reported no memory estimate.")
+    # The peak is of the whole item: the process, the data and every model in memory at one time.
+    detail["estimate_over_peak"] = resources.memory_estimate_gb / max(resources.peak_memory_gb, 1e-9)
+    return Verdict("recorded", value=value, detail=detail)
+
+
+def contamination(s: Session) -> Verdict:
+    """Gate: the published column order of a test table of the release buys the model nothing.
+
+    The probe of :mod:`tabarena.tools.audit_contamination` on the plain tasks of the session's release
+    (:func:`tabarena.certify.contamination.probe_release`). It fits the model class of the registry, so a method
+    that is no model of the registry is skipped. A session without a release has nothing to probe, which is an
+    error and passes no gate.
+    """
+    from tabarena.certify.contamination import probe_release
+    from tabarena.tools.audit_contamination import resolve_model
+
+    if s.release is None:
+        return Verdict("error", note="the tier probes the tasks of a release: name one")
+    try:
+        resolve_model(s.probe.method)
+    except ValueError:
+        return Verdict("skip", note="the probe fits a model class of the registry, which this method is not")
+    status, detail, note = probe_release(
+        s.probe.method, s.release, store=s.release_store, datasets=s.datasets, **s.contamination_options
+    )
+    return Verdict(status, value=detail["failed"], detail=detail, note=note)
+
+
+CHECKS: tuple[Check, ...] = (
+    Check("ignores_test_labels", "gate", "fast", ignores_test_labels, "test labels do not reach the predictions"),
+    Check("validation_report", "gate", "fast", validation_report, "validation predictions are held out"),
+    Check("weights", "gate", "fast", weights, "declared weight use is real"),
+    Check("metric_in_fit", "gate", "fast", metric_in_fit, "the task metric is called on validation rows only"),
+    Check("fitted_state", "gate", "fast", fitted_state, "the fitted state grows only as declared"),
+    Check("warmup", "gate", "fast", warmup, "timed phases import nothing new"),
+    Check("pinned_files", "gate", "fast", pinned_files, "fetched files are pinned"),
+    Check("outbound_calls", "gate", "fast", outbound_calls, "fit and predict call a host only as declared"),
+    Check("element_suites", "gate", "fast", element_suites, "named elements pass their suites"),
+    Check(
+        "fit_without_validation", "gate", "fast", fit_without_validation, "a fit without validation trains as stated"
+    ),
+    Check("fork_safe", "property", "fast", forked_start, "a forked item predicts like a fresh one"),
+    Check("seed_sensitive", "property", "fast", seed, "the model seed changes predictions"),
+    Check("predicts_rows_jointly", "property", "fast", joint_prediction, "a prediction depends on its batch"),
+    Check("uses_column_names", "property", "fast", column_names, "column names or order change predictions"),
+    Check("time_limit", "gate", "large", time_limit, "a short budget ends the fit in time"),
+    Check("limits", "gate", "large", limits, "a fit at each declared limit works"),
+    Check("inference_profile", "property", "large", inference_profile, "prediction seconds by batch size"),
+    Check("memory", "property", "large", memory, "peak memory at the row budget, next to the method's estimate"),
+    Check(
+        "contamination",
+        "gate",
+        "contamination",
+        contamination,
+        "the published column order of a test table buys nothing",
+    ),
+)
+"""Every check, in the order a certificate lists them."""
+
+
+def run_check(check: Check, session: Session) -> Result:
+    """Run one check; a run it needs that fails, or an exception, gives the status ``error``."""
+    started = time.perf_counter()
+    try:
+        verdict = check.run(session)
+    except RunFailedError as error:
+        verdict = Verdict("error", note=str(error))
+    except Exception as error:
+        tail = "".join(traceback.format_exception(type(error), error, error.__traceback__))[-2_000:]
+        verdict = Verdict("error", note=f"{type(error).__name__}: {error}", detail={"traceback": tail})
+    return Result(
+        name=check.name,
+        kind=check.kind,
+        tier=check.tier,
+        status=verdict.status,
+        value=verdict.value,
+        detail=verdict.detail,
+        note=verdict.note,
+        seconds=time.perf_counter() - started,
+    )
