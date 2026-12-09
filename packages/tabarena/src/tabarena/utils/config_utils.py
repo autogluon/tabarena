@@ -29,20 +29,20 @@ from typing import TYPE_CHECKING, Literal
 
 from autogluon.core.searcher.local_random_searcher import LocalRandomSearcher
 
-from tabarena.benchmark.experiment import (
-    AGModelBagExperiment,
-    AGModelExperiment,
-    AGModelOuterExperiment,
-    ExternalSystemExperiment,
-)
-from tabarena.benchmark.validation_protocol import DEFAULT_SEED_BLOCK_SIZE
-
+# The experiment classes are imported where an experiment is built, so reading a search space
+# (the config list of a model) loads no module of the legacy run path.
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from autogluon.core.models import AbstractModel
 
     from tabarena.benchmark.exec_models.external import ExternalSystemModel
+    from tabarena.benchmark.experiment import (
+        AGModelBagExperiment,
+        AGModelExperiment,
+        AGModelOuterExperiment,
+        ExternalSystemExperiment,
+    )
     from tabarena.benchmark.validation_protocol import ValidationProtocol
 
 AddSeed = Literal["static", "fold-wise", "fold-config-wise", "config-wise"]
@@ -496,6 +496,8 @@ def _apply_seed_to_bag_configs(
         if validation_protocol is not None:
             seed_block = validation_protocol.num_bag_folds * validation_protocol.num_bag_sets
         else:
+            from tabarena.benchmark.validation_protocol import DEFAULT_SEED_BLOCK_SIZE
+
             seed_block = DEFAULT_SEED_BLOCK_SIZE
         offset_between_configs = seed_block if vary_seed_across_folds else 1
         return [
@@ -541,6 +543,8 @@ def generate_bag_experiments(
         configs = [add_fold_fitting_strategy(config, fold_fitting_strategy=fold_fitting_strategy) for config in configs]
     if validation_protocol is not None:
         kwargs["validation_protocol"] = validation_protocol
+
+    from tabarena.benchmark.experiment import AGModelBagExperiment
 
     def build_experiment(name: str, config: dict) -> AGModelBagExperiment:
         return AGModelBagExperiment(
@@ -589,6 +593,8 @@ def generate_holdout_experiments(
     """
     extra_model_hyperparameters = extra_model_hyperparameters or {}
 
+    from tabarena.benchmark.experiment import AGModelExperiment
+
     def build_experiment(name: str, config: dict) -> AGModelExperiment:
         overlapping = set(extra_model_hyperparameters).intersection(config)
         assert not overlapping, f"extra_model_hyperparameters overlap with model hyperparameters: {overlapping}"
@@ -633,6 +639,8 @@ def generate_outer_experiments(
     """
     extra_model_hyperparameters = extra_model_hyperparameters or {}
 
+    from tabarena.benchmark.experiment import AGModelOuterExperiment
+
     def build_experiment(name: str, config: dict) -> AGModelOuterExperiment:
         model_hyperparameters = {k: v for k, v in config.items() if k not in ("ag_args", "ag_args_ensemble")}
         overlapping = set(extra_model_hyperparameters).intersection(model_hyperparameters)
@@ -676,6 +684,7 @@ def generate_system_experiments(
     experiment ``{name_root}{name_suffix}`` (``name_root`` is the generator's ``name``).
     ``method_kwargs`` are extra system arguments shared across configs.
     """
+    from tabarena.benchmark.experiment import ExternalSystemExperiment
 
     def build_experiment(name: str, config: dict) -> ExternalSystemExperiment:
         system_hyperparameters = {k: v for k, v in config.items() if k not in ("ag_args", "ag_args_ensemble")}

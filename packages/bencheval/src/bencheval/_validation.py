@@ -1,168 +1,64 @@
+"""The checks of :mod:`bencheval.schema` as methods of the evaluator, and the fill-in of missing results."""
+
 from __future__ import annotations
 
 import copy
 
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
+
+from .schema import ResultsSchema, check_dense, check_error, check_results
 
 
 class ResultsValidationMixin:
-    """Data validation, cleaning and fill-in for results frames (mixed into BenchmarkEvaluator)."""
+    """Checks, cleaning and fill-in for results frames (mixed into :class:`BenchmarkEvaluator`)."""
 
-    def verify_data(self, data: pd.DataFrame):
-        assert isinstance(data, pd.DataFrame)
-        data_columns = list(data.columns)
-        data_columns_set = set(data_columns)
-        assert len(data_columns) == len(data_columns_set)
+    def results_schema(self) -> ResultsSchema:
+        """The column names of the evaluator as a :class:`~bencheval.schema.ResultsSchema`."""
+        return ResultsSchema(
+            method=self.method_col,
+            task=self.task_col,
+            error=self.error_col,
+            seed=self.seed_column,
+            numeric=tuple(self.columns_to_agg_extra),
+            groupby=tuple(self.task_groupby_columns[1:]),
+        )
 
-        missing_columns = []
-        present_columns = []
-        for c in self.columns_to_agg:
-            if c not in data_columns_set:
-                missing_columns.append(c)
-            else:
-                present_columns.append(c)
-        for c in self.groupby_columns:
-            if c not in data_columns_set:
-                missing_columns.append(c)
-            else:
-                present_columns.append(c)
-        if self.seed_column is not None:
-            if self.seed_column not in data_columns_set:
-                missing_columns.append(self.seed_column)
-            else:
-                present_columns.append(self.seed_column)
+    def verify_data(self, data: pd.DataFrame) -> None:
+        """Hold ``data`` against the results contract (:func:`bencheval.schema.check_results`).
 
-        required_columns = self.groupby_columns + self.columns_to_agg
-        if self.seed_column is not None:
-            required_columns.append(self.seed_column)
-        unused_columns = [d for d in data_columns if d not in required_columns]
+        Raises:
+            SchemaError: A column is missing, a key is empty or occurs twice, a numeric column is not numeric
+                or has a missing value, an error is negative, or a method lacks a task.
+        """
+        check_results(data, self.results_schema())
 
-        if missing_columns:
-            index_names = data.index.names
-            missing_in_index = []
-            for index_name in index_names:
-                if index_name in missing_columns:
-                    missing_in_index.append(index_name)
-            if missing_in_index:
-                msg_extra = (
-                    "Columns exist in the index that are required to be columns! "
-                    "\n\tEnsure you reset your index to make these columns available: `data = data.reset_index()`\n"
-                )
-            else:
-                msg_extra = ""
-            raise ValueError(
-                f"{msg_extra}"
-                f"Missing required columns:"
-                f"\n\tMissing columns ({len(missing_columns)}): {missing_columns}"
-                f"\n\tExisting columns ({len(present_columns)}): {present_columns}"
-                f"\n\tUnused columns ({len(unused_columns)}): {unused_columns}"
-                f"\n\tIndex names ({len(index_names)}): {index_names}",
-            )
+    def verify_data_is_dense(self, data: pd.DataFrame) -> None:
+        """Hold that every method has a row for every task and seed.
 
-        for c in self.groupby_columns:
-            assert data[c].isnull().sum() == 0, f"groupby column {c!r} contains NaN!"
-        for c in self.columns_to_agg:
-            assert is_numeric_dtype(data[c]), "aggregation columns must be numeric!"
-        for c in self.columns_to_agg:
-            if data[c].isnull().sum() != 0:
-                invalid_samples = data[data[c].isnull()]
+        Raises:
+            SchemaError: A method lacks a task or a seed of one.
+        """
+        check_dense(data, self.results_schema())
 
-                raise AssertionError(
-                    f"Column {c} should not contain null values. "
-                    f"Found {data[c].isnull().sum()}/{len(data)} null values! "
-                    f"Invalid samples:\n{invalid_samples.head(100).to_markdown()}",
-                )
+    def verify_error(self, data: pd.DataFrame) -> None:
+        """Hold that no error is negative.
 
-        # TODO: Check no duplicates
-        len_data = len(data)
-        unique_val_columns = [self.task_col, self.method_col]
-        if self.seed_column is not None:
-            unique_val_columns.append(self.seed_column)
-        len_data_dedupe = len(data.drop_duplicates(unique_val_columns))
-        assert len_data == len_data_dedupe
-
-        self.verify_data_is_dense(data=data)
-        self.verify_error(data=data)
-
-    def verify_data_is_dense(self, data: pd.DataFrame):
-        methods = list(data[self.method_col].unique())
-        num_methods = len(methods)
-        # FIXME: seed_column
-        datasets = list(data[self.task_col].unique())
-        num_datasets = len(datasets)
-
-        task_cols = self.get_task_groupby_cols(include_seed_col=True)
-        unique_tasks = data[task_cols].drop_duplicates().reset_index(drop=True)
-
-        unique_seeds_per_dataset = unique_tasks[self.task_col].value_counts()
-        num_tasks = unique_seeds_per_dataset.sum()
-        valid_tasks_per_method = data[self.method_col].value_counts()
-        valid_methods_per_dataset = data[self.task_col].value_counts()
-        valid_methods_per_task = data[task_cols].value_counts()
-        invalid_tasks_per_method = (-valid_tasks_per_method + num_tasks).sort_values(ascending=False)
-        invalid_methods_per_dataset = (
-            -valid_methods_per_dataset + valid_methods_per_dataset.index.map(unique_seeds_per_dataset) * num_methods
-        ).sort_values(ascending=False)
-        invalid_methods_per_task = (-valid_methods_per_task + num_methods).sort_values(ascending=False)
-
-        if (invalid_tasks_per_method != 0).any():
-            invalid_tasks_per_method_filtered = invalid_tasks_per_method[invalid_tasks_per_method != 0]
-            invalid_methods_per_dataset_filtered = invalid_methods_per_dataset[invalid_methods_per_dataset != 0]
-            invalid_methods_per_task_filtered = invalid_methods_per_task[invalid_methods_per_task != 0]
-            num_invalid_results = invalid_tasks_per_method.sum()
-            # num_invalid_tasks = invalid_methods_per_task_filtered.sum()
-
-            df_experiments_dense = unique_tasks.merge(
-                pd.Series(data=methods, name=self.method_col),
-                how="cross",
-            )
-            experiment_cols = [*task_cols, self.method_col]
-            overlap = pd.merge(
-                df_experiments_dense, data[experiment_cols], on=experiment_cols, how="left", indicator="exist"
-            )
-            df_missing_experiments = (
-                overlap[overlap["exist"] == "left_only"][experiment_cols]
-                .sort_values(by=experiment_cols)
-                .reset_index(drop=True)
-            )
-
-            with pd.option_context("display.max_rows", None, "display.max_columns", None, "display.width", 1000):
-                if len(df_missing_experiments) <= 500:
-                    print(f"\nFailed Experiments ({len(df_missing_experiments)}):")
-                    print(df_missing_experiments)
-                print("\nMethods sorted by failure count:")
-                print(invalid_tasks_per_method_filtered)
-                print("\nDatasets sorted by failure count:")
-                print(invalid_methods_per_dataset_filtered)
-            # missing results
-            raise AssertionError(
-                f"Missing results for some methods. Ensure that all methods have results for all tasks.\n"
-                f"If failures exist, fill missing values before passing into this method.\n"
-                f"{len(invalid_tasks_per_method_filtered)}/{num_methods} methods with missing tasks. {num_invalid_results} missing results.\n"
-                f"{len(invalid_methods_per_dataset_filtered)}/{num_datasets} datasets with missing methods.\n"
-                f"{len(invalid_methods_per_task_filtered)}/{num_tasks} tasks with missing methods.\n"
-                f"Methods sorted by failure count:\n"
-                f"{invalid_tasks_per_method_filtered}",
-            )
-
-    def verify_error(self, data: pd.DataFrame):
-        min_error = data[self.error_col].min()
-        if min_error < 0:
-            data_invalid = data[data[self.error_col] < 0]
-            num_invalid = len(data_invalid)
-            raise ValueError(
-                f"Found {num_invalid} rows where {self.error_col} is less than 0! Error can never be less than 0. "
-                f"Ensure your error is computed correctly."
-                f"\nMinimum value found: {min_error}"
-                f"\nSometimes floating point precision can result in a tiny negative value. "
-                f"You can fix this by doing: data['{self.error_col}'] = data['{self.error_col}'].clip(lower=0)",
-            )
+        Raises:
+            SchemaError: The error column has a value below 0.
+        """
+        check_error(data, self.results_schema())
 
     def clean_data(
         self,
         data: pd.DataFrame,
     ) -> pd.DataFrame:
+        """A copy of ``data`` whose errors between ``negative_error_threshold`` and 0 are set to 0.
+
+        An error just below 0 is a rounding artefact of the metric.
+
+        Raises:
+            SchemaError: An error is below the threshold.
+        """
         data = copy.deepcopy(data)
         min_error = data[self.error_col].min()
         if min_error < 0:

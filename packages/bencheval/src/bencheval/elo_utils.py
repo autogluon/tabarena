@@ -1,9 +1,20 @@
+"""Elo ratings of methods from their results on tasks.
+
+A battle is two methods on the same task and split: the lower error wins, equal errors tie. The ratings are
+the maximum-likelihood fit of the Bradley-Terry model to the battles, on the Elo scale: a difference of
+``SCALE`` (400) points is odds of 10 to 1. Every task has a total weight of 1, however many splits it has.
+
+:class:`EloHelper` fits the model in two ways that give the same ratings. With every method on every task it
+reads each method's win total off its ranks, at a cost linear in the number of methods. Otherwise it builds
+the table of battles and fits a logistic regression on it. Confidence intervals come from a bootstrap that
+resamples tasks.
+"""
+
 from __future__ import annotations
 
 import logging
 import math
 import os
-from collections import defaultdict
 
 import numpy as np
 import pandas as pd
@@ -79,17 +90,39 @@ def use_fast_elo() -> bool:
 
 
 class EloHelper:
+    """Elo from results or from battles.
+
+    Args:
+        method_col: The column that names the method.
+        task_col: The column that names the task.
+        error_col: The error column; lower is better.
+        split_col: The column that tells the runs of one task apart; battles are paired within a task and
+            split, and every task has a total weight of 1 however many splits it has.
+        tie_tol: Two errors tie when they differ by at most this share of the larger one. 0 ties only
+            equal errors.
+        solver_tol: The tolerance of the fit on battles. :func:`elo_solver_tol` when ``None``.
+
+    Raises:
+        ValueError: ``tie_tol`` is not in [0, 1).
+    """
+
     def __init__(
         self,
         method_col: str = "method",
         task_col: str = "task",
         error_col: str = "metric_error",
         split_col: str | None = None,
+        tie_tol: float = 0.0,
+        solver_tol: float | None = None,
     ):
+        if tie_tol < 0 or tie_tol >= 1:
+            raise ValueError(f"tie_tol is a share of the larger error in [0, 1), not {tie_tol}.")
         self.method_col = method_col
         self.task_col = task_col
         self.error_col = error_col
         self.split_col = split_col
+        self.tie_tol = float(tie_tol)
+        self.solver_tol = solver_tol
 
         self.method_1 = f"{self.method_col}_1"
         self.method_2 = f"{self.method_col}_2"
@@ -133,8 +166,7 @@ class EloHelper:
         if len(wide) < 2:
             raise ValueError(f"The rank path needs at least two methods to compare, got {len(wide)}.")
 
-        n_methods = len(wide)
-        wins_per_unit = n_methods - wide.rank(axis=0, method="average", ascending=True).to_numpy()
+        wins_per_unit = self._wins_per_unit(wide)
 
         units = wide.columns
         tasks = units.to_numpy() if self.split_col is None else units.get_level_values(self.task_col).to_numpy()
@@ -146,6 +178,31 @@ class EloHelper:
         unit_to_task = np.zeros((len(task_of_unit), n_tasks))
         unit_to_task[np.arange(len(task_of_unit)), task_of_unit] = 1.0
         return wide.index, (wins_per_unit * weights) @ unit_to_task
+
+    def _wins_per_unit(self, wide: pd.DataFrame) -> np.ndarray:
+        """The games each method wins on each unit, with half a game per tie; shape ``(n_methods, n_units)``.
+
+        Without a tie tolerance this is ``n_methods - rank`` with averaged ranks. With one, the methods a
+        method ties with are those within the tolerance of its error, which is no longer a ranking: A can tie
+        with B and B with C while A beats C. The count is then taken per method from the sorted errors.
+        """
+        n_methods = len(wide)
+        if self.tie_tol == 0:
+            return n_methods - wide.rank(axis=0, method="average", ascending=True).to_numpy()
+        errors = wide.to_numpy(dtype=float)
+        wins = np.empty_like(errors)
+        for unit in range(errors.shape[1]):
+            column = errors[:, unit]
+            ordered = np.sort(column)
+            # the errors that tie with e are those in [e * (1 - tol), e / (1 - tol)]
+            not_worse = np.searchsorted(ordered, column / (1 - self.tie_tol), side="right")
+            better = np.searchsorted(ordered, column * (1 - self.tie_tol), side="left")
+            wins[:, unit] = (n_methods - not_worse) + 0.5 * (not_worse - better - 1)
+        return wins
+
+    def _solver_tol(self) -> float:
+        """The tolerance of the fit on battles: the one given, or :func:`elo_solver_tol`."""
+        return elo_solver_tol() if self.solver_tol is None else self.solver_tol
 
     def can_compute_elo_from_ranks(self, results_per_task: pd.DataFrame) -> bool:
         """Whether the rank path applies: at least two methods, no duplicate or missing units."""
@@ -278,7 +335,7 @@ class EloHelper:
                     f"comparison to fit."
                 )
 
-            lr = LogisticRegression(fit_intercept=False, max_iter=max_iter, C=1e6, tol=elo_solver_tol())
+            lr = LogisticRegression(fit_intercept=False, max_iter=max_iter, C=1e6, tol=self._solver_tol())
             lr.fit(X, Y, sample_weight=sample_weight)
             coef = lr.coef_[0]
             # map coef -> ELO
@@ -322,7 +379,7 @@ class EloHelper:
                     models=models,
                 )
             else:
-                lr = LogisticRegression(fit_intercept=False, max_iter=max_iter, C=1e6, tol=elo_solver_tol())
+                lr = LogisticRegression(fit_intercept=False, max_iter=max_iter, C=1e6, tol=self._solver_tol())
                 lr.fit(X, Y, sample_weight=sample_weight)
                 elo_scores = SCALE * lr.coef_[0] + INIT_RATING
 
@@ -502,6 +559,11 @@ class EloHelper:
         return df[df.median().sort_values(ascending=False).index]
 
     def calc_battle_outcome(self, error_1: float, error_2: float) -> str:
+        """Who wins a battle: ``"1"``, ``"2"`` or ``"tie"``. The lower error wins, and two errors within the tie
+        tolerance of each other tie.
+        """
+        if self.tie_tol > 0 and abs(error_1 - error_2) <= self.tie_tol * max(abs(error_1), abs(error_2)):
+            return "tie"
         if error_1 < error_2:
             winner = "1"
         elif error_1 > error_2:
@@ -516,6 +578,21 @@ class EloHelper:
         frameworks: list[str] | None = None,
         datasets: list[str] | None = None,
     ) -> pd.DataFrame:
+        """The table of battles: one row per pair of methods on each task and split.
+
+        Args:
+            results_df: Results with the method, task and error columns, and the split column when one is set.
+            frameworks: Keep only these methods; all when ``None``.
+            datasets: Keep only these tasks; all when ``None``.
+
+        Returns:
+            The columns ``<method>_1``, ``<method>_2``, ``winner`` (``"1"``, ``"2"`` or ``"tie"``), the task,
+            ``weight`` (1 divided by the number of splits of the task) and the split column when one is set.
+            Each pair occurs once per task and split.
+
+        Raises:
+            AssertionError: A method has more than one row for a task and split.
+        """
         # Keep only needed columns (+ split if available)
         cols = [self.method_col, self.task_col, self.error_col]
         if self.split_col is not None:
@@ -605,6 +682,22 @@ class EloHelper:
         SCALE: int = 400,
         show_process: bool = True,
     ) -> pd.DataFrame:
+        """The Elo ratings of ``BOOTSTRAP_ROUNDS`` resamples of the tasks, fitted on battles.
+
+        Args:
+            battles: The output of :meth:`convert_results_to_battles`.
+            seed: The seed of the task resampling.
+            calibration_framework: A method whose rating is fixed in every round; none when ``None``.
+            calibration_elo: The rating of that method; ``INIT_RATING`` when ``None``.
+            INIT_RATING: The rating the mean of the methods is set to without a calibration method.
+            BOOTSTRAP_ROUNDS: The number of resamples.
+            SCALE: The rating difference that is odds of 10 to 1.
+            show_process: Show a progress bar.
+
+        Returns:
+            One row per round and one column per method, with the columns ordered by median rating, highest
+            first.
+        """
         rng = np.random.default_rng(seed=seed)
         return self.get_bootstrap_result(
             battles=battles,
@@ -672,192 +765,6 @@ class EloHelper:
 
         df = pd.DataFrame(rows)
         return df[df.median().sort_values(ascending=False).index]
-
-    def compute_elo_rating_dataset_contributon(
-        self,
-        results_ranked_fillna_df: pd.DataFrame,
-        seed: int = 0,
-        calibration_framework=None,
-        calibration_elo=None,
-        INIT_RATING: float = 1000,
-        SCALE: int = 400,
-    ) -> pd.DataFrame:
-        datasets = list(results_ranked_fillna_df[self.task_col].unique())
-        battles = self.convert_results_to_battles(results_ranked_fillna_df, datasets=datasets)
-
-        rng = np.random.default_rng(seed=seed)
-        bootstrap_elo_lu = self.get_bootstrap_result(
-            battles=battles,
-            func_compute_elo=self.compute_mle_elo,
-            num_round=None,
-            rng=rng,
-            func_kwargs={
-                "INIT_RATING": INIT_RATING,
-                "SCALE": SCALE,
-                "calibration_framework": calibration_framework,
-                "calibration_elo": calibration_elo,
-            },
-        )
-
-        bars = pd.DataFrame(
-            dict(
-                rating=bootstrap_elo_lu.quantile(0.5),
-            )
-        ).sort_values("rating", ascending=False)
-
-        elo_impact_by_dataset_list = []
-        for dataset_to_skip in datasets:
-            battles_w_dataset_removed = battles[battles[self.task_col] != dataset_to_skip]
-            bootstrap_elo_lu_w_dataset_removed = self.get_bootstrap_result(
-                battles=battles_w_dataset_removed,
-                func_compute_elo=self.compute_mle_elo,
-                num_round=None,
-                rng=rng,
-                func_kwargs={
-                    "INIT_RATING": INIT_RATING,
-                    "SCALE": SCALE,
-                    "calibration_framework": calibration_framework,
-                    "calibration_elo": calibration_elo,
-                },
-            )
-            bars_by_dataset = pd.DataFrame(
-                dict(
-                    rating=bootstrap_elo_lu_w_dataset_removed.quantile(0.5),
-                )
-            )
-
-            delta = bars["rating"] - bars_by_dataset["rating"]
-            delta.name = dataset_to_skip
-            elo_impact_by_dataset_list.append(delta)
-        return pd.concat(elo_impact_by_dataset_list, axis=1)
-
-    def get_rank_confidence(self, df: pd.DataFrame):
-        df = df.copy()
-        df = df.sort_values(by=["Arena Elo"], ascending=False)
-
-        elo_ratings = df["Arena Elo"].to_list()
-        uppers = df["upper"].to_list()
-        lowers = df["lower"].to_list()
-
-        ranks = []
-
-        cur_rank = 0
-        prev_lower = None
-        num_models = len(elo_ratings)
-        for i in range(num_models):
-            elo_ratings[i]
-            cur_upper = uppers[i]
-            cur_lower = lowers[i]
-            if prev_lower is None or cur_upper < prev_lower:
-                cur_rank = i + 1
-                prev_lower = cur_lower
-            ranks.append(cur_rank)
-
-        df["Rank"] = ranks
-
-        return df
-
-    def predict_win_rate(self, elo_ratings: dict, SCALE=400, BASE=10):
-        names = sorted(elo_ratings.keys())
-        wins = defaultdict(lambda: defaultdict(lambda: 0))
-        for a in names:
-            for b in names:
-                ea = 1 / (1 + BASE ** ((elo_ratings[b] - elo_ratings[a]) / SCALE))
-                wins[a][b] = ea
-                wins[b][a] = 1 - ea
-
-        data = {a: [wins[a][b] if a != b else np.nan for b in names] for a in names}
-
-        df = pd.DataFrame(data, index=names)
-        df.index.name = "model_a"
-        df.columns.name = "model_b"
-        return df.T
-
-    def compute_winrate_from_battles(self, battles) -> pd.Series:
-        framework_battle_counts = defaultdict(int)
-        framework_win_counts = defaultdict(float)
-        for f, win_val in [(self.method_1, "1"), (self.method_2, "2")]:
-            counts = battles[f].value_counts().to_dict()
-            win_counts = battles[[f, "winner"]].value_counts().reset_index()
-            win_counts["count"] = win_counts["count"].astype(float)
-            win_counts.loc[win_counts["winner"] == "tie", "count"] *= 0.5
-            win_counts = win_counts.loc[win_counts["winner"].isin([win_val, "tie"]), :]
-            win_counts = win_counts.drop(columns=["winner"]).groupby(f)["count"].sum().to_dict()
-            for framework in counts:
-                framework_battle_counts[framework] += counts[framework]
-            for framework in win_counts:
-                framework_win_counts[framework] += win_counts[framework]
-        framework_battle_counts = dict(framework_battle_counts)
-
-        results_wins = pd.Series(framework_win_counts, name="wins")
-        results_battles = pd.Series(framework_battle_counts, name="battles")
-        results_winrate = results_wins / results_battles
-        results_winrate.name = "winrate"
-        results_winrate.index.name = self.method_col
-        return results_winrate
-
-    def _fix_missing(self, df, missing_A, missing_B):
-        df = df.copy()
-        for b in missing_B:
-            if b not in df:
-                df[b] = 0
-        df = df.T
-        for a in missing_A:
-            if a not in df:
-                df[a] = 0
-        return df.T
-
-    def compute_pairwise_win_fraction(self, battles, max_num_models=30) -> pd.DataFrame:
-        unique_A = list(battles[self.method_1].unique())
-        unique_B = list(battles[self.method_2].unique())
-        missing_A = [b for b in unique_B if b not in unique_A]
-        missing_B = [a for a in unique_A if a not in unique_B]
-        unique_all = unique_A + missing_A
-        # Times each model wins as Model A
-        a_win_ptbl = pd.pivot_table(
-            battles[battles["winner"] == "1"], index=self.method_1, columns=self.method_2, aggfunc="size", fill_value=0
-        )
-
-        # Table counting times each model wins as Model B
-        b_win_ptbl = pd.pivot_table(
-            battles[battles["winner"] == "2"], index=self.method_1, columns=self.method_2, aggfunc="size", fill_value=0
-        )
-
-        # Table counting times each model wins as Model B
-        tie_ptbl = pd.pivot_table(
-            battles[battles["winner"] == "tie"],
-            index=self.method_1,
-            columns=self.method_2,
-            aggfunc="size",
-            fill_value=0,
-        )
-        tie_ptbl *= 0.5
-
-        # Table counting number of A-B pairs
-        num_battles_ptbl = pd.pivot_table(
-            battles, index=self.method_1, columns=self.method_2, aggfunc="size", fill_value=0
-        )
-
-        missing_A = unique_all
-        missing_B = unique_all
-        a_win_ptbl = self._fix_missing(df=a_win_ptbl, missing_A=missing_A, missing_B=missing_B)
-        b_win_ptbl = self._fix_missing(df=b_win_ptbl, missing_A=missing_A, missing_B=missing_B)
-        tie_missing_A = [a for a in unique_all if a not in tie_ptbl.index]
-        tie_missing_B = [b for b in unique_all if b not in tie_ptbl.columns]
-        tie_ptbl = self._fix_missing(df=tie_ptbl, missing_A=tie_missing_A, missing_B=tie_missing_B)
-        num_battles_ptbl = self._fix_missing(df=num_battles_ptbl, missing_A=missing_A, missing_B=missing_B)
-
-        # Computing the proportion of wins for each model as A and as B
-        # against all other models
-        row_beats_col_freq = (a_win_ptbl + b_win_ptbl.T + tie_ptbl + tie_ptbl.T) / (
-            num_battles_ptbl + num_battles_ptbl.T
-        )
-
-        # Arrange ordering according to proprition of wins
-        prop_wins = row_beats_col_freq.mean(axis=1).sort_values(ascending=False)
-        prop_wins = prop_wins[:max_num_models]
-        model_names = list(prop_wins.keys())
-        return row_beats_col_freq.loc[model_names, model_names]
 
     def _aggregate_battles_for_mle(self, battles: pd.DataFrame, BASE: int = 10):
         """Compress battles to two rows per unordered (A,B) pair for exact MLE equivalence.
@@ -940,86 +847,6 @@ class EloHelper:
         y = np.asarray(y_rows, dtype=float)
         sample_weight = np.asarray(sw_rows, dtype=float)
         return X, y, sample_weight, model_to_idx
-
-    def get_arena_leaderboard(self, bootstrap_elo_lu: pd.DataFrame, results_df: pd.DataFrame):
-        bars = (
-            pd.DataFrame(
-                dict(
-                    lower=bootstrap_elo_lu.quantile(0.025),
-                    rating=bootstrap_elo_lu.quantile(0.5),
-                    upper=bootstrap_elo_lu.quantile(0.975),
-                )
-            )
-            .reset_index(names="model")
-            .sort_values("rating", ascending=False)
-        )
-        bars["error_y"] = bars["upper"] - bars["rating"]
-        bars["error_y_minus"] = bars["rating"] - bars["lower"]
-        bars["rating_rounded"] = np.round(bars["rating"], 2)
-        battles = self.convert_results_to_battles(results_df=results_df)
-        from collections import defaultdict
-
-        framework_battle_counts = defaultdict(int)
-        framework_win_counts = defaultdict(float)
-        for f, win_val in [(self.method_1, "1"), (self.method_2, "2")]:
-            counts = battles[f].value_counts().to_dict()
-            win_counts = battles[[f, "winner"]].value_counts().reset_index()
-            win_counts["count"] = win_counts["count"].astype(float)
-            win_counts.loc[win_counts["winner"] == "tie", "count"] *= 0.5
-            win_counts = win_counts.loc[win_counts["winner"].isin([win_val, "tie"]), :]
-            win_counts = win_counts.drop(columns=["winner"]).groupby(f)["count"].sum().to_dict()
-            for framework in counts:
-                framework_battle_counts[framework] += counts[framework]
-            for framework in win_counts:
-                framework_win_counts[framework] += win_counts[framework]
-        framework_battle_counts = dict(framework_battle_counts)
-
-        def _get_95_ci(upper, lower):
-            return f"+{upper:.0f}/-{lower:.0f}"
-
-        leaderboard = bars.copy()
-        leaderboard["95% CI"] = [
-            _get_95_ci(upper, lower)
-            for upper, lower in zip(leaderboard["error_y"], leaderboard["error_y_minus"], strict=False)
-        ]
-        leaderboard["Arena Elo"] = np.round(leaderboard["rating"], 0).astype(int)
-        leaderboard["Battles"] = leaderboard["model"].map(framework_battle_counts)
-        leaderboard["Wins"] = np.round(leaderboard["model"].map(framework_win_counts), decimals=0).astype(int)
-        leaderboard["Winrate"] = np.round(leaderboard["Wins"] / leaderboard["Battles"], decimals=2)
-        leaderboard["Rank (Simple)"] = leaderboard["Arena Elo"].rank(method="min", ascending=False).astype(int)
-        leaderboard["Model"] = leaderboard["model"]
-        leaderboard = self.get_rank_confidence(df=leaderboard)
-
-        results_mean_agg = (
-            results_df[[self.method_col, "rank", "bestdiff", "loss_rescaled"]].groupby("framework").mean()
-        )
-        leaderboard["mean_rank"] = leaderboard["model"].map(results_mean_agg["rank"])
-        leaderboard["mean_bestdiff"] = leaderboard["model"].map(results_mean_agg["bestdiff"])
-        leaderboard["mean_loss_rescaled"] = leaderboard["model"].map(results_mean_agg["loss_rescaled"])
-
-        leaderboard["Rank Avg"] = np.round(leaderboard["mean_rank"], decimals=1)
-        leaderboard["Champ Delta %"] = np.round(leaderboard["mean_bestdiff"] * 100, decimals=1)
-        # leaderboard["Champ Delta % 2"] = np.round((1/(1 - leaderboard["mean_bestdiff"]) - 1) * 100, decimals=1)
-        leaderboard["Rescaled Acc"] = np.round(1 - leaderboard["mean_loss_rescaled"], decimals=2)
-        leaderboard["Elo"] = leaderboard["Arena Elo"]
-
-        leaderboard_print = leaderboard[
-            [
-                "Rank",
-                "Model",
-                "Elo",
-                "95% CI",
-                # "Battles",
-                # "Wins",
-                "Winrate",
-                "Rescaled Acc",
-                # "Rank Avg",
-                "Champ Delta %",
-                # "Champ Delta % 2",
-            ]
-        ]
-
-        return leaderboard, leaderboard_print
 
     def _precompute_pair_agg_for_bootstrap(
         self,
@@ -1165,7 +992,7 @@ class EloHelper:
             X_fit, Y_fit, sw_fit = X2, Y2, sw
 
         # Fit LR on the fixed design with per-draw weights
-        lr = LogisticRegression(fit_intercept=False, C=1e6, solver=solver, max_iter=max_iter, tol=elo_solver_tol())
+        lr = LogisticRegression(fit_intercept=False, C=1e6, solver=solver, max_iter=max_iter, tol=self._solver_tol())
         lr.fit(X_fit, Y_fit, sample_weight=sw_fit)
 
         # Map coefficients -> ELO

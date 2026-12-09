@@ -1,3 +1,5 @@
+"""The mean of a column per method with every task weighted equally."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

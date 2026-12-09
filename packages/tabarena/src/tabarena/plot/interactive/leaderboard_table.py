@@ -23,7 +23,7 @@ from tabarena.plot.interactive.leaderboard_explorer import (
     _VARIANT_LABELS,
     _parse_model,
 )
-from tabarena.website.website_format import TAG_SPECS, Constants, is_api, system_shade
+from tabarena.website.website_format import PARTIAL_TAG, TAG_SPECS, Constants, is_api, system_shade
 
 #: Family display name -> the symbol the website shows in its ``Type`` column.
 #: Mirrors ``constants.model_type_emoji`` in the leaderboard app.
@@ -203,6 +203,9 @@ def leaderboard_table_points(df_website_leaderboard: pd.DataFrame) -> pd.DataFra
                 pd.to_numeric(df[column], errors="coerce").to_numpy() if column in df.columns else pd.NA
             )
     points["elo_ci"] = df["Elo 95% CI"].to_numpy() if "Elo 95% CI" in df.columns else None
+    # A row computed on a part of the table's datasets says so in its name (`website_format.partial_tag`).
+    tagged = [PARTIAL_TAG.search(str(model)) for model in df["Model"]]
+    points["datasets"] = [f"{found.group(1)} of {found.group(2)}" if found else None for found in tagged]
 
     imputed_pct = pd.to_numeric(points.get("imputed_pct"), errors="coerce").fillna(0.0)
     points["imputed_pct"] = imputed_pct.to_numpy()

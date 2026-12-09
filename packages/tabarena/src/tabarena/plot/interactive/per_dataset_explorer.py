@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from bencheval.metrics import improvability_per_task, rank_per_task
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.plot.interactive._explorer_shared import render_explorer_html
 from tabarena.plot.interactive._per_dataset_template import PER_DATASET_TEMPLATE
@@ -235,9 +236,8 @@ def per_dataset_points(results_per_split: pd.DataFrame) -> pd.DataFrame:
     over the splits; ``infer_s`` is ``NaN`` when the results carry no ``time_infer_s``.
     """
     df = measured_results(results_per_split)
-    best_per_split = df.groupby(["dataset", "fold"])["metric_error"].transform("min")
-    df["_imp"] = (1 - best_per_split / df["metric_error"]).fillna(0.0) * 100
-    df["_rank"] = df.groupby(["dataset", "fold"])["metric_error"].rank(method="average")
+    df["_imp"] = improvability_per_task(df, ["dataset", "fold"]) * 100
+    df["_rank"] = rank_per_task(df, ["dataset", "fold"])
     if "time_infer_s" not in df.columns:
         df["time_infer_s"] = np.nan
     points = df.groupby(["dataset", "method"], as_index=False).agg(

@@ -1,0 +1,13 @@
+task,problem_type,metric
+blood-transfusion-service-center,binary,roc_auc
+credit-g,binary,roc_auc
+diabetes,binary,roc_auc
+qsar-biodeg,binary,roc_auc
+MIC,multiclass,log_loss
+maternal_health_risk,multiclass,log_loss
+splice,multiclass,log_loss
+website_phishing,multiclass,log_loss
+Another-Dataset-on-used-Fiat-500,regression,rmse
+QSAR_fish_toxicity,regression,rmse
+concrete_compressive_strength,regression,rmse
+healthcare_insurance_expenses,regression,rmse

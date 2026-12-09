@@ -1,7 +1,13 @@
 # Nightly run of the tests deselected from the fast per-PR `pytest-pytest.yml`
-# run (its default `-m 'not network and not models'`):
+# run (its default `-m 'not network and not models and not task_data'`):
 #   - network-tests: `@pytest.mark.network` tests that hit the network (e.g.
 #     download a model from Hugging Face) and are flaky on transient failures.
+#     The golden leaderboards of TabArena-v0.1 and BeyondArena are among them:
+#     they are recomputed from the hosted results (about 150 MB).
+#   - split-hashes: the `@pytest.mark.task_data` test that recomputes the pinned
+#     split hashes of every TabArena-v0.1 task from OpenML (about 1 GB). The
+#     BeyondArena half of that test needs 32 GB of task data and runs where the
+#     data is; the network tests cover five small datasets of each arena.
 #   - model-tests:   `@pytest.mark.models` tests that fit real models via
 #     AutoGluon's FitHelper (need the model extras; slow), followed by the
 #     default test selection in the same full environment, so tests that
@@ -45,7 +51,8 @@ jobs:
         run: |
           uv pip install --system --upgrade setuptools wheel
           # [text] provides sentence-transformers, which the network test downloads.
-          uv pip install --system --prerelease=allow -e "./packages/tabarena[text]"
+          # [data-foundry] loads the BeyondArena tasks of the golden split-hash test.
+          uv pip install --system --prerelease=allow -e "./packages/tabarena[text,data-foundry]"
           uv pip install --system pytest
 
       - name: Run network tests (retried)
@@ -55,7 +62,7 @@ jobs:
           HF_HUB_ETAG_TIMEOUT: "30"
           HF_HUB_DOWNLOAD_TIMEOUT: "60"
         run: |
-          # A command-line `-m` overrides the `-m 'not network and not models'`
+          # A command-line `-m` overrides the `-m 'not network and not models and not task_data'`
           # default in pyproject.toml, selecting exactly the network-marked tests.
           for attempt in 1 2 3; do
             echo "::group::pytest -m network (attempt ${attempt}/3)"
@@ -66,6 +73,47 @@ jobs:
             echo "::endgroup::"
             echo "Attempt ${attempt} failed (likely a transient HF connection error); retrying after backoff..."
             sleep 15
+          done
+          echo "All 3 attempts failed."
+          exit 1
+
+  split-hashes:
+    name: Split hashes of TabArena-v0.1 (retried)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v3
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          uv --version
+
+      - name: Install dependencies with uv
+        run: |
+          uv pip install --system --upgrade setuptools wheel
+          uv pip install --system --prerelease=allow -e "./packages/tabarena"
+          uv pip install --system pytest
+
+      - name: Recompute the split hashes of every TabArena-v0.1 task (retried)
+        run: |
+          # The node id selects the TabArena-v0.1 half of the test. OpenML serves the
+          # data and the split files, and a failed download is retried from its cache.
+          for attempt in 1 2 3; do
+            echo "::group::split hashes (attempt ${attempt}/3)"
+            if pytest -m task_data "tests/tabarena/contexts/test_golden.py::test_split_hashes_of_every_task[tabarena]"; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::endgroup::"
+            echo "Attempt ${attempt} failed; retrying after backoff..."
+            sleep 60
           done
           echo "All 3 attempts failed."
           exit 1

@@ -7,7 +7,7 @@ and prediction — for example an AutoML tool or an LLM-driven agent. See
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from tabarena.benchmark.exec_models.base import AbstractExecModel
 
@@ -33,6 +33,15 @@ class ExternalSystemModel(AbstractExecModel):
     * ``_predict(self, X)`` — predictions for a regression task (a ``Series`` indexed like ``X``).
     * ``_predict_proba(self, X)`` — class probabilities for a classification task (a ``DataFrame``
       with one column per class label, indexed like ``X``). Implement whichever your task needs.
+
+    ``eval_metric`` names the task metric. A name does not carry a task's weights, scoring units or
+    metric parameters, so a run of the TabArena-v0.2 path also sets ``self.task_scorer`` for the
+    length of the fit: the task's own metric, bound to the rows the system is handed.
+    ``self.task_scorer.on(rows)(Predictions(values, kind=..., index=rows))`` is the error (lower is
+    better) of predictions for any subset of those rows, named by their index values in ``X``, with
+    ``Predictions`` from ``data_foundry.task``. Using it is the system's choice. A system that
+    optimises it sets ``self.fit_metric_used = "task"``, and the record of the run then says so.
+    ``task_scorer`` is ``None`` on the legacy arenas.
 
     Your system is handed the raw data and does its own preprocessing and label handling; TabArena
     fixes the data splits and scoring, so results stay comparable to the leaderboard. Add ``__init__``
@@ -69,6 +78,11 @@ class ExternalSystemModel(AbstractExecModel):
     warmup_modules: ClassVar[tuple[str, ...]] = ()
     warmup_torch_device: ClassVar[bool] = False
     warmup_dummy_fit: ClassVar[bool] = False
+
+    #: The task metric bound to the handed rows, while a fit of the TabArena-v0.2 path runs (class docstring).
+    task_scorer: Any = None
+    #: What the system optimised when that is not ``eval_metric``: ``"task"`` after using ``task_scorer``.
+    fit_metric_used: str | None = None
 
     def __init__(self, *, fit_kwargs: dict | None = None, **kwargs):
         super().__init__(**kwargs)

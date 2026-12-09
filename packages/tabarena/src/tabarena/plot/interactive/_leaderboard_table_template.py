@@ -290,6 +290,10 @@ __BASE_JS__
       const pct = isFinite(p.imputed_pct) ? fmtNum(p.imputed_pct, 0) + "% " : "";
       inner += ' <span class="imp-mark" title="' + pct + 'imputed">&#8225;</span>';
     }
+    if (p.datasets) {
+      inner += ' <span class="imp-mark" title="evaluated on ' + escapeHtml(p.datasets) +
+        ' datasets of this table, and ranked on those">&sect;</span>';
+    }
     const body = p.url
       ? '<a href="' + escapeHtml(p.url) + '" target="_blank" rel="noopener" style="color:' + ink +
         ';font-weight:600;">' + inner + '<span class="link-icon">&#8599;</span></a>'
@@ -389,6 +393,7 @@ __BASE_JS__
       " · click a column header to sort, hover one for what it means" +
       (heat.size ? " · green is better, red is worse, per column" : "") +
       (HAS_IMPUTED ? " · ‡ marks a partly imputed score" : "") +
+      (POINTS.some(p => p.datasets) ? " · § marks a row evaluated on a part of the datasets" : "") +
       (HAS_FIT_AT_PREDICT ? " · † train time includes the prediction call" : "");
     postHeight();
   }
