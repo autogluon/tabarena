@@ -26,16 +26,16 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.contexts import TabArenaContext
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.utils.config_utils import SystemConfigGenerator
 
 if TYPE_CHECKING:
     import pandas as pd
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 
 class AutoGluonSystemModel(ExternalSystemModel):

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tabflow"
 version = "0.2.0.dev0"
-description = "Runs the work items of a TabArena plan on a machine, a SLURM cluster or SkyPilot"
+description = "Runs TabArena benchmarks on a machine, a SLURM cluster or SkyPilot: the work items of a v0.2 plan, and the TabArena-v0.1 and BeyondArena runs (tabflow.legacy)"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "tabarena",
@@ -19,6 +19,9 @@ dependencies = [
 gcs = ["gcsfs"]
 # A run store on S3 or R2 (`s3://...`).
 s3 = ["s3fs"]
+# A `sky` CLI for `tabflow.legacy`'s `SkyPilotSetup` on a machine without the cluster's own client (which is
+# preferred: `SkyPilotSetup` picks up `sky` from PATH first). Upstream SkyPilot; use it with its local API server.
+skypilot = ["skypilot[gcp]==0.13.0"]
 
 [project.scripts]
 tabflow = "tabflow.cli:main"
@@ -28,4 +31,9 @@ tabarena = { workspace = true }
 
 [tool.setuptools]
 package-dir = { "" = "src" }
-packages = ["tabflow"]
+packages = ["tabflow", "tabflow.legacy", "tabflow.legacy.setup"]
+
+[tool.setuptools.package-data]
+# Ship the SLURM submit template of the legacy runner so `get_submit_script_path()` resolves in wheel and sdist
+# installs too.
+"tabflow.legacy" = ["*.sh"]

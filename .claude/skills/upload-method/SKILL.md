@@ -30,7 +30,7 @@ by default**, and makes the small deterministic code edits along the way.
    - The model's `info.py` `MethodMetadata` — fill in the manual upload fields, fix any
      raw-data mismatches the inspect diff surfaces.
    - The arena collection registration in `methods.py` so the method appears in the benchmark.
-   - The run's entry in `packages/tabflow_slurm/BENCHMARK_LOG.md`, if the launch stage never wrote one.
+   - The run's entry in `packages/tabflow/BENCHMARK_LOG.md`, if the launch stage never wrote one.
 4. **Disk cleanup** once r2 is verified: the run's raw results, the cache copies made for the upload,
    its setup and log directories, the pinned worktrees and venv, and the SkyPilot bucket data (Step 8).
 5. **A fallback command sheet** only for steps the environment can't run.
@@ -279,12 +279,12 @@ won't load for others until uploaded.
 
 ## Step 6: Record the run in the benchmark log (Claude does now)
 
-`packages/tabflow_slurm/BENCHMARK_LOG.md` is the committed record of every cluster run (the
+`packages/tabflow/BENCHMARK_LOG.md` is the committed record of every cluster run (the
 `tmp_scripts/run_<model>.py` that launched it is gitignored, so this log is the only surviving copy of
 the setup). The `benchmark-model` skill merely *offers* to write the entry at launch time, before any
 results exist, so in practice runs reach upload unlogged. Check here, where the run is finished:
 
-1. `grep -n "^## " packages/tabflow_slurm/BENCHMARK_LOG.md | head` — if the run's `benchmark_name`
+1. `grep -n "^## " packages/tabflow/BENCHMARK_LOG.md | head` — if the run's `benchmark_name`
    is already there, nothing to do.
 2. Otherwise add an entry at the **top** of the log (append-only, newest-first), following the
    template in the file's "Conventions" section: `## YYYY-MM-DD — <benchmark_name>`, then

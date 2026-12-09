@@ -22,12 +22,12 @@ from bencheval.task_analysis import (
     pairwise_seed_agreement,
     seed_agreement_per_task,
 )
-from tabarena.benchmark.task.metadata import TaskMetadataCollection, default_task_metadata_collection
 from tabarena.evaluation.framework_naming import (
     get_f_map_suffix_plots,
     get_framework_type_method_names,
     get_method_rename_map,
 )
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection, default_task_metadata_collection
 from tabarena.plot.dataset_analysis import plot_train_time_deep_dive
 from tabarena.plot.interactive.pareto_explorer import build_pareto_explorer_html, leaderboard_time_columns
 from tabarena.plot.interactive.winrate_explorer import build_winrate_explorer_html

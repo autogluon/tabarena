@@ -10,7 +10,10 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL, TABARENA_V0PT1_VALIDATION_PROTOCOL
+from tabarena.legacy.benchmark.validation_protocol import (
+    BEYONDARENA_VALIDATION_PROTOCOL,
+    TABARENA_V0PT1_VALIDATION_PROTOCOL,
+)
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.tools.process_local_raw_data import (
     RawMethod,

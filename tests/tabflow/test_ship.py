@@ -13,6 +13,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from tabarena.run import WorkBatch, code_sha, lock_hash
+from tabarena.run.environment import CODE_STAMP, checkout_sha
+from tabflow import RunStore
 from tabflow.cli import main
 from tabflow.ship import (
     MIRROR_FILES,
@@ -28,10 +32,6 @@ from tabflow.ship import (
 )
 from tabflow.storage import FolderStorage
 from tabflow.worker import EnvironmentMismatchError
-
-from tabarena.run import WorkBatch, code_sha, lock_hash
-from tabarena.run.environment import CODE_STAMP, checkout_sha
-from tabflow import RunStore
 
 UV = """#!/bin/bash
 # Stands in for uv: writes down each call and makes the interpreter of a venv, which loads every library but one.

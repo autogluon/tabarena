@@ -118,11 +118,10 @@ def _launch_commands(store: str, kind: str, methods: list[str], items) -> list[s
 
 
 def _plan(args: argparse.Namespace) -> int:
-    from tabflow.estimate import estimate
-    from tabflow.store import RunStore
-
     from tabarena.contexts import TabArenaV0pt2Context
     from tabarena.contexts.tabarena_v0pt2 import FEATURE_CACHE, CertificateError
+    from tabflow.estimate import estimate
+    from tabflow.store import RunStore
 
     roster = _roster(args.method)
     context = TabArenaV0pt2Context(args.release)

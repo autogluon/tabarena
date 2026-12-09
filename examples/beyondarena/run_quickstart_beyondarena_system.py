@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
 from tabarena.contexts import BeyondArenaContext
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
 from tabarena.systems import AutoGluonSystemModel
 from tabarena.utils.config_utils import SystemConfigGenerator
 

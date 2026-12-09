@@ -14,7 +14,7 @@ with what the code computes today:
   download, so every pull request checks it.
 - Subsets (``subsets.csv``): the tasks each subset predicate and shortcut of the arena selects.
 - Splits (``datasets.csv`` and ``splits.csv``): the hashes of
-  :mod:`tabarena.benchmark.task.split_hashes` for every dataset and outer split.
+  :mod:`tabarena.legacy.benchmark.task.split_hashes` for every dataset and outer split.
 
 Each ``check_*`` function returns its findings as a list of lines, empty when the golden holds.
 ``python -P -m tabarena.tools.golden`` runs them and rewrites a golden on purpose.
@@ -37,13 +37,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from tabarena.benchmark.task.split_hashes import DATASET_COLUMNS, SPLIT_COLUMNS, hash_task_keys, task_hashes
+from tabarena.legacy.benchmark.task.split_hashes import DATASET_COLUMNS, SPLIT_COLUMNS, hash_task_keys, task_hashes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from tabarena.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
     from tabarena.contexts.abstract_arena_context import AbstractArenaContext
+    from tabarena.legacy.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
 
 #: Tolerance of a leaderboard comparison: ``|actual - pinned| <= ATOL + RTOL * |pinned|``.
 #: Python 3.11 with numpy 2.1 and Python 3.12 with numpy 2.5 differ by at most 2e-15 relative on
@@ -390,7 +390,7 @@ def refresh_subsets(arena: GoldenArena) -> list[str]:
 
 def task_collection(arena: GoldenArena, datasets: Sequence[str] | None = None) -> TaskMetadataCollection:
     """A new instance of the arena's task collection, restricted to ``datasets`` when given."""
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
     collection = TaskMetadataCollection.from_preset(arena.name)
     return collection if datasets is None else collection.subset_tasks(dataset_names=list(datasets))
@@ -403,7 +403,7 @@ def smallest_datasets(arena: GoldenArena, n: int) -> list[str]:
 
 
 def _hash_task(item: tuple[str, TabArenaTaskMetadata, list[tuple[int, int]]]) -> tuple[dict, list[dict]]:
-    from tabarena.benchmark.task.spec import task_spec_from_task_id_str
+    from tabarena.legacy.benchmark.task.spec import task_spec_from_task_id_str
 
     dataset, task_metadata, splits = item
     with _quiet():
@@ -416,8 +416,8 @@ def compute_splits(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Hash the arena's tasks as they load on this machine.
 
-    Returns the :data:`~tabarena.benchmark.task.split_hashes.DATASET_COLUMNS` and
-    :data:`~tabarena.benchmark.task.split_hashes.SPLIT_COLUMNS` tables of ``datasets`` (every
+    Returns the :data:`~tabarena.legacy.benchmark.task.split_hashes.DATASET_COLUMNS` and
+    :data:`~tabarena.legacy.benchmark.task.split_hashes.SPLIT_COLUMNS` tables of ``datasets`` (every
     dataset when ``None``), with the outer splits the arena's task collection lists for each.
     Tasks are loaded the way a benchmark run loads them. With ``download`` the collection is
     materialized first, which fetches what the task cache does not hold: about 1 GB from OpenML

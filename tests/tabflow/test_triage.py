@@ -6,13 +6,13 @@ import dataclasses
 
 import pytest
 import yaml
-from tabflow.store import base_key
-from tabflow.triage import failures, is_decided, read_worklist, rerun_batch, triage, untriaged
 
 from tabarena.run import code_sha, lock_hash, record_failure, run_item
 from tabarena.run.arrays import TEST_FILE
 from tabarena.run.item import RECORD_FILE
 from tabflow import RunStore
+from tabflow.store import base_key
+from tabflow.triage import failures, is_decided, read_worklist, rerun_batch, triage, untriaged
 from tests.tabarena.run.helpers import toy_env
 
 

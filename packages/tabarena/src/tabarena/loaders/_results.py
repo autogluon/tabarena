@@ -84,7 +84,7 @@ def load_results(
 
 def get_metric_name(metric: str) -> str:
     """The canonical TabArena name of ``metric``: legacy result-frame names and AutoGluon aliases."""
-    from tabarena.benchmark.task.metrics import normalize_eval_metric
+    from tabarena.legacy.benchmark.task.metrics import normalize_eval_metric
 
     metric_map = {
         "auc": "roc_auc",

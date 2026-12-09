@@ -9,12 +9,12 @@ import sys
 
 import pytest
 import yaml
-from tabflow.cli import main, parser
 
 from tabarena.certify import CheckResult, new_certificate, write_certificate
 from tabarena.certify.certificate import ENV_CERTIFICATES, gate_names
 from tabarena.run import code_sha, lock_hash, record_failure, run_item
 from tabflow import RunStore
+from tabflow.cli import main, parser
 from tests.tabarena.run.helpers import toy_env
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
 
@@ -677,9 +677,9 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
 
 def test_certify_sends_the_dataset_of_the_large_tier_to_the_machine(tmp_path, monkeypatch, capsys):
     """A dataset of a release is mirrored where the launch is made, and the machine reads the mirror."""
-    import tabflow.cli as flow_cli
     from data_foundry.release import RELEASE_STORE_ENV, build_release, get_release
 
+    import tabflow.cli as flow_cli
     from tests.tabflow.test_end_to_end import (
         RELEASE as TOY_RELEASE,
         _source,

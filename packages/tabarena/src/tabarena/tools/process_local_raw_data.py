@@ -9,7 +9,7 @@ submission yourself); there is **no download and no upload**. The three concerns
                     copy-paste ``MethodMetadata.<type>(...)`` snippet built from the inferred values
                     with instructions for turning it into a committed ``info.py``, and — if you
                     already pass an existing ``MethodMetadata`` — an inferred-vs-provided diff.
-                    Uses :func:`~tabarena.benchmark.result.raw_loading.scan_raw_info`, which
+                    Uses :func:`~tabarena.legacy.benchmark.result.raw_loading.scan_raw_info`, which
                     reduces each file to its info row in parallel, so inspection never holds the
                     run's predictions in memory.
 
@@ -45,14 +45,14 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from tabarena.benchmark.result.raw_loading import API_VERSION_SEP, fetch_raw_result_paths, scan_raw_info
-from tabarena.benchmark.validation_protocol import ValidationProtocol
-from tabarena.end_to_end import EndToEnd
+from tabarena.legacy.benchmark.result.raw_loading import API_VERSION_SEP, fetch_raw_result_paths, scan_raw_info
+from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
+from tabarena.legacy.end_to_end import EndToEnd
 from tabarena.models._method_metadata import MethodTag, infer_validation_protocol
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
-    from tabarena.end_to_end import EndToEndResults
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.end_to_end import EndToEndResults
     from tabarena.models._method_metadata import MethodMetadata
 
 
@@ -117,7 +117,7 @@ def _infer_from_raw(method: RawMethod, *, engine: str = "ray", file_paths: list[
     ``MethodMetadata`` construction plus task/problem-type/metric coverage.
 
     The scan reduces each ``results.pkl`` to its small info row and discards the predictions
-    (see :func:`~tabarena.benchmark.result.raw_loading.scan_raw_info`), so it stays cheap on
+    (see :func:`~tabarena.legacy.benchmark.result.raw_loading.scan_raw_info`), so it stays cheap on
     memory; still, callers that both inspect and verify should call this once and pass the
     result into :func:`log_raw_data_info` / :func:`verify_method_metadata`. ``file_paths``
     are pre-discovered ``results.pkl`` paths, skipping the directory walk.

@@ -11,7 +11,7 @@ gen_limix = ConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     print(
         YamlExperimentSerializer.to_yaml_str(

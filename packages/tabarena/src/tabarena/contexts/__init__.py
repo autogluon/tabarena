@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 from tabarena.caching import CacheConfig
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.validation_protocol import (
+    from tabarena.legacy.benchmark.validation_protocol import (
         BEYONDARENA_VALIDATION_PROTOCOL,
         TABARENA_V0PT1_VALIDATION_PROTOCOL,
         ValidationProtocol,
@@ -52,10 +52,10 @@ _EXPORTS = {
     "TabArenaContext": "tabarena.contexts.tabarena.context",
     "BeyondArenaContext": "tabarena.contexts.beyondarena.context",
     "TabArenaV0pt2Context": "tabarena.contexts.tabarena_v0pt2.context",
-    "BEYONDARENA_VALIDATION_PROTOCOL": "tabarena.benchmark.validation_protocol",
-    "TABARENA_V0PT1_VALIDATION_PROTOCOL": "tabarena.benchmark.validation_protocol",
-    "ValidationProtocol": "tabarena.benchmark.validation_protocol",
-    "ValidationProtocolError": "tabarena.benchmark.validation_protocol",
+    "BEYONDARENA_VALIDATION_PROTOCOL": "tabarena.legacy.benchmark.validation_protocol",
+    "TABARENA_V0PT1_VALIDATION_PROTOCOL": "tabarena.legacy.benchmark.validation_protocol",
+    "ValidationProtocol": "tabarena.legacy.benchmark.validation_protocol",
+    "ValidationProtocolError": "tabarena.legacy.benchmark.validation_protocol",
 }
 
 

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 from tabarena.models.tabfm.model import (
     TabFMModel,
     _build_tabfm_estimator,
@@ -18,7 +18,7 @@ from tabarena.utils.wrapper_utils import import_many_class_classifier
 if TYPE_CHECKING:
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 
 def _log(msg: str) -> None:
