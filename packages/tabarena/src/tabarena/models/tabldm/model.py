@@ -47,6 +47,16 @@ class TabLDMModel(AbstractTorchModel):
     License: Apache-2.0 (Copyright Xiaomi Corporation)
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    #: No branch name: every read names the commit, and the Xiaomi-TabLDM+ system reads another commit of the repository.
+    hub_weights = (
+        {
+            "repo": _HF_REPO,
+            "commit": _HF_REVISION,
+            "files": (_CLASSIFIER_CHECKPOINT, _REGRESSOR_CHECKPOINT),
+            "refs": (),
+        },
+    )
     ag_key = "TA-XIAOMI-TABLDM"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabldm",)
     ag_name = "TA-Xiaomi-TabLDM"

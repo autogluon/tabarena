@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from autogluon.tabular.models import RFModel
-
 from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.random_forest.hpo import gen_randomforest
+from tabarena.models.random_forest.model import RFModel
 
 random_forest_descriptor = ModelDescriptor(
     display_name="RandomForest",

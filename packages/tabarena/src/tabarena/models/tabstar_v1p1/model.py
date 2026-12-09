@@ -36,6 +36,32 @@ class TabSTARv1p1Model(AbstractTorchModel):
     in the same ``tabstar`` package. Classification and regression load different checkpoints.
     """
 
+    #: The Hub commits a TabArena-v0.2 run reads from (``tabarena.method.weights``): the heads of ``main`` on
+    #: 2026-12-07 of the two checkpoints tabstar 1.2.0 names and of its text encoder. The library names no commit.
+    hub_weights = (
+        {
+            "repo": "alana89/TabSTAR-v1.1-cls-20261011",
+            "commit": "4480a25fea83029b02b07c10b9f03a376481daaf",
+            "files": ("config.json", "model.safetensors"),
+        },
+        {
+            "repo": "alana89/TabSTAR-v1.1-reg-20261009",
+            "commit": "076160ddcfe71faa98841df274bc0ebdc5d2c093",
+            "files": ("config.json", "model.safetensors"),
+        },
+        {
+            "repo": "intfloat/e5-small-v2",
+            "commit": "ffb93f3bd4047442299a41ebb6fa998a38507c52",
+            "files": (
+                "config.json",
+                "model.safetensors",
+                "tokenizer.json",
+                "tokenizer_config.json",
+                "special_tokens_map.json",
+                "vocab.txt",
+            ),
+        },
+    )
     ag_key = "TA-TABSTAR-V1.1"
     ag_name = "TA-TabSTAR-v1.1"
     ag_priority = 65

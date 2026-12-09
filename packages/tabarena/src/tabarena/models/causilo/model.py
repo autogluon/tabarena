@@ -159,6 +159,21 @@ class CausiloModelBase(AbstractTorchModel):
 class CausiloModel(CausiloModelBase):
     """Causilo 1.0 as used on TabArena."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). It repeats the pin of
+    #: the library version in ``pip_extra`` (``causilo.model_selection``); after a library bump that moves the pin, certify's
+    #: ``pinned_files`` gate fails and prints the new line.
+    hub_weights = (
+        {
+            "repo": "nums-ai/causilo",
+            "commit": "94f2bd91db0737d4da59f347910662905ecb5a09",
+            "files": (
+                "classifier/config.json",
+                "classifier/model.safetensors",
+                "regressor/config.json",
+                "regressor/model.safetensors",
+            ),
+        },
+    )
     ag_key = "TA-CAUSILO"
     ag_name = "Causilo"
     model_version: ClassVar[str] = "1.0"
@@ -191,6 +206,21 @@ class Causilo15Model(CausiloModelBase):
     (``ag_args_fit={"share_pretrained_weights": False}`` or the ``share_weights`` class setting).
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). It repeats the pin of
+    #: the library version in ``pip_extra`` (``causilo.model_selection``); after a library bump that moves the pin, certify's
+    #: ``pinned_files`` gate fails and prints the new line.
+    hub_weights = (
+        {
+            "repo": "nums-ai/causilo-1.5",
+            "commit": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1",
+            "files": (
+                "classifier/config.json",
+                "classifier/model.safetensors",
+                "regressor/config.json",
+                "regressor/model.safetensors",
+            ),
+        },
+    )
     ag_key = "TA-CAUSILO-1.5"
     ag_name = "TA-Causilo-1.5"
     model_version: ClassVar[str] = "1.5"

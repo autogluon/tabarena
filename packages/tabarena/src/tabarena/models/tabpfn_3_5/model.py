@@ -6,6 +6,8 @@ from autogluon.common.utils.pandas_utils import get_approximate_df_mem_usage
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._tabpfn_checkpoints import checkpoint_path, declare_weights
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -41,6 +43,8 @@ class TabPFN35Model(AbstractTorchModel):
     Model page: https://docs.priorlabs.ai/models
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoint from (``tabarena.method.weights``).
+    hub_weights = declare_weights("Prior-Labs/tabpfn_3_5", "tabpfn-v3.5-20260909.safetensors")
     ag_key = "TA-TABPFN-3.5"
     ag_name = "TA-TabPFN-3.5"
     ag_priority = 105
@@ -130,13 +134,11 @@ class TabPFN35Model(AbstractTorchModel):
         ``"classification"`` umbrella key (binary/multiclass only), then ``default_checkpoint``,
         with the tabpfn cache dir prepended (a no-op for an absolute path).
         """
-        from tabpfn.model_loading import prepend_cache_path
-
         overrides = checkpoint_per_problem_type or {}
         checkpoint = overrides.get(self.problem_type)
         if checkpoint is None and self.problem_type in ["binary", "multiclass"]:
             checkpoint = overrides.get("classification")
-        return prepend_cache_path(checkpoint or self.default_checkpoint)
+        return checkpoint_path(checkpoint or self.default_checkpoint)
 
     def _fit(
         self,
@@ -212,9 +214,9 @@ class TabPFN35Model(AbstractTorchModel):
         from pathlib import Path
 
         from tabpfn.constants import ModelVersion
-        from tabpfn.model_loading import download_model, prepend_cache_path
+        from tabpfn.model_loading import download_model
 
-        target = Path(prepend_cache_path(cls.default_checkpoint))
+        target = Path(checkpoint_path(cls.default_checkpoint))
         # The multitask checkpoint serves both estimator types, so one download covers both.
         result = download_model(
             to=target,
@@ -235,6 +237,7 @@ class TabPFN35FastModel(TabPFN35Model):
     license and estimator surface as TabPFN-3.5; only the checkpoint differs.
     """
 
+    hub_weights = declare_weights("Prior-Labs/tabpfn_3_5", "tabpfn-v3.5-fast-20260909.safetensors")
     ag_key = "TA-TABPFN-3.5-FAST"
     ag_name = "TA-TabPFN-3.5-Fast"
 

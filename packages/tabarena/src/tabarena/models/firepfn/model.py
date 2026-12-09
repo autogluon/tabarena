@@ -94,6 +94,8 @@ class FirePFNModel(AbstractTorchModel):
         checkpoint is under OpenMDW-1.1
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoint from (``tabarena.method.weights``).
+    hub_weights = ({"repo": HF_REPO_ID, "commit": HF_REVISION, "files": (HF_FILENAME,)},)
     ag_key = "TA-FIREPFN"
     ag_name = "TA-FirePFN"
     ag_priority = 65
