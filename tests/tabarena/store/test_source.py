@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.result.source import LegacySource
+from tabarena.legacy.benchmark.result.source import LegacySource
 from tabarena.pipeline import pooled_oof
 from tabarena.run import read_arrays
 from tabarena.store import RecordSource, ResultStore, charged_seconds, layout, pack, repository_of, sides_of

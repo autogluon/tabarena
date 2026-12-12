@@ -86,8 +86,8 @@ def audit_model(
     """
     from autogluon.core.metrics import get_metric
 
-    from tabarena.benchmark.exec_models.autogluon import AGSingleWrapper
-    from tabarena.benchmark.task.metrics import default_eval_metric
+    from tabarena.legacy.benchmark.exec_models.autogluon import AGSingleWrapper
+    from tabarena.legacy.benchmark.task.metrics import default_eval_metric
     from tabarena.models import get_model_registry
     from tabarena.models.warmup import WarmupReport, run_warmup_fn
     from tabarena.utils.synthetic_data import make_synthetic_frames
@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     if args.results is not None:
-        from tabarena.benchmark.result.raw_loading import fetch_raw_result_paths
+        from tabarena.legacy.benchmark.result.raw_loading import fetch_raw_result_paths
 
         summary = summarize_results(fetch_raw_result_paths(args.results))
         print(format_results_summary(summary))

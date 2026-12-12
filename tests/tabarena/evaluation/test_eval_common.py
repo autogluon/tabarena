@@ -102,9 +102,9 @@ def test_eval_names_still_fail_for_unknown_methods():
 
 def test_a_system_is_renamed_to_its_display_name(monkeypatch, tmp_path):
     """A system's raw rows carry its config name; post-processing renames them to the display name."""
-    from tabarena.end_to_end import EndToEnd, EndToEndResults
     from tabarena.evaluation import EvalMethod
     from tabarena.evaluation._eval_common import MethodArtifact, is_system, post_process_to_results
+    from tabarena.legacy.end_to_end import EndToEnd, EndToEndResults
 
     assert is_system("TabFM+")
     assert not is_system("NoSuchMethod")
@@ -125,8 +125,8 @@ def test_a_system_run_is_marked_as_a_system(monkeypatch, tmp_path):
     """Raw results record a system as a plain CPU baseline; the eval takes class, tags and compute from the registry."""
     from types import SimpleNamespace
 
-    from tabarena.end_to_end import EndToEnd, EndToEndResults
     from tabarena.evaluation._eval_common import MethodArtifact, post_process_to_results
+    from tabarena.legacy.end_to_end import EndToEnd, EndToEndResults
     from tabarena.models._method_metadata import MethodMetadata
 
     def from_cache(cls, methods):
@@ -151,9 +151,9 @@ def test_a_config_system_run_is_reported_as_its_tuned_ensemble_system_row(monkey
     import pandas as pd
 
     import tabarena.models as models_module
-    from tabarena.end_to_end import EndToEnd, EndToEndResults
-    from tabarena.end_to_end.method_results import MethodResults
     from tabarena.evaluation._eval_common import MethodArtifact, post_process_to_results
+    from tabarena.legacy.end_to_end import EndToEnd, EndToEndResults
+    from tabarena.legacy.end_to_end.method_results import MethodResults
     from tabarena.models._method_metadata import MethodMetadata
 
     registered = MethodMetadata.config_system(
@@ -220,9 +220,9 @@ def test_a_system_that_fits_at_predict_has_its_prediction_call_charged_to_the_tr
 
     import pandas as pd
 
-    from tabarena.end_to_end import EndToEnd, EndToEndResults
     from tabarena.evaluation import _eval_common
     from tabarena.evaluation._eval_common import MethodArtifact, post_process_to_results
+    from tabarena.legacy.end_to_end import EndToEnd, EndToEndResults
     from tabarena.models._method_metadata import MethodMetadata
 
     raw = pd.DataFrame({"time_train_s": [1.0, 2.0], "time_infer_s": [10.0, 20.0]})

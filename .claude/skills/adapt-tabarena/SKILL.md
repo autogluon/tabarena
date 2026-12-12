@@ -36,8 +36,8 @@ before writing it into the downstream repo, and read the docstring of anything y
 The canonical downstream loop, from `examples/benchmarking/run_quickstart_tabarena_custom_datasets.py`:
 
 ```python
-from tabarena.benchmark.experiment import TabArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.experiment import TabArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 from tabarena.contexts import AbstractArenaContext
 
 tasks = [make_user_task(ds) for ds in my_datasets]            # Step 2
@@ -90,19 +90,19 @@ before choosing between the PyPI release and a git URL.
 
 ## Step 2: Turn each dataset into a `UserTask`
 
-`tabarena.benchmark.task.UserTask` is the local, OpenML-free task type. Its `create_task` computes
+`tabarena.legacy.benchmark.task.UserTask` is the local, OpenML-free task type. Its `create_task` computes
 the task's `TabArenaTaskMetadata` (problem type, sizes, dtype flags, per-split statistics) and
 `save_task` pickles dataset, splits and metadata to one file. Reference implementations:
 `examples/benchmarking/run_quickstart_tabarena_custom_datasets.py` (plain DataFrames),
-`tabarena/benchmark/task/data_foundry/adapter.py::convert_curated_container_to_user_task` (the
+`tabarena/legacy/benchmark/task/data_foundry/adapter.py::convert_curated_container_to_user_task` (the
 converter BeyondArena uses, a complete "third-party dataset object to `UserTask`" example), and
-`tests/tabarena/benchmark/task/test_user_task.py`.
+`tests/tabarena/legacy/benchmark/task/test_user_task.py`.
 
 ```python
 from sklearn.model_selection import RepeatedStratifiedKFold
-from tabarena.benchmark.task import UserTask
-from tabarena.benchmark.task.metadata import GroupLabelTypes
-from tabarena.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
+from tabarena.legacy.benchmark.task import UserTask
+from tabarena.legacy.benchmark.task.metadata import GroupLabelTypes
+from tabarena.legacy.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
 
 n_folds, n_repeats = 3, 10
 cv = RepeatedStratifiedKFold(n_splits=n_folds, n_repeats=n_repeats, random_state=0)
@@ -129,7 +129,7 @@ The data contract `create_task` enforces:
 - `task_name` must be unique on the machine: the cache file, the numeric task id and the results
   `dataset` key (a slug plus a hash of the name) all derive from it.
 - `eval_metric` must be an AutoGluon metric name. Defaults come from
-  `tabarena.benchmark.task.metrics.DEFAULT_EVAL_METRIC_BY_PROBLEM_TYPE` (`roc_auc`, `log_loss`,
+  `tabarena.legacy.benchmark.task.metrics.DEFAULT_EVAL_METRIC_BY_PROBLEM_TYPE` (`roc_auc`, `log_loss`,
   `rmse`). To use a domain metric, register it once with `autogluon.core.metrics.make_scorer` and
   insert it into `autogluon.core.metrics.METRICS[<problem_type>]`, exactly as
   `tabarena/metrics/custom_metrics.py` does for the AMEX metric. Put the registration in a module
@@ -159,18 +159,18 @@ Foundry) and hand them to `create_task`. What to reproduce is the protocol:
 - Repeated k-fold, not a single holdout. TabArena v0.1 uses 3 outer folds and a repeat count that
   depends on the training-set size: 10 repeats below 2,500 training rows, 1 repeat above 250,000,
   otherwise 3. The policy is `_get_n_repeats` in
-  `tabarena/benchmark/task/metadata/fetch_metadata.py` (a private function; port the three lines
+  `tabarena/legacy/benchmark/task/metadata/fetch_metadata.py` (a private function; port the three lines
   rather than importing it) and the constants are restated in
   `examples/advanced/run_get_tabarena_datasets_from_openml.py`. Verify a ported policy against
   `load_curated_task_metadata()` from the same module, not just against the docstring.
 - Grouped data has no repeated splitter in scikit-learn. Loop `StratifiedGroupKFold` /
   `GroupKFold` with `shuffle=True` and a different `random_state` per repeat, then feed the flat
   iterator to `from_sklearn_splits_to_user_task_splits`. `get_recommended_grouped_splits` in
-  `tabarena/benchmark/exec_models/grouped_splits.py` (BeyondArena's split logic, which TabArena keeps
+  `tabarena/legacy/benchmark/exec_models/grouped_splits.py` (BeyondArena's split logic, which TabArena keeps
   independent of Data Foundry's releases) is the splitter TabArena itself uses for grouped inner
   folds, so using it for the outer splits keeps the two layers consistent.
 - Temporal data needs forward-in-time outer splits (train strictly before test). TabArena's inner
-  helper `split_time_index_into_intervals` in `tabarena/benchmark/exec_models/autogluon_utils.py`
+  helper `split_time_index_into_intervals` in `tabarena/legacy/benchmark/exec_models/autogluon_utils.py`
   bins a time column into row-balanced contiguous intervals; reuse it to define the outer test
   window, then hold out the latest interval.
 - Audit every dataset for group structure before the first real run. A dataset wrongly treated as
@@ -191,7 +191,7 @@ while curating the suite.
 ## Step 4: Inner validation and bagging parity
 
 The inner validation protocol is one object, `ValidationProtocol`
-(`tabarena.benchmark.validation_protocol`), owned by the arena context. `TabArenaContext` declares
+(`tabarena.legacy.benchmark.validation_protocol`), owned by the arena context. `TabArenaContext` declares
 `TABARENA_V0PT1_VALIDATION_PROTOCOL` (8 bagging folds x 1 set, plain stratified splits) and
 `BeyondArenaContext` declares `BEYONDARENA_VALIDATION_PROTOCOL` (8x1, 5 folds x 5 sets at or below
 500 training group instances, task-specific inner splits, class-adaptive folds). `build_jobs` stamps
@@ -200,7 +200,7 @@ context was built with `official_validation_protocol=False`. Declare your arena'
 way, on your context subclass (Step 10):
 
 ```python
-from tabarena.benchmark.validation_protocol import ValidationProtocol
+from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
 
 class MyArenaContext(AbstractArenaContext):
     benchmark_name = "MyArena"
@@ -226,7 +226,7 @@ benchmark run under the TabArena protocol therefore leaks groups across bagging 
 outer splits look correct. Declare a task-specific protocol for grouped or temporal data.
 
 With task-specific validation, `resolve_validation_splits` in
-`tabarena/benchmark/exec_models/autogluon_utils.py` builds group-disjoint or forward-in-time inner
+`tabarena/legacy/benchmark/exec_models/autogluon_utils.py` builds group-disjoint or forward-in-time inner
 folds and passes them to AutoGluon as custom splits. The grouped branch imports Data Foundry, so
 install `tabarena[data-foundry]` (part of `[benchmark]`). Fold counts adapt at run time and the
 adaptation is recorded in the result (`clamps`): fewer groups than folds clamps the fold count and
@@ -270,7 +270,7 @@ run script shares one protocol:
 ```python
 from dataclasses import dataclass, field
 from typing import ClassVar
-from tabarena.benchmark.experiment import ModelConstraints, TabArenaExperimentBundle
+from tabarena.legacy.benchmark.experiment import ModelConstraints, TabArenaExperimentBundle
 
 @dataclass(kw_only=True)
 class RamanBenchExperimentBundle(TabArenaExperimentBundle):
@@ -346,7 +346,7 @@ Two things bite here. A model class must live in an importable module, never in 
 workers cannot unpickle it otherwise (`debug_mode=True` runs in-process and hides this). And a
 model that does its own validation, tuning or ensembling (a chemometrics pipeline, an AutoML tool,
 an LLM agent) is a system, not a model: subclass
-`tabarena.benchmark.exec_models.ExternalSystemModel`, implement `_fit_system` / `_predict` /
+`tabarena.legacy.benchmark.exec_models.ExternalSystemModel`, implement `_fit_system` / `_predict` /
 `_predict_proba`, pair it with `SystemConfigGenerator`, and run the bundle with
 `system_experiments=True` (`examples/benchmarking/run_quickstart_tabarena_system.py`). Its
 results are recorded as baselines with no HPO simulation, which is the honest representation of a
@@ -359,7 +359,7 @@ belongs upstream. Point the user at `add-model` and at Step 13.
 
 TabArena splits preprocessing into a model-agnostic AutoGluon feature generator (applied to the
 whole frame) and a model-specific step injected into each model's hyperparameters.
-`tabarena/benchmark/preprocessing/pipeline.py::resolve_preprocessing_pipeline` resolves a named
+`tabarena/legacy/benchmark/preprocessing/pipeline.py::resolve_preprocessing_pipeline` resolves a named
 pipeline to that pair, and `build_feature_generator` forwards the task's `group_cols`,
 `group_labels` and `group_time_on` to any generator class whose `__init__` accepts them.
 `examples/!experimental/run_tabarena_preprocessing.py` demonstrates both stages on a frame with
@@ -487,8 +487,8 @@ metadata. Everything else is inherited.
 
 ```python
 import pandas as pd
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
-from tabarena.benchmark.task.subset_predicate import SubsetPredicate, tasks_in_frame
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.task.subset_predicate import SubsetPredicate, tasks_in_frame
 from tabarena.contexts import AbstractArenaContext
 
 class RamanBenchContext(AbstractArenaContext):
@@ -521,7 +521,7 @@ Predicates evaluate against `TaskMetadataCollection.task_grid()`, whose columns 
 reads so a missing column fails with a clear message. `tasks_in_frame` turns a committed
 `(dataset, split)` CSV into a predicate, which is how data-dependent subsets like `core` work.
 
-The dataset catalogue is a `TaskMetadataSource` (`tabarena/benchmark/task/metadata/sources/base.py`):
+The dataset catalogue is a `TaskMetadataSource` (`tabarena/legacy/benchmark/task/metadata/sources/base.py`):
 `load()` returns the suite's `TabArenaTaskMetadata` cheaply from a committed CSV so users can filter
 before downloading anything, and `materialize(tasks)` downloads and converts only the surviving
 tasks into `UserTask`s. `DataFoundryTaskMetadataSource` is the reference implementation, and
@@ -615,7 +615,7 @@ questions and for leaderboard or dataset questions), and include:
 - what the domain is, where the repo lives, and which packages and version you depend on;
 - the list of private or undocumented things you had to import (`tabarena.models._method_metadata`
   for `ModelDescriptor` and the enums, `tabarena.models._method_metadata_collection`, the private
-  `_get_n_repeats`, the suite registry in `tabarena.benchmark.task.metadata.sources`);
+  `_get_n_repeats`, the suite registry in `tabarena.legacy.benchmark.task.metadata.sources`);
 - every place you subclassed or monkey-patched to get past a closed set, with the one-line reason;
 - protocol features your domain needs that the runner does not support yet;
 - the models or systems you registered locally that could belong upstream (then use `add-model` /

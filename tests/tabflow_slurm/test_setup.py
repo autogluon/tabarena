@@ -18,16 +18,16 @@ from pathlib import Path
 
 import pytest
 
-from tabarena.benchmark.experiment import TabArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
 from tabarena.contexts import AbstractArenaContext
+from tabarena.legacy.benchmark.experiment import TabArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
 # Import a real submodule (not the bare `tabflow_slurm` namespace): when the package
 # is not installed, the repo-root workspace dir is importable as an empty namespace
 # package, so `importorskip("tabflow_slurm")` would NOT skip. A submodule does.
 pytest.importorskip("tabflow_slurm.setup", reason="tabflow_slurm is not installed")
 
-from tabarena.benchmark.validation_protocol import ValidationProtocolError
+from tabarena.legacy.benchmark.validation_protocol import ValidationProtocolError
 from tabflow_slurm.setup.benchmark import TabArenaBenchmarkSetup
 from tabflow_slurm.setup.paths import PathSetup
 from tabflow_slurm.setup.resources import ResourcesSetup
@@ -241,7 +241,7 @@ class TestSlurmSingleNodeSetup:
 
 
 def _split(*, n_features=10, n_samples_train_per_fold=1000):
-    from tabarena.benchmark.task.metadata import SplitMetadata
+    from tabarena.legacy.benchmark.task.metadata import SplitMetadata
 
     return SplitMetadata(
         repeat=0,
@@ -261,7 +261,7 @@ def _sched_job(*, name="cfg", dataset="d", fold=0):
     """A scheduler-facing job; bundling only reads `experiment.name` and `task`."""
     from types import SimpleNamespace
 
-    from tabarena.benchmark.experiment import Job
+    from tabarena.legacy.benchmark.experiment import Job
 
     return Job.create(SimpleNamespace(name=name), dataset, fold=fold)
 
@@ -270,7 +270,7 @@ def _shape_collection(specs: dict[str, dict]):
     """A collection of one-split datasets with the given shapes ({dataset: shape kwargs})."""
     import pandas as pd
 
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
     df = pd.DataFrame(
         {
@@ -462,7 +462,7 @@ def _two_dataset_collection() -> TaskMetadataCollection:
 def _passthrough_experiment(name: str):
     from autogluon.tabular.models import LGBModel
 
-    from tabarena.benchmark.experiment import AGModelBagExperiment, ValidationProtocol
+    from tabarena.legacy.benchmark.experiment import AGModelBagExperiment, ValidationProtocol
 
     return AGModelBagExperiment(
         name=name,
@@ -475,7 +475,7 @@ def _passthrough_experiment(name: str):
 
 class TestGetJobsToRun:
     def test_enumerates_saves_batch_and_bundles(self, tmp_path):
-        from tabarena.benchmark.experiment import JobBatch
+        from tabarena.legacy.benchmark.experiment import JobBatch
 
         bs = _benchmark_setup(
             context=_context(_two_dataset_collection()),
@@ -512,7 +512,7 @@ class TestGetJobsToRun:
         assert batch.validation_expectation is None
 
     def test_batch_carries_the_context_validation_expectation(self, tmp_path):
-        from tabarena.benchmark.experiment import JobBatch, ValidationProtocol
+        from tabarena.legacy.benchmark.experiment import JobBatch, ValidationProtocol
 
         protocol = ValidationProtocol.custom(num_bag_folds=2)
         context = AbstractArenaContext(
@@ -593,7 +593,7 @@ class TestDropCacheHits:
 
     @staticmethod
     def _write_cached_result(output_dir: str, collection, dataset: str, fold: int, aux: dict | None) -> None:
-        from tabarena.benchmark.experiment import task_cache_key_from_task_id_str
+        from tabarena.legacy.benchmark.experiment import task_cache_key_from_task_id_str
         from tabarena.utils.cache import CacheFunctionPickle
 
         task_id_str = next(t.task_id_str for t in collection if t.tabarena_task_name == dataset)

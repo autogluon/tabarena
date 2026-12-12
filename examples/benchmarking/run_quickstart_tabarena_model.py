@@ -21,8 +21,8 @@ import numpy as np
 from autogluon.core.models import AbstractModel
 from autogluon.features import LabelEncoderFeatureGenerator
 
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.contexts import TabArenaContext
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 
 if TYPE_CHECKING:
     import pandas as pd

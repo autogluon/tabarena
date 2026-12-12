@@ -73,7 +73,7 @@ def test_post_process_applies_display_name_to_cached_methods(monkeypatch):
     """The artifact's display name reaches methods loaded from the cache too (`only_load_cache`, or a
     cache built before the name was recorded), while methods without one keep their label.
     """
-    import tabarena.end_to_end.end_to_end as ee
+    import tabarena.legacy.end_to_end.end_to_end as ee
     from tabarena.evaluation._eval_common import MethodArtifact, post_process_to_results
 
     monkeypatch.setattr(ee.EndToEnd, "from_path_raw", staticmethod(lambda **_kw: None))
@@ -161,7 +161,7 @@ class TestConfig:
 
 def test_run_eval_orchestration(tmp_path, monkeypatch):
     import tabarena.contexts.tabarena.context as tc
-    import tabarena.end_to_end.end_to_end as ee
+    import tabarena.legacy.end_to_end.end_to_end as ee
     import tabarena.website.website_format as wf
 
     post_calls: list[dict] = []

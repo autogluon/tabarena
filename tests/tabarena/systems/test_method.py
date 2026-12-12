@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression, Ridge
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 from tabarena.method import FitContext, MethodEntry, method_entry, register_method
 from tabarena.pipeline import DEFAULT_PIPELINE, SYSTEM_PIPELINE
 from tabarena.run import Seeds, read_arrays, run_item

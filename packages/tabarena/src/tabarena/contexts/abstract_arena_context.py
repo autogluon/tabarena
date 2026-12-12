@@ -41,29 +41,29 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
 import numpy as np
 import pandas as pd
 
-from tabarena.benchmark.task.metadata.collection import TaskMetadataCollection, TaskSubset
-from tabarena.benchmark.task.subset_predicate import SubsetPredicate
-from tabarena.benchmark.validation_protocol import (
+from tabarena.evaluation.leaderboard_reporter import LeaderboardReporter
+from tabarena.legacy.benchmark.task.metadata.collection import TaskMetadataCollection, TaskSubset
+from tabarena.legacy.benchmark.task.subset_predicate import SubsetPredicate
+from tabarena.legacy.benchmark.validation_protocol import (
     ValidationProtocol,
     ValidationProtocolError,
     experiment_violations,
     format_violations,
 )
-from tabarena.evaluation.leaderboard_reporter import LeaderboardReporter
+from tabarena.legacy.nips2025_utils.per_dataset_tables import get_per_dataset_tables
 from tabarena.models._in_memory_method_metadata import InMemoryMethodMetadata
 from tabarena.models._method_metadata import MethodMetadata, infer_validation_protocol
 from tabarena.models._method_metadata_collection import MethodMetadataCollection
 from tabarena.models._method_simulator import MethodSimulator
-from tabarena.nips2025_utils.per_dataset_tables import get_per_dataset_tables
 from tabarena.repository import EvaluationRepository, EvaluationRepositoryCollection
 from tabarena.simulation.repo_simulator import RepoSimulator
 from tabarena.website.website_format import format_leaderboard, system_display_names
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.experiment import Experiment, Job
-    from tabarena.benchmark.result import BaselineResult
-    from tabarena.benchmark.task.metadata.schema import TabArenaTaskMetadata
     from tabarena.caching import CacheConfig
+    from tabarena.legacy.benchmark.experiment import Experiment, Job
+    from tabarena.legacy.benchmark.result import BaselineResult
+    from tabarena.legacy.benchmark.task.metadata.schema import TabArenaTaskMetadata
     from tabarena.repository.abstract_repository import AbstractRepository
 
 # Sentinel default for `run_jobs`/`build_and_run_jobs` `expname`, distinguishing "caller omitted
@@ -141,8 +141,8 @@ class AbstractArenaContext:
     #: The inner validation protocol the arena's official results were produced under (bagging folds x
     #: sets, tiny-data regime, task-specific splits, class-adaptive folds), or ``None`` when the arena
     #: declares none (a bare context asserts only a protocol passed to its constructor). Subclasses set
-    #: their constant (``TabArenaContext``: :data:`~tabarena.benchmark.validation_protocol.TABARENA_V0PT1_VALIDATION_PROTOCOL`,
-    #: ``BeyondArenaContext``: :data:`~tabarena.benchmark.validation_protocol.BEYONDARENA_VALIDATION_PROTOCOL`).
+    #: their constant (``TabArenaContext``: :data:`~tabarena.legacy.benchmark.validation_protocol.TABARENA_V0PT1_VALIDATION_PROTOCOL`,
+    #: ``BeyondArenaContext``: :data:`~tabarena.legacy.benchmark.validation_protocol.BEYONDARENA_VALIDATION_PROTOCOL`).
     OFFICIAL_VALIDATION_PROTOCOL: ClassVar[ValidationProtocol | None] = None
 
     #: The experiment flavours whose results count as official: bagged models (which run the protocol) and
@@ -266,7 +266,7 @@ class AbstractArenaContext:
         """Build a context with ``new_methods`` registered and scoped to the tasks they ran.
 
         ``new_methods`` are the methods to register, typically the (in-memory) ones returned by
-        :meth:`~tabarena.end_to_end.EndToEnd.from_raw_to_methods`, though any
+        :meth:`~tabarena.legacy.end_to_end.EndToEnd.from_raw_to_methods`, though any
         ``MethodMetadata`` works (in-memory or disk-backed). The baselines / task-metadata preset
         and any other settings (``backend``, ``fillna_method``, ...) come from ``**kwargs`` (and
         the concrete arena's constructor defaults).
@@ -285,7 +285,7 @@ class AbstractArenaContext:
         ``results`` is either:
 
         * raw results (``list[BaselineResult | dict]``, e.g. what
-          :meth:`~tabarena.benchmark.experiment.ExperimentBatchRunner.run_jobs` returns) —
+          :meth:`~tabarena.legacy.benchmark.experiment.ExperimentBatchRunner.run_jobs` returns) —
           converted to methods via :meth:`EndToEnd.from_raw_to_methods`, honoring
           ``new_result_prefix``; or
         * already-built methods (``list[MethodMetadata]``, e.g. from
@@ -314,7 +314,7 @@ class AbstractArenaContext:
             new_methods = list(results)
         else:
             # Deferred: keeps context imports cheap (the pipeline pulls in simulation machinery).
-            from tabarena.end_to_end import EndToEnd
+            from tabarena.legacy.end_to_end import EndToEnd
 
             new_methods = EndToEnd.from_raw_to_methods(
                 results_lst=results,
@@ -356,14 +356,14 @@ class AbstractArenaContext:
 
         This context's :attr:`task_metadata_collection` is first scoped by
         :meth:`TaskMetadataCollection.subset_tasks`. Express the scope with a typed
-        :class:`~tabarena.benchmark.task.metadata.collection.TaskSubset` via ``task_subset=``
+        :class:`~tabarena.legacy.benchmark.task.metadata.collection.TaskSubset` via ``task_subset=``
         (the source of truth for the available filters), or pass the same filters as loose
         keyword arguments (``subset``, ``dataset_names``, ``split_indices``, ``problem_types``,
         ``task_ids``, ``n_train_samples``, ``required_dtypes``, ...) — loose keywords override
         ``task_subset`` per field. ``subset`` predicate names resolve against this context's
         :attr:`subset_predicates` unless an explicit ``predicates=`` is passed. The scoped
         collection is then expanded by the shared
-        :func:`~tabarena.benchmark.experiment.build_jobs` grid enumerator (each experiment x
+        :func:`~tabarena.legacy.benchmark.experiment.build_jobs` grid enumerator (each experiment x
         each ``(dataset, fold, repeat)`` split, with constraint-violating pairs dropped).
 
         Materialization (downloading + converting the scoped tasks for remote-backed suites
@@ -380,7 +380,7 @@ class AbstractArenaContext:
 
         The result is ready for :meth:`run_jobs` (or :meth:`run_job` for a single unit).
         """
-        from tabarena.benchmark.experiment import build_jobs as build_jobs_grid
+        from tabarena.legacy.benchmark.experiment import build_jobs as build_jobs_grid
 
         predicates = subset_kwargs.pop("predicates", self.subset_predicates)
         collection = self.task_metadata_collection.subset_tasks(task_subset, predicates=predicates, **subset_kwargs)
@@ -439,7 +439,7 @@ class AbstractArenaContext:
         :meth:`build_jobs` (stamping, refusal of a foreign bagged protocol, split-structure check of
         the jobs' tasks), so hand-built or loaded jobs are covered too.
         """
-        from tabarena.benchmark.experiment import ExperimentBatchRunner
+        from tabarena.legacy.benchmark.experiment import ExperimentBatchRunner
 
         if not jobs:
             return []
@@ -503,7 +503,7 @@ class AbstractArenaContext:
         """Build the jobs for ``experiments`` and run them — :meth:`build_jobs` then :meth:`run_jobs`.
 
         The one-call path that avoids the two-step. Scoping goes to :meth:`build_jobs`: pass a typed
-        :class:`~tabarena.benchmark.task.metadata.collection.TaskSubset` via ``task_subset`` (the
+        :class:`~tabarena.legacy.benchmark.task.metadata.collection.TaskSubset` via ``task_subset`` (the
         recommended way — the single source of truth for the available filters), and/or the
         conveniences ``subset`` (a predicate expression; names resolve against this context's
         :attr:`subset_predicates`) and ``build_kwargs`` (any other
@@ -561,7 +561,7 @@ class AbstractArenaContext:
     def _prepare_experiments(self, experiments: list[Experiment], *, announce: bool) -> None:
         """Apply this context's validation protocol to ``experiments`` (in place) before any job runs.
 
-        Per :attr:`~tabarena.benchmark.experiment.experiment_constructor.Experiment.VALIDATION_FLAVOUR`:
+        Per :attr:`~tabarena.legacy.benchmark.experiment.experiment_constructor.Experiment.VALIDATION_FLAVOUR`:
 
         * ``bagged``: under enforcement a foreign protocol or a split-structure override
           (``method_kwargs["validation_metadata"]``) raises :class:`ValidationProtocolError` listing every
@@ -1096,7 +1096,7 @@ class AbstractArenaContext:
         ``!`` a negation); the collection keeps the surviving ``(dataset, fold, repeat)`` tasks and the
         derived :attr:`task_metadata` cache is invalidated. Raises if no task matches.
         """
-        from tabarena.nips2025_utils.compare import _evaluate_subset_expression, _task_grid
+        from tabarena.legacy.nips2025_utils.compare import _evaluate_subset_expression, _task_grid
 
         grid = _task_grid(self.task_metadata_collection)
         for expression in subset:
@@ -1296,7 +1296,7 @@ class AbstractArenaContext:
                 :meth:`bencheval.evaluator.BenchmarkEvaluator.rank_datasets_by_fold_similarity`
                 (e.g. ``{"similarity": "pearson", "target_reliability": 0.95}``). Ignored unless
                 ``compute_fold_similarity`` is set.
-            **kwargs: forwarded to :func:`tabarena.nips2025_utils.compare.compare` and on to
+            **kwargs: forwarded to :func:`tabarena.legacy.nips2025_utils.compare.compare` and on to
                 :meth:`LeaderboardReporter.eval`.
 
         Returns:
@@ -1304,9 +1304,9 @@ class AbstractArenaContext:
             with ``return_single``). With ``return_results`` the return becomes
             ``(leaderboard, results)``.
         """
-        # Deferred import: tabarena.nips2025_utils.compare imports TabArenaContext at module
+        # Deferred import: tabarena.legacy.nips2025_utils.compare imports TabArenaContext at module
         # level, which would be circular at import time.
-        from tabarena.nips2025_utils.compare import compare, filter_to_valid_tasks
+        from tabarena.legacy.nips2025_utils.compare import compare, filter_to_valid_tasks
 
         if fillna == "auto":
             fillna = self.fillna_method
@@ -1489,7 +1489,7 @@ class AbstractArenaContext:
         datasets: list[str] | None = None,
         folds: list[int] | None = None,
     ) -> pd.DataFrame:
-        from tabarena.nips2025_utils.compare import subset_tasks
+        from tabarena.legacy.nips2025_utils.compare import subset_tasks
 
         if subset is not None or datasets is not None or folds is not None or tasks is not None:
             df_results = subset_tasks(

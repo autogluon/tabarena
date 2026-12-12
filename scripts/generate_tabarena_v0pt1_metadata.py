@@ -9,7 +9,7 @@ when the curated v0.1 metadata changes, then commit the resulting CSV.
 
 from __future__ import annotations
 
-from tabarena.benchmark.task.metadata.sources.tabarena_v0pt1 import (
+from tabarena.legacy.benchmark.task.metadata.sources.tabarena_v0pt1 import (
     generate_tabarena_v0_1_reference_metadata,
 )
 

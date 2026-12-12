@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 
 if TYPE_CHECKING:
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 # Endpoint and key come from the environment so a run never carries a credential in its config.
 _URL_ENV = "CHAKRA_TAB_URL"

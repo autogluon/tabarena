@@ -22,8 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tabarena.benchmark.task.metadata import TaskSubset
 from tabarena.evaluation import EvalMethod, TabArenaEvalConfig, run_eval
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     LocalSequentialSetup,
     ModelJob,

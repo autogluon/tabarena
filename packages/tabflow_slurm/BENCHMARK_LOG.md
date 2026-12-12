@@ -501,8 +501,8 @@ TabArenaV0pt1BenchmarkPlan(
   46 on core2k classification (Elo 1179, models-only field).
 
 ```python
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
 from tabflow_slurm import (
     BeyondArenaResourcesSetup,
@@ -562,8 +562,8 @@ plan.setup_jobs()
   of 124 on classification (Elo 1506, a field that still included systems and API methods).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -1251,8 +1251,8 @@ TabArenaV0pt1BenchmarkPlan(
     `tabarena-run-tababax-pr744`.
 
 ```python
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
 from tabflow_slurm import BeyondArenaResourcesSetup, ModelJob, PathSetup, SkyPilotSetup, TabArenaBenchmarkPlan
 
@@ -2317,8 +2317,8 @@ TabArenaV0pt1BenchmarkPlan(
   which changes predictions made on the fit device. The hosted results stay those of `b7c9ba70`; no re-run.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -2383,8 +2383,8 @@ TabArenaV0pt1BenchmarkPlan(
   suite has no raw tier on R2 (it was never uploaded), so the merge uses its processed tier.
 
 ```python
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
 from tabflow_slurm import BeyondArenaResourcesSetup, ModelJob, PathSetup, SkyPilotSetup, TabArenaBenchmarkPlan
 
@@ -2511,8 +2511,8 @@ plan.setup_jobs()
   reachable through `methods_superseded`.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import ModelJob, PathSetup, SkyPilotSetup, TabArenaV0pt1BenchmarkPlan, TabArenaV0pt1ResourcesSetup
 
 plan = TabArenaV0pt1BenchmarkPlan(
@@ -2562,8 +2562,8 @@ plan.setup_jobs()
   which the eval colored the fresh system as a Foundation Model.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.systems.tabldm_plus import gen_tabldm_plus
 from tabflow_slurm import (
     ModelJob,
@@ -2672,8 +2672,8 @@ plan.setup_jobs()
   `models/lightpfn/info.py`), `verified=True`.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -2791,8 +2791,8 @@ plan.setup_jobs()
   methods): Kumo-Tabular #1 Elo 1427, Kumo-Tabular-Medium #3 1376, Kumo-Tabular-Small #5 1320.
 
 ```python
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
 from tabflow_slurm import BeyondArenaResourcesSetup, ModelJob, PathSetup, SkyPilotSetup, TabArenaBenchmarkPlan
 
@@ -2873,8 +2873,8 @@ TabArenaBenchmarkPlan(
   Kumo-Tabular-Small #6 1795.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -2949,8 +2949,8 @@ plan("kumotab-0610r", 2).setup_jobs()  # setup-retry: the one missing item after
   On `core2k` (40 methods): Linear [Rerun] tuned + ensemble #33 Elo 905, tuned #37 Elo 866, default #40 Elo 793.
 
 ```python
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
 from tabflow_slurm import BeyondArenaResourcesSetup, GCPSlurmSetup, ModelJob, PathSetup, TabArenaBenchmarkPlan
 
@@ -3046,8 +3046,8 @@ TabArenaBenchmarkPlan(
   vs 847, tuned + ensemble 912 vs 883; the tuned gain mixes the L1 fix with the larger search (201 vs 26 configs).
 
 ```python
-from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import BeyondArenaExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import BeyondArenaContext
 from tabflow_slurm import BeyondArenaResourcesSetup, GCPSlurmSetup, ModelJob, PathSetup, TabArenaBenchmarkPlan
 
@@ -3124,8 +3124,8 @@ TabArenaBenchmarkPlan(
   1175 s vs 238 s (L1 classification now runs `saga`, single-threaded and slow on wide tables).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -3363,8 +3363,8 @@ plan.setup_jobs()
   `models/tabdpt/info.py`, `validation_protocol="8x1"`, `config_default="TabDPT-1.3_c1_default_BAG_L1"`).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -3438,8 +3438,8 @@ plan.setup_jobs()
   suite ran. EBM: 164,016 results, no failed item, finished 2026-09-18 17:20 UTC; processed with 17 `Not close TEST` warnings (superconductivity and physiochemical_protein, 0.007 to 0.028 percent of the test rows of one bagged config each, float rounding in the re-aggregated bag predictions). Joint leaderboard of the run's eval: default Elo 1188, tuned 1219, tuned + ensembled 1256; median train time per 1K rows 10.70 s (default) and 2674 s (tuned) against 6.67 s and 1711 s in the July suite, the same 1.5 to 1.6 times slowdown as CatBoost; median predict time unchanged. Also not hosted, for the same reason; its upload was stopped and removed. The raw results of both models stay in the workspace (`output/rerun_ebm_catboost_16092026/data`) for the timing investigation. About 3,900 node-hours of n4-standard-16 across both models.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -3502,8 +3502,8 @@ plan.setup_jobs()
   artifacts were deleted from r2.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -3580,8 +3580,8 @@ plan.setup_jobs()
   (TabPFN-3.5: 5.7 s / 0.5 s). Its predecessor LimiX (v1) sits at #35 (Elo 1344).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -3677,8 +3677,8 @@ plan.setup_jobs()
   results were re-run as `rerun_tabpfn35_17092026` (entry above) and the suite's r2 artifacts were deleted.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -3761,8 +3761,8 @@ plan.setup_jobs()
   entries moved to `methods_superseded`.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     ModelJob,
     PathSetup,
@@ -3832,8 +3832,8 @@ plan.setup_jobs()
   arena collection as a verified model.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -3978,8 +3978,8 @@ def setup() -> None:
   registered in the arena collection next to Mitra v1 as a verified model.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4044,8 +4044,8 @@ plan.setup_jobs()
   arena collection as a verified model.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4118,8 +4118,8 @@ plan.setup_jobs()
   `tabarena_mitra_v2_10092026` imports the `add-mitra-v2` checkout of this clone.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4186,8 +4186,8 @@ plan.setup_jobs()
   a day each.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4241,8 +4241,8 @@ plan.setup_jobs()
   `--array=0-662%200`, `--time=3:00:00`).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4298,8 +4298,8 @@ plan.setup_jobs()
   to 2026-09-10 16:01); 164,016 result files (816 splits x 201 configs).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4350,8 +4350,8 @@ plan.setup_jobs()
   (09:34 to 19:45).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,
@@ -4400,8 +4400,8 @@ plan.setup_jobs()
   context + the v1.2 weights). Eval scored on `[[], ["binary"], ["multiclass"], ["regression"]]`.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import TabArenaContext
 from tabflow_slurm import (
     GCPSlurmSetup,
@@ -4453,8 +4453,8 @@ benchmark_plan.setup_jobs()
   processed/uploaded (the upload step swaps the registration).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import TabArenaContext
 from tabflow_slurm import (
     GCPSlurmSetup,
@@ -4514,8 +4514,8 @@ plan.setup_jobs()
   GPU stall); it is `None` here → full TabArena-v0.1 suite.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import TabArenaContext
 from tabarena.systems.tabfm_plus import gen_tabfm_plus
 from tabflow_slurm import (
@@ -4576,8 +4576,8 @@ benchmark_plan.setup_jobs()
   (`customer_satisfaction_in_airline` / `APSFailure` / `GiveMeSomeCredit`).
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import TabArenaContext
 from tabflow_slurm import (
     GCPSlurmSetup,
@@ -4629,8 +4629,8 @@ benchmark_plan.setup_jobs()
   `num_cpus`/`memory_limit` left `None` so the node's values are picked up.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import TabArenaContext
 from tabflow_slurm import (
     GCPSlurmSetup,
@@ -4673,8 +4673,8 @@ plan.setup_jobs()
   `num_cpus`/`memory_limit` left `None` so the node's values are picked up.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabarena.contexts.tabarena.context import TabArenaContext
 from tabflow_slurm import (
     GCPSlurmSetup,
@@ -4718,8 +4718,8 @@ benchmark_plan.setup_jobs()
   `memory_limit`/`num_cpus` left `None` so the node's values are picked up. Bundle size 10.
 
 ```python
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,

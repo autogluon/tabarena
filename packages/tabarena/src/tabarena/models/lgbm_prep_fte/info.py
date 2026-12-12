@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
+from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.lgbm_prep_fte.hpo import gen_lgbm_prep_fte25, gen_lgbm_prep_fte200

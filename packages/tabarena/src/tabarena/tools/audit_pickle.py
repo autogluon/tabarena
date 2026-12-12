@@ -104,7 +104,7 @@ def measure_fit(
     """Fit ``model_cls`` on ``n_rows`` synthetic rows, then size and save it; return the measurements."""
     from autogluon.core.metrics import get_metric
 
-    from tabarena.benchmark.task.metrics import default_eval_metric
+    from tabarena.legacy.benchmark.task.metrics import default_eval_metric
     from tabarena.utils.synthetic_data import make_synthetic_frames
 
     X, y, _ = make_synthetic_frames(problem_type, n_rows=n_rows, seed=seed)

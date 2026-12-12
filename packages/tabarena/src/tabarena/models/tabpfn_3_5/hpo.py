@@ -17,7 +17,7 @@ gen_tabpfn_3_5_fast = ConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     for gen in (gen_tabpfn_3_5, gen_tabpfn_3_5_fast):
         print(

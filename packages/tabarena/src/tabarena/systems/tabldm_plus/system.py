@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pandas as pd
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 
 if TYPE_CHECKING:
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 logger = logging.getLogger(__name__)
 

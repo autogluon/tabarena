@@ -24,9 +24,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from tabarena.benchmark.task.metadata import TaskSubset
 from tabarena.contexts import TabArenaContext
 from tabarena.evaluation import EvalMethod, TabArenaEvalConfig, run_eval
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
 from tabflow_slurm import (
     GCPSlurmSetup,
     ModelJob,

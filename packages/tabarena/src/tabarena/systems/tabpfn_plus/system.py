@@ -9,7 +9,7 @@ from tabarena.systems._backends.prior_labs import PriorLabsAPISystemModel
 if TYPE_CHECKING:
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 # Data outside the size ranges of the model's pre-training is predicted instead of refused, as for the local
 # TabPFN models (`models/tabpfn_3_5/model.py`); the client's default (False) has the server reject it.

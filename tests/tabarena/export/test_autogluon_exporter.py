@@ -5,12 +5,12 @@ from __future__ import annotations
 import pytest
 from autogluon.tabular.models import LGBModel
 
-from tabarena.benchmark.experiment import AGModelBagExperiment, ValidationProtocol
-from tabarena.benchmark.validation_protocol import (
+from tabarena.export.autogluon import AutoGluonExporter
+from tabarena.legacy.benchmark.experiment import AGModelBagExperiment, ValidationProtocol
+from tabarena.legacy.benchmark.validation_protocol import (
     BEYONDARENA_VALIDATION_PROTOCOL,
     TABARENA_V0PT1_VALIDATION_PROTOCOL,
 )
-from tabarena.export.autogluon import AutoGluonExporter
 
 
 def _experiments(protocol: ValidationProtocol | None, n: int = 2) -> list[AGModelBagExperiment]:

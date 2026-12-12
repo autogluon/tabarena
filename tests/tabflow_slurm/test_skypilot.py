@@ -68,7 +68,7 @@ def batch_dir(tmp_path, monkeypatch) -> Path:
     """A fake batch dir with real task metadata (tid 363612 -> dataset id 46904) and a matching local OpenML cache."""
     import pandas as pd
 
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
     path = tmp_path / "job_batch"
     path.mkdir()

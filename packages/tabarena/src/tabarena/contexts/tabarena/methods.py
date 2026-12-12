@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tabarena.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.contexts.tabarena._tabarena_method_metadata_2025_06_12 import (
     methods_2025_06_12,
     methods_gpu_ablation,
@@ -37,6 +36,7 @@ from tabarena.contexts.tabarena._tabarena_method_metadata_misc import (
     gbm_aio_0808_metadata,
     # prep_gbm_v6_metadata,
 )
+from tabarena.legacy.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.models._method_metadata_collection import MethodMetadataCollection, declare_validation_protocol
 
 # Per-model `info.py` is the canonical source for each method's `MethodMetadata`; the collection

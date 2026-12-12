@@ -33,7 +33,7 @@ gen_kumo_tabular_small = ConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     for gen in (gen_kumo_tabular, gen_kumo_tabular_medium, gen_kumo_tabular_small):
         print(

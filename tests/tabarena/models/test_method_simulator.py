@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.result import BaselineResult
+from tabarena.legacy.benchmark.result import BaselineResult
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.models._method_simulator import MethodSimulator
 from tabarena.repository import EvaluationRepository

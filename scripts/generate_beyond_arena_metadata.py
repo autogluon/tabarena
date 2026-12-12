@@ -12,7 +12,7 @@ Requires the optional ``data-foundry`` dependency (``tabarena[data-foundry]``).
 
 from __future__ import annotations
 
-from tabarena.benchmark.task.data_foundry import (
+from tabarena.legacy.benchmark.task.data_foundry import (
     generate_reference_metadata,
     get_beyond_arena_collection,
     reference_metadata_package_path,

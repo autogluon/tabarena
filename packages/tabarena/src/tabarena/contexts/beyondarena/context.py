@@ -10,7 +10,7 @@ nothing from ``TabArenaContext``, whose only addition over the base is the TabAr
   ``grouped_lpg``/``grouped_lps``), feature-dimensionality, text, high-cardinality and
   numerical-only subsets.
 * **Task metadata** — the committed BeyondArena reference CSV, loaded as a
-  :class:`~tabarena.benchmark.task.metadata.BeyondArenaTaskMetadataCollection` (whose tasks already
+  :class:`~tabarena.legacy.benchmark.task.metadata.BeyondArenaTaskMetadataCollection` (whose tasks already
   carry the warehouse fields inline, so no separate ``warehouse_metadata.csv`` merge is needed). The
   collection keeps a materializable Data Foundry source so ``run_jobs`` can download the
   selected tasks.
@@ -19,7 +19,7 @@ nothing from ``TabArenaContext``, whose only addition over the base is the TabAr
   :mod:`tabarena.contexts.beyondarena.methods`).
 * **Validation protocol** — 8 folds x 1 set with 5x5 at or below 500 training group instances,
   task-specific (group / time-aware) inner splits and class-adaptive folds
-  (:data:`~tabarena.benchmark.validation_protocol.BEYONDARENA_VALIDATION_PROTOCOL`), enforced on the
+  (:data:`~tabarena.legacy.benchmark.validation_protocol.BEYONDARENA_VALIDATION_PROTOCOL`), enforced on the
   bagged experiments the context runs unless built with ``official_validation_protocol=False``.
 
 Everything else (method handling, plotting, leaderboard logic) is inherited unchanged.
@@ -34,14 +34,14 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pandas as pd
 
-from tabarena.benchmark.task.subset_predicate import SubsetPredicate, tasks_in_frame
-from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
 from tabarena.contexts import AbstractArenaContext
+from tabarena.legacy.benchmark.task.subset_predicate import SubsetPredicate, tasks_in_frame
+from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
 
 if TYPE_CHECKING:
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
-    from tabarena.benchmark.validation_protocol import ValidationProtocol
     from tabarena.caching import CacheConfig
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+    from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
     from tabarena.models._method_metadata import MethodMetadata
 
 #: Committed CSV of the BeyondArena "core" subset's valid ``(dataset, split)`` tasks: the first
@@ -129,7 +129,7 @@ class BeyondArenaContext(AbstractArenaContext):
             ("has_categorical", "has_datetime", "num_text_cols"),
         ),
         # target distribution: classification by the majority / minority class ratio, regression
-        # by the target's skewness (thresholds in `tabarena.benchmark.task.metadata.balance`).
+        # by the target's skewness (thresholds in `tabarena.legacy.benchmark.task.metadata.balance`).
         # Datasets whose statistics are unknown (`None`) fall in neither half.
         "imbalanced": SubsetPredicate(lambda df: df["target_imbalanced"].eq(True), ("target_imbalanced",)),
         "balanced": SubsetPredicate(lambda df: df["target_imbalanced"].eq(False), ("target_imbalanced",)),
@@ -209,7 +209,7 @@ class BeyondArenaContext(AbstractArenaContext):
             methods: ``"BeyondArena"`` (the Beyond-IID method collection) or an explicit
                 ``list[MethodMetadata]``.
             task_metadata: ``"BeyondArena"`` (the committed reference CSV as a
-                :class:`~tabarena.benchmark.task.metadata.BeyondArenaTaskMetadataCollection`, which
+                :class:`~tabarena.legacy.benchmark.task.metadata.BeyondArenaTaskMetadataCollection`, which
                 retains a materializable Data Foundry source) or a ready ``TaskMetadataCollection``.
             extra_methods: Additional ``MethodMetadata`` appended to the resolved methods.
             backend: ``"ray"`` or ``"native"``, forwarded to :class:`AbstractArenaContext`.
@@ -251,7 +251,7 @@ class BeyondArenaContext(AbstractArenaContext):
         )
 
     def _official_task_metadata_collection(self) -> TaskMetadataCollection:
-        from tabarena.benchmark.task.metadata import TaskMetadataCollection
+        from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
         return TaskMetadataCollection.from_preset("BeyondArena")
 
@@ -269,7 +269,7 @@ class BeyondArenaContext(AbstractArenaContext):
         """
         if name != "BeyondArena":
             raise ValueError(f"Unknown task_metadata preset {name!r}; expected 'BeyondArena'.")
-        from tabarena.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
+        from tabarena.legacy.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
 
         return BeyondArenaTaskMetadataCollection()
 

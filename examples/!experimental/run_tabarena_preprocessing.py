@@ -35,11 +35,11 @@ import numpy as np
 import pandas as pd
 from autogluon.tabular import TabularPredictor
 from sklearn.model_selection import train_test_split
-from tabarena.benchmark.preprocessing import (
+from tabarena.legacy.benchmark.preprocessing import (
     TabArenaModelAgnosticPreprocessing,
     TabArenaModelSpecificPreprocessing,
 )
-from tabarena.benchmark.task.metadata import GroupLabelTypes
+from tabarena.legacy.benchmark.task.metadata import GroupLabelTypes
 
 # ---------------------------------------------------------------------------
 # 1. Synthetic dataset

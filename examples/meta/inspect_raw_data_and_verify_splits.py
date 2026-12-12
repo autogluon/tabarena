@@ -42,9 +42,9 @@ from typing import TYPE_CHECKING
 
 from numpy.testing import assert_array_equal
 
-from tabarena.benchmark.result import AGBagResult
-from tabarena.benchmark.task.openml import OpenMLTaskWrapper
 from tabarena.contexts.tabarena.methods import tabarena_method_metadata_collection
+from tabarena.legacy.benchmark.result import AGBagResult
+from tabarena.legacy.benchmark.task.openml import OpenMLTaskWrapper
 
 if TYPE_CHECKING:
     import numpy as np
