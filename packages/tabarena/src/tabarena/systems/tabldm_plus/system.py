@@ -61,6 +61,16 @@ class TabLDMPlusSystemModel(ExternalSystemModel):
     License: Apache-2.0 (Copyright Xiaomi Corporation)
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``). Every read
+    #: names the commit, so no branch name is claimed.
+    hub_weights = (
+        {
+            "repo": _HF_REPO,
+            "commit": _HF_REVISION,
+            "files": (_CLASSIFIER_CHECKPOINT, _REGRESSOR_CHECKPOINT),
+            "refs": (),
+        },
+    )
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabldm",)
     warmup_torch_device: ClassVar[bool] = True
 

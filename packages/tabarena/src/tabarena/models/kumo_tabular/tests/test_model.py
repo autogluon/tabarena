@@ -39,6 +39,21 @@ def test_default_config_caches_the_context_only_for_the_refit(tmp_path):
     assert refit_model.get_params()["hyperparameters"]["cache_context"] is True
 
 
+def test_a_task_above_ten_classes_is_fitted_on_a_sample_of_its_rows():
+    from tabarena.method.settings import class_settings
+    from tabarena.models.kumo_tabular.model import (
+        MANY_CLASSES_MAX_ROWS,
+        KumoTabularMediumModel,
+        KumoTabularModel,
+        KumoTabularSmallModel,
+    )
+    from tabarena.pipeline import DEFAULT_PIPELINE, StratifiedSubsample
+
+    rule = StratifiedSubsample(max_rows=MANY_CLASSES_MAX_ROWS, above_classes=10)
+    for cls in (KumoTabularModel, KumoTabularMediumModel, KumoTabularSmallModel):
+        assert class_settings(cls).pipeline == DEFAULT_PIPELINE.replace(sampler=rule)
+
+
 def test_the_model_keeps_one_seed_across_a_bags_folds_by_default():
     from tabarena.models.kumo_tabular.model import KumoTabularModel
 

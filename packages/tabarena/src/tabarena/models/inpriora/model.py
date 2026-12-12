@@ -54,6 +54,19 @@ class InprioraModel(AbstractTorchModel):
     License: Apache-2.0
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": DEFAULT_REPO_ID,
+            "commit": DEFAULT_REVISION,
+            "files": (
+                "classifier/config.json",
+                "classifier/model.safetensors",
+                "regressor/config.json",
+                "regressor/model.safetensors",
+            ),
+        },
+    )
     ag_key = "TA-INPRIORA"
     ag_name = "TA-Inpriora"
     ag_priority = 65

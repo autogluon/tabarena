@@ -281,6 +281,8 @@ class LimiX2Model(AbstractTorchModel):
     own native pattern, instead of failing outright.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _HF_REPO, "commit": _HF_REVISION, "files": (_HF_FILENAME,)},)
     ag_key = "TA-LIMIX-2"
     ag_name = "TA-LimiX-2"
     ag_priority = 100

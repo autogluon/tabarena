@@ -440,6 +440,40 @@ def test_warmup_torch_returns_steps_without_cuda(monkeypatch):
     assert wu.cuda_initialized() is False
 
 
+def test_the_triton_driver_is_loaded_when_triton_is_installed(monkeypatch):
+    import types
+
+    class Driver:
+        read = 0
+
+        @property
+        def active(self):
+            type(self).read += 1
+            return object()
+
+    class Broken:
+        @property
+        def active(self):
+            raise RuntimeError("0 active drivers")
+
+    def install(driver):
+        runtime = types.ModuleType("triton.runtime")
+        runtime.driver = driver
+        package = types.ModuleType("triton")
+        package.runtime = runtime
+        monkeypatch.setitem(sys.modules, "triton", package)
+        monkeypatch.setitem(sys.modules, "triton.runtime", runtime)
+
+    install(Driver())
+    assert wu._load_triton_driver() == "torch:triton"
+    assert Driver.read == 1
+    install(Broken())  # a machine without a GPU triton supports, or without a C compiler
+    assert wu._load_triton_driver() == "torch:triton:failed:RuntimeError"
+    monkeypatch.setitem(sys.modules, "triton", None)  # not installed
+    monkeypatch.delitem(sys.modules, "triton.runtime")
+    assert wu._load_triton_driver() is None
+
+
 def test_device_and_num_gpus_helpers(monkeypatch):
     assert wu.device_for_num_gpus(1) == "cuda"
     assert wu.device_for_num_gpus(0.5) == "cuda"

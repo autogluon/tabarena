@@ -43,6 +43,8 @@ class FTFMModel(AbstractTorchModel):
     License: code Apache-2.0, weights CC BY-NC 4.0 (non-commercial).
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _HF_REPO_ID, "commit": _HF_REVISION},)
     ag_key = "TA-FTFM"
     ag_name = "TA-FTFM"
     ag_priority = 65

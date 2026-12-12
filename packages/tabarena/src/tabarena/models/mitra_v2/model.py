@@ -89,6 +89,11 @@ class MitraV2Model(MitraModel):
     not strand a third of the card in fragmented reserves.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {"repo": recipe.HF_CLASSIFIER_REPO, "commit": recipe.HF_CLASSIFIER_REVISION, "files": recipe.CHECKPOINT_FILES},
+        {"repo": recipe.HF_REGRESSOR_REPO, "commit": recipe.HF_REGRESSOR_REVISION, "files": recipe.CHECKPOINT_FILES},
+    )
     ag_key = "TA-MITRA-V2"
     warmup_modules: ClassVar[tuple[str, ...]] = (
         "autogluon.tabular.models.mitra.sklearn_interface",

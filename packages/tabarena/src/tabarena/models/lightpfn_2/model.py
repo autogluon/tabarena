@@ -47,6 +47,23 @@ class LightPFN2Model(AbstractTorchModel):
     encodes contexts at out-of-fold prediction for fold models and at fit for the refit model.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). It repeats the pin of
+    #: the library version in ``pip_extra`` (``lightpfn/pretrained.json``); after a library bump that moves the pin,
+    #: certify's ``pinned_files`` gate fails and prints the new line. ``refs`` is empty: every read of the library
+    #: names the commit, and LightPFN reads another commit of the repository under its branch name.
+    hub_weights = (
+        {
+            "repo": "ueuegio/LightPFN",
+            "commit": "9bada8372358f06ff6db9a4e283f59c6928929ba",
+            "files": (
+                "classifier/config.json",
+                "classifier/model.safetensors",
+                "regressor/config.json",
+                "regressor/model.safetensors",
+            ),
+            "refs": (),
+        },
+    )
     ag_key = "TA-LIGHTPFN-2"
     ag_name = "TA-LightPFN-2"
     ag_priority = 65

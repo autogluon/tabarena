@@ -1,0 +1,99 @@
+{
+ "method": "TabFM+",
+ "versions": [
+  {
+   "environment": {
+    "autogluon.core": "1.6.4b20261204",
+    "autogluon.tabular": "1.6.4.dev0",
+    "numpy": "2.5.5"
+   },
+   "fingerprint": "dae23d332d9ba7db",
+   "frozen": {
+    "configs": {
+     "count": 1,
+     "sha256": "e10808d43975dc400731053386849f864f297e6c4f7519c380f3dbaf7067a840"
+    },
+    "default_config": {},
+    "kind": "system",
+    "pipeline": {
+     "calibration": {
+      "id": "none",
+      "params": {},
+      "version": 1
+     },
+     "decision": {
+      "id": "none",
+      "params": {},
+      "version": 1
+     },
+     "features": {
+      "id": "feature_steps",
+      "params": {
+       "steps": []
+      },
+      "version": 1
+     },
+     "final": {
+      "id": "auto_final",
+      "params": {},
+      "version": 1
+     },
+     "sampler": {
+      "id": "container_sample",
+      "params": {},
+      "version": 1
+     },
+     "validation": {
+      "id": "default_validation",
+      "params": {
+       "folds": 8,
+       "gap": false,
+       "keep_entities_apart": true,
+       "rare": "drop",
+       "rare_min_rows": 2,
+       "stop_fraction": null,
+       "temporal": "blocked"
+      },
+      "version": 1
+     },
+     "weighting": {
+      "id": "pass_or_resample",
+      "params": {},
+      "version": 1
+     }
+    },
+    "settings": {
+     "can_refit_full": false,
+     "fit_metric": null,
+     "fits_at_predict": false,
+     "max_cells": null,
+     "max_classes": null,
+     "max_features": null,
+     "max_rows": null,
+     "problem_types": null,
+     "refit_folds": false,
+     "remote": false,
+     "seed_param": null,
+     "seed_per_child": null,
+     "state_growth": "none",
+     "uses_sample_weight": false,
+     "weights": [
+      {
+       "commit": "77cb9cc1b4fd3a9c77fbb9552c218200bb4dab83",
+       "files": [],
+       "folder_env": "",
+       "refs": [
+        "main"
+       ],
+       "repo": "google/tabfm-1.0.0-pytorch",
+       "repo_type": "model"
+      }
+     ]
+    }
+   },
+   "frozen_on": "2026-12-09",
+   "note": "The settings as TabArena-v0.2 starts with them.",
+   "version": "1"
+  }
+ ]
+}

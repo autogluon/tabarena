@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 #: Hugging Face commits of the released checkpoints, pinned so a push to a repository never changes the
 #: benchmarked weights. Keys are neuralk-oss's model names.
+HF_REPOS: dict[str, str] = {"seldon": "Neuralk-AI/seldon", "seldon-mini": "Neuralk-AI/seldon-mini"}
 HF_REVISIONS: dict[str, str] = {
     "seldon": "290b8e3e6f3d5748c02d2414742cc4b4f9ac01d3",
     "seldon-mini": "67d1672fa193a82d9bf5a3b8f921fa5c9587c280",
@@ -72,6 +73,14 @@ class SeldonModel(AbstractTorchModel):
     unused, like in the other foundation-model wrappers.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPOS["seldon"],
+            "commit": HF_REVISIONS["seldon"],
+            "files": ("config.json", "seldon-*.safetensors"),
+        },
+    )
     ag_key = "TA-SELDON"
     ag_name = "TA-Seldon"
     ag_priority = 65
@@ -188,10 +197,9 @@ class SeldonModel(AbstractTorchModel):
         """Download the pinned checkpoint into the Hugging Face cache; return its local directory."""
         from huggingface_hub import snapshot_download
 
-        repo = {"seldon": "Neuralk-AI/seldon", "seldon-mini": "Neuralk-AI/seldon-mini"}[cls.model_name]
         return [
             snapshot_download(
-                repo,
+                HF_REPOS[cls.model_name],
                 revision=HF_REVISIONS[cls.model_name],
                 allow_patterns=["config.json", f"{cls.model_name}-*.safetensors"],
             )
@@ -216,6 +224,14 @@ def _packaged_settings(model_name: str, *, regression: bool = False) -> dict:
 class SeldonMiniModel(SeldonModel):
     """Seldon-Mini: the smaller released checkpoint, run by the same wrapper as Seldon."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPOS["seldon-mini"],
+            "commit": HF_REVISIONS["seldon-mini"],
+            "files": ("config.json", "seldon-mini-*.safetensors"),
+        },
+    )
     ag_key = "TA-SELDON-MINI"
     ag_name = "TA-Seldon-Mini"
     model_name = "seldon-mini"

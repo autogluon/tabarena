@@ -1,0 +1,184 @@
+{
+ "method": "LightPFN",
+ "versions": [
+  {
+   "environment": {
+    "autogluon.core": "1.6.4b20261204",
+    "autogluon.tabular": "1.6.4.dev0",
+    "numpy": "2.5.5"
+   },
+   "fingerprint": "84b0a70007f4e773",
+   "frozen": {
+    "configs": {
+     "count": 2,
+     "sha256": "94039a6f24a023cdbd6fb4989edfafb218f5b1d6b31807a76d58df2168306baa"
+    },
+    "default_config": {
+     "ag.refit_hyperparameters": {
+      "cache_context": true
+     },
+     "cache_context": false
+    },
+    "kind": "model",
+    "pipeline": {
+     "calibration": {
+      "id": "temperature",
+      "params": {
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "decision": {
+      "id": "threshold",
+      "params": {
+       "grid": 99,
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "features": {
+      "id": "feature_steps",
+      "params": {
+       "steps": [
+        [
+         "types",
+         {
+          "id": "types",
+          "params": {
+           "categories": false
+          },
+          "version": 1
+         }
+        ],
+        [
+         "text",
+         {
+          "id": "text_tfidf",
+          "params": {
+           "n_components": 32,
+           "ngram_range": [
+            3,
+            4
+           ]
+          },
+          "version": 1
+         }
+        ],
+        [
+         "datetime",
+         {
+          "id": "datetime_parts",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "smiles",
+         {
+          "id": "smiles_descriptors",
+          "params": {
+           "blocks": [
+            "rdkit2d",
+            "maccs",
+            "ecfp4"
+           ],
+           "ecfp_size": 1024
+          },
+          "version": 1
+         }
+        ],
+        [
+         "spectrum",
+         {
+          "id": "spectrum_basic",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "group_context",
+         {
+          "id": "group_context",
+          "params": {
+           "n_top": 50
+          },
+          "version": 1
+         }
+        ]
+       ]
+      },
+      "version": 1
+     },
+     "final": {
+      "id": "auto_final",
+      "params": {},
+      "version": 1
+     },
+     "sampler": {
+      "id": "container_sample",
+      "params": {},
+      "version": 1
+     },
+     "validation": {
+      "id": "default_validation",
+      "params": {
+       "folds": 8,
+       "gap": false,
+       "keep_entities_apart": true,
+       "rare": "drop",
+       "rare_min_rows": 2,
+       "stop_fraction": null,
+       "temporal": "blocked"
+      },
+      "version": 1
+     },
+     "weighting": {
+      "id": "pass_or_resample",
+      "params": {},
+      "version": 1
+     }
+    },
+    "settings": {
+     "can_refit_full": true,
+     "fit_metric": "task",
+     "fits_at_predict": false,
+     "max_cells": null,
+     "max_classes": null,
+     "max_features": null,
+     "max_rows": null,
+     "problem_types": [
+      "binary",
+      "multiclass",
+      "regression"
+     ],
+     "refit_folds": true,
+     "remote": false,
+     "seed_param": "random_state",
+     "seed_per_child": false,
+     "state_growth": "none",
+     "uses_sample_weight": false,
+     "weights": [
+      {
+       "commit": "00a2536cfd76dbac121e63b1da99b580c2be67c3",
+       "files": [
+        "classifier/config.json",
+        "classifier/model.safetensors",
+        "regressor/config.json",
+        "regressor/model.safetensors"
+       ],
+       "folder_env": "",
+       "refs": [
+        "main"
+       ],
+       "repo": "ueuegio/LightPFN",
+       "repo_type": "model"
+      }
+     ]
+    }
+   },
+   "frozen_on": "2026-12-09",
+   "note": "The settings as TabArena-v0.2 starts with them.",
+   "version": "1"
+  }
+ ]
+}

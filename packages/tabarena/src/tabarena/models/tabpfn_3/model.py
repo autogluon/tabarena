@@ -7,6 +7,8 @@ from autogluon.common.utils.pandas_utils import get_approximate_df_mem_usage
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._tabpfn_checkpoints import checkpoint_dir, checkpoint_path, declare_weights
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -28,6 +30,8 @@ def _mutates_network(params: Mapping[str, Any]) -> bool:
 class TabPFN3Model(AbstractTorchModel):
     """TabPFN-3 TabArena Integration."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``).
+    hub_weights = declare_weights("Prior-Labs/tabpfn_3", "tabpfn-v3-*.ckpt")
     ag_key = "TA-TABPFN-3"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabpfn", "tabpfn.model_loading")
     ag_name = "TA-TabPFN-3"
@@ -117,9 +121,7 @@ class TabPFN3Model(AbstractTorchModel):
         :meth:`_resolve_checkpoint_for_problem_type`) then prepend the tabpfn cache dir (a no-op
         for an absolute path).
         """
-        from tabpfn.model_loading import prepend_cache_path
-
-        return prepend_cache_path(self._resolve_checkpoint_for_problem_type(checkpoint_per_problem_type))
+        return checkpoint_path(self._resolve_checkpoint_for_problem_type(checkpoint_per_problem_type))
 
     def _fit(
         self,
@@ -243,10 +245,9 @@ def prefetch_weights() -> list[Path]:
     logged and skipped, and the returned paths let the node staging and the SkyPilot seeding copy the
     files without enumerating the cache.
     """
-    from tabpfn.model_loading import ModelSource, ModelVersion, download_model, resolve_model_path
+    from tabpfn.model_loading import ModelSource, ModelVersion, download_model
 
-    _, model_dir, _, _ = resolve_model_path(model_path=None, which="classifier")
-    cache_dir = Path(model_dir[0])
+    cache_dir = checkpoint_dir()
     paths: list[Path] = []
     for which, source in (
         ("classifier", ModelSource.get_classifier_v3()),

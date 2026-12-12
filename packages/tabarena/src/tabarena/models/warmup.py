@@ -263,7 +263,7 @@ class WarmupReport:
         weights_preloaded: ``WeightsEntry.to_metadata()`` of every shared-weights entry registered in
             the process after the warm-up (the dummy fit of a ``shared_weights`` class loads it).
         ray: Outcome of the Ray warm-up (``already_initialized``, ``initialized_by_warmup``,
-            ``init_args``, ``pool``, or ``skipped`` with a reason).
+            ``init_args``, ``first_object_stored``, ``pool``, or ``skipped`` with a reason).
         dummy_fits: One record per dummy fit (``model_cls``, ``ran``, ``duration_s``, ``n_rows``,
             ``problem_type``, ``num_gpus``, ``skipped_reason``, ``error``, ``torch_globals_changed``).
         torch_globals_before: Torch globals right after the warm-up imported torch (thread count,
@@ -472,12 +472,13 @@ def warmup_torch(*, cuda: bool | None = None, kernels: bool | None = None) -> li
 
     A tiny ``torch.zeros`` device matmul materializes the CUDA context and the cuBLAS handle; the
     allocator cache is emptied afterwards so no cached block stays reserved (the cuBLAS workspace
-    owned by the handle does stay allocated). ``cuda=None`` auto-detects. ``kernels`` enables the
+    owned by the handle does stay allocated). With a CUDA context, triton's driver is loaded too
+    (:func:`_load_triton_driver`). ``cuda=None`` auto-detects. ``kernels`` enables the
     kernel probe of :func:`_probe_cuda_kernels`; ``None`` reads :func:`kernel_probe_enabled`, which
     keeps the probe opt-in until its magnitude is measured on the cluster.
 
     Returns:
-        The steps taken (``torch:import``, ``torch:cuda``, ``torch:kernels:<name>`` ...).
+        The steps taken (``torch:import``, ``torch:cuda``, ``torch:triton``, ``torch:kernels:<name>`` ...).
     """
     import torch
 
@@ -488,6 +489,9 @@ def warmup_torch(*, cuda: bool | None = None, kernels: bool | None = None) -> li
         x = torch.zeros((8, 8), device="cuda")
         (x @ x).sum().item()
         steps.append("torch:cuda")
+        triton = _load_triton_driver()
+        if triton is not None:
+            steps.append(triton)
         if kernels is None:
             kernels = kernel_probe_enabled()
         if kernels:
@@ -496,6 +500,33 @@ def warmup_torch(*, cuda: bool | None = None, kernels: bool | None = None) -> li
         torch.cuda.synchronize()
         torch.cuda.empty_cache()
     return steps
+
+
+def _load_triton_driver() -> str | None:
+    """Load triton's driver, which torch loads at the first call of one of its triton kernels on a GPU.
+
+    torch routes some eager operations on CUDA tensors to kernels written with triton (``torch/_native/ops``: a
+    batched outer product, norms, reductions, ``topk``, ``scatter_add``). The first call that matches one loads
+    triton's driver, which compiles a small C extension (``cuda_utils``) into triton's cache on disk when the
+    cache lacks it, and imports it. Without this step that happens inside the timer: RealMLP's first forward
+    pass compiled the extension in every fold worker of a fresh machine, and its predict imported it in the main
+    process. Loaded here, the main process holds the driver and the workers find the extension in the cache.
+    The kernels torch picks do not depend on when the driver is loaded.
+
+    Returns:
+        The step taken (``torch:triton``, or ``torch:triton:failed:<error>``); ``None`` when triton is not
+        installed, as with a CPU build of torch.
+    """
+    try:
+        from triton.runtime import driver
+    except ImportError:
+        return None
+    try:
+        driver.active  # noqa: B018  # reading the attribute builds and loads the driver
+    except Exception as exc:
+        logger.debug("triton's driver did not load: %r", exc)
+        return f"torch:triton:failed:{type(exc).__name__}"
+    return "torch:triton"
 
 
 def _probe_cuda_kernels() -> list[str]:
