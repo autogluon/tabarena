@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["packages/tabarena", "packages/bencheval", "packages/tabflow_slurm"]
+members = ["packages/tabarena", "packages/bencheval", "packages/tabflow", "packages/tabflow_slurm"]
 
 [tool.uv.sources]
 tabarena = { workspace = true }
@@ -20,3 +20,64 @@ markers = [
 # deterministic. The nightly workflow opts back in with `pytest -m "network or
 # models"` (a command-line `-m` overrides this one). Run them locally the same way.
 addopts = "-m 'not network and not models and not task_data'"
+
+# Import contracts, checked by `lint-imports` (import-linter) and by
+# tests/integration/test_import_contract.py, which reads the two module lists from here.
+# The v0.2 run path and the code that only TabArena-v0.1 and BeyondArena need do not
+# import each other. Both may import what they share: the model and system folders,
+# the evaluation repository, the simulator, `tabarena.utils` and bencheval.
+[tool.importlinter]
+root_packages = ["tabarena", "tabflow", "tabflow_slurm"]
+
+[[tool.importlinter.contracts]]
+id = "v0pt2-imports-no-legacy"
+name = "The v0.2 run path imports no legacy code"
+type = "forbidden"
+source_modules = [
+  "tabarena.pipeline",
+  "tabarena.run",
+  "tabarena.method",
+  "tabarena.store",
+  "tabarena.certify",
+  "tabarena.contexts.tabarena_v0pt2",
+  "tabflow",
+]
+forbidden_modules = [
+  "tabarena.benchmark",
+  "tabarena.end_to_end",
+  "tabarena.nips2025_utils",
+  "tabarena.contexts.abstract_arena_context",
+  "tabarena.contexts.golden",
+  "tabarena.contexts.tabarena",
+  "tabarena.contexts.beyondarena",
+  "tabflow_slurm",
+]
+# Direct imports only: the shared model registry still builds legacy experiments.
+allow_indirect_imports = true
+# The converter of hosted legacy results reads their result classes.
+ignore_imports = ["tabarena.store.convert -> tabarena.benchmark.result.baseline_result"]
+
+[[tool.importlinter.contracts]]
+id = "legacy-imports-no-v0pt2"
+name = "The legacy code imports nothing of the v0.2 run path"
+type = "forbidden"
+source_modules = [
+  "tabarena.benchmark",
+  "tabarena.end_to_end",
+  "tabarena.nips2025_utils",
+  "tabarena.contexts.abstract_arena_context",
+  "tabarena.contexts.golden",
+  "tabarena.contexts.tabarena",
+  "tabarena.contexts.beyondarena",
+  "tabflow_slurm",
+]
+forbidden_modules = [
+  "tabarena.pipeline",
+  "tabarena.run",
+  "tabarena.method",
+  "tabarena.store",
+  "tabarena.certify",
+  "tabarena.contexts.tabarena_v0pt2",
+  "tabflow",
+]
+allow_indirect_imports = true
