@@ -1,28 +1,17 @@
-"""Cost-weighted split allocation: how many evaluation splits each dataset of an arena gets.
+"""Cost-weighted split allocation for an arena: how many evaluation splits each dataset gets.
 
-A dataset's score is a mean over its splits, so its noise shrinks as it gets more splits, while one split of a large
-dataset can cost as much compute as hundreds of splits of a small one. :func:`cost_weighted_path` starts from a
-minimum allocation (Lite: one split per dataset) and repeatedly adds the split with the largest reduction in
-split-to-split noise per second of compute,
-
-    gain_d = sigma_d^2 / (n_d (n_d + 1) c_d),
-
-where ``sigma_d^2`` is the split-to-split variance of the methods' ranks on dataset ``d``, ``n_d`` its current split
-count and ``c_d`` the compute of its next split. This greedy procedure approximates the optimal allocation for
-stratified sampling with unequal costs (Neyman allocation), ``n_d ~ sigma_d / sqrt(c_d)``.
-
-An allocation is scored by :func:`elo_error_vs_full` (how far the leaderboard on the chosen splits lands from the
-leaderboard on every split) and :func:`bootstrap_disagreement` (how much two independent draws of the chosen number of
-splits disagree on the methods' harmonic mean ranks; it does not treat the full set of splits as the truth).
-:func:`stability_rule_counts` gives the split counts of the fold-similarity stability rule that picks BeyondArena's
-``core``, for comparison. Every allocation uses each dataset's first ``n_d`` splits. BeyondArena's ``core2k`` subset is
-this allocation from Lite at 2,000 splits (``examples/!experimental/run_generate_beyondarena_core2k_subset.py``).
+The allocation itself is :mod:`bencheval.split_allocation`: the greedy path from one split per dataset
+(:func:`cost_weighted_path`), the rank noise and cost per split it reads, and the scores of an allocation. This
+module binds those functions to the arena's column names (``dataset``, ``fold``) and adds what needs an arena:
+the splits its tasks define (:func:`available_splits`), the methods that cover them (:func:`full_grid_methods`)
+and :func:`elo_error_vs_full`, how far the leaderboard on the chosen splits lands from the leaderboard on every
+split. BeyondArena's ``core2k`` subset is the allocation from Lite at 2,000 splits
+(``examples/!experimental/run_generate_beyondarena_core2k_subset.py``).
 """
 
 from __future__ import annotations
 
 import contextlib
-import heapq
 import io
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
@@ -31,15 +20,31 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pandas as pd
 
+from bencheval import split_allocation as _generic
+from bencheval.split_allocation import Allocation, Splits, cost_weighted_path, lite_allocation, runtime_s
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from tabarena.contexts.abstract_arena_context import AbstractArenaContext
 
-#: dataset -> its split indices, in the order splits are added.
-Splits = dict[str, list[int]]
-#: dataset -> number of splits it uses (its first ``n``).
-Allocation = dict[str, int]
+_COLUMNS = {"task": "dataset", "split": "fold"}
+
+__all__ = [
+    "Allocation",
+    "Splits",
+    "available_splits",
+    "bootstrap_disagreement",
+    "cost_weighted_path",
+    "elo_error_vs_full",
+    "full_grid_methods",
+    "lite_allocation",
+    "per_split_ranks",
+    "runtime_s",
+    "split_costs",
+    "split_noise",
+    "stability_rule_counts",
+]
 
 
 def available_splits(ctx: AbstractArenaContext) -> Splits:
@@ -70,73 +75,17 @@ def per_split_ranks(results_per_split: pd.DataFrame) -> pd.DataFrame:
     ``results_per_split`` has one row per ``(dataset, fold, method)`` with a ``metric_error``, e.g. the
     ``results_per_split.csv`` that ``compare`` writes to its ``output_dir``.
     """
-    out = results_per_split[["dataset", "fold", "method", "metric_error"]].copy()
-    out["rank"] = out.groupby(["dataset", "fold"])["metric_error"].rank(method="average")
-    return out
+    return _generic.per_split_ranks(results_per_split, **_COLUMNS)
 
 
 def split_costs(metrics: pd.DataFrame, splits: Splits) -> dict[str, list[float]]:
     """Seconds per split: train + infer time of every config in ``metrics`` (one row per dataset, fold, config)."""
-    cost = (
-        (metrics["time_train_s"].fillna(0) + metrics["time_infer_s"].fillna(0))
-        .groupby([metrics["dataset"], metrics["fold"]])
-        .sum()
-    )
-    return {d: [float(cost.get((d, s), 0.0)) for s in ss] for d, ss in splits.items()}
+    return _generic.split_costs(metrics, splits, **_COLUMNS)
 
 
 def split_noise(ranks: pd.DataFrame, splits: Splits) -> dict[str, float]:
-    """Per-dataset split-to-split rank noise: the std over splits of each method's rank / number of methods,
-    averaged over methods. Datasets with a single split take the median over the others.
-    """
-    r = ranks.copy()
-    r["rank_norm"] = r["rank"] / r.groupby(["dataset", "fold"])["rank"].transform("max")
-    sigma = r.groupby(["dataset", "method"])["rank_norm"].std().groupby(level=0).mean()
-    sigma = sigma.reindex(list(splits))
-    return sigma.fillna(sigma.median()).to_dict()
-
-
-def lite_allocation(splits: Splits) -> Allocation:
-    """One split per dataset."""
-    return dict.fromkeys(splits, 1)
-
-
-def cost_weighted_path(
-    start: Allocation,
-    cost_s: Mapping[str, list[float]],
-    sigma: Mapping[str, float],
-    targets: Iterable[int],
-) -> dict[int, Allocation]:
-    """The greedy allocation at each total split count in ``targets``, starting from ``start``.
-
-    A dataset never goes below its ``start`` count or above its available splits (``len(cost_s[d])``); one that starts
-    with no split gets its first before any other split is added. Targets past the total number of splits return the
-    full allocation.
-    """
-    n = dict(start)
-    heap: list[tuple[float, str]] = []
-
-    def push(d: str) -> None:
-        if n[d] < len(cost_s[d]):
-            gain = np.inf if n[d] == 0 else sigma[d] ** 2 / (n[d] * (n[d] + 1)) / max(cost_s[d][n[d]], 1e-9)
-            heapq.heappush(heap, (-gain, d))
-
-    for d in n:
-        push(d)
-    path, total = {}, sum(n.values())
-    for target in sorted(targets):
-        while total < target and heap:
-            _, d = heapq.heappop(heap)
-            n[d] += 1
-            total += 1
-            push(d)
-        path[target] = dict(n)
-    return path
-
-
-def runtime_s(allocation: Allocation, cost_s: Mapping[str, list[float]]) -> float:
-    """Total compute of an allocation: the costs of every dataset's first ``n_d`` splits."""
-    return float(sum(sum(cost_s[d][:k]) for d, k in allocation.items()))
+    """Per-dataset split-to-split rank noise (:func:`bencheval.split_allocation.split_noise`)."""
+    return _generic.split_noise(ranks, splits, **_COLUMNS)
 
 
 def bootstrap_disagreement(
@@ -147,29 +96,10 @@ def bootstrap_disagreement(
     pairs: int = 200,
     seed: int = 0,
 ) -> pd.Series:
-    """Per-dataset disagreement of the methods' harmonic mean ranks between two independent draws of the dataset's
-    allocated number of splits (with replacement, ``pairs`` draws), averaged over methods, in rank positions.
-
-    Harmonic mean rank = 1 / mean(1 / rank). NaN for datasets with a single available split.
+    """Per-dataset disagreement between two draws of the allocated number of splits
+    (:func:`bencheval.split_allocation.bootstrap_disagreement`).
     """
-    rng = np.random.default_rng(seed)
-    out = {}
-    for d, g in ranks.groupby("dataset"):
-        rr = (1.0 / g.pivot_table(index="fold", columns="method", values="rank")).reindex(splits[d])
-        rr = rr.loc[:, rr.notna().any()].to_numpy()
-        n = rr.shape[0]
-        if n < 2:
-            out[d] = np.nan
-            continue
-        k = allocation[d]
-        acc = 0.0
-        for _ in range(pairs):
-            with np.errstate(invalid="ignore"):
-                h1 = 1.0 / np.nanmean(rr[rng.integers(0, n, size=k)], axis=0)
-                h2 = 1.0 / np.nanmean(rr[rng.integers(0, n, size=k)], axis=0)
-            acc += float(np.nanmean(np.abs(h1 - h2)))
-        out[d] = acc / pairs
-    return pd.Series(out, name="disagreement")
+    return _generic.bootstrap_disagreement(ranks, splits, allocation, pairs=pairs, seed=seed, **_COLUMNS)
 
 
 def stability_rule_counts(
@@ -181,28 +111,19 @@ def stability_rule_counts(
     correlation: Literal["spearman", "pearson"] = "spearman",
     cap: int = 100,
 ) -> Allocation:
-    """Split counts of the fold-similarity stability rule (bencheval ``rank_datasets_by_fold_similarity``).
+    """Split counts of the fold-similarity stability rule (:func:`bencheval.split_allocation.stability_rule_counts`).
 
-    rho = mean off-diagonal correlation between splits of the methods' per-split ``value``; the Spearman-Brown
-    split count for ``target_reliability`` is ``ceil(tau (1 - rho) / (rho (1 - tau)))``, capped at the available
-    splits. ``value="rank"`` with Spearman is the rule that picks BeyondArena's committed core at tau 0.8;
-    ``value="reciprocal_rank"`` with Pearson weights agreement towards the top of each split's ranking.
+    ``value="rank"`` with Spearman is the rule that picks BeyondArena's committed core at a reliability of 0.8.
     """
-    r = ranks.copy()
-    r["reciprocal_rank"] = 1.0 / r["rank"]
-    tau = float(target_reliability)
-    out = {}
-    for d, g in r.groupby("dataset"):
-        m = g.pivot_table(index="fold", columns="method", values=value)
-        if m.shape[0] < 2:
-            out[d] = len(splits[d])
-            continue
-        sim = m.T.corr(method=correlation).to_numpy(copy=True)
-        np.fill_diagonal(sim, np.nan)
-        rho = min(float(np.nanmean(sim)), 1.0)
-        k = cap if rho <= 0 else max(1, min(cap, int(np.ceil(tau * (1 - rho) / (rho * (1 - tau))))))
-        out[d] = min(k, len(splits[d]))
-    return {d: out.get(d, len(ss)) for d, ss in splits.items()}
+    return _generic.stability_rule_counts(
+        ranks,
+        splits,
+        target_reliability=target_reliability,
+        value=value,
+        correlation=correlation,
+        cap=cap,
+        **_COLUMNS,
+    )
 
 
 # Worker state for the parallel draws; set before the pool forks so every worker inherits it.

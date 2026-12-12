@@ -222,6 +222,7 @@ _EDGE_ZORDER_OFFSET = 100  # edges above all fills so borders stay visible
 _BAR_ALPHA = 0.45
 _DODGE_WIDTH = 0.8  # per-model: total x spread of the per-column method slots
 _INCHES_PER_METHOD = 0.11  # per-model: minimum column width per method, so the slots never crowd
+_MAX_Y_TICKS = 15  # the y axis widens its tick step beyond this many steps
 
 _RC_PARAMS = {
     "font.family": "serif",
@@ -505,8 +506,14 @@ def _annotate_n_datasets(ax: Axes, order: list[str], n_per_subset: dict[str, int
 
 
 def _y_axis(ax: Axes, spec: MetricSpec, vmin: float, vmax: float) -> float:
-    """Set data-driven y-limits/ticks aligned to ``spec.tick_step``; returns the bottom."""
+    """Set data-driven y-limits/ticks aligned to ``spec.tick_step``; returns the bottom.
+
+    The step grows by 2, 5, 10, ... when the values span more than ``_MAX_Y_TICKS`` steps, which the wide
+    intervals of a subset with few datasets do, so the labels never overlap.
+    """
     step = spec.tick_step
+    span = (vmax - vmin) / step
+    step *= next((wider for wider in (1, 2, 5, 10, 20, 50, 100) if span / wider <= _MAX_Y_TICKS), 100)
     pad = 0.25 * step
     bottom = np.floor((vmin - pad) / step) * step
     if spec.floor is not None:

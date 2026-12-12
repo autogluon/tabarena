@@ -60,6 +60,7 @@ class _FakeRay:
         self.init_calls: list[dict] = []
         self.remote_options: list[dict] = []
         self.killed: list = []
+        self.stored: list = []
 
     def is_initialized(self):
         return self._initialized
@@ -67,6 +68,12 @@ class _FakeRay:
     def init(self, **kwargs):
         self.init_calls.append(kwargs)
         self._initialized = True
+
+    def put(self, value):
+        if not self._initialized:
+            raise RuntimeError("Ray is not running.")
+        self.stored.append(value)
+        return _FakeRef(value)
 
     def remote(self, **options):
         self.remote_options.append(options)
@@ -139,6 +146,32 @@ def test_ensure_ray_initialized_noop_when_running_or_unknown_cpus(fake_ray):
     fake_ray._initialized = False
     out = ray_utils.ensure_ray_initialized(num_cpus=None, num_gpus=0)
     assert "skipped" in out and fake_ray.init_calls == []
+
+
+def test_ensure_ray_initialized_stores_the_first_object(fake_ray):
+    """Ray builds its serializers, and imports what they cover, at the first object: that is paid before the fit."""
+    assert ray_utils.ensure_ray_initialized(num_cpus=4, num_gpus=0)["first_object_stored"] is True
+    assert fake_ray.stored == [None]
+
+    # Ray that was started by someone else (a SLURM job) has not stored an object in this process either.
+    assert ray_utils.ensure_ray_initialized(num_cpus=4, num_gpus=0)["first_object_stored"] is True
+    assert fake_ray.stored == [None, None]
+
+
+def test_ensure_ray_initialized_survives_a_failing_first_object(fake_ray, monkeypatch):
+    def refuse(value):
+        raise RuntimeError("object store is full")
+
+    monkeypatch.setattr(fake_ray, "put", refuse)
+    out = ray_utils.ensure_ray_initialized(num_cpus=4, num_gpus=0)
+    assert out["initialized_by_warmup"] is True and out["first_object_stored"] is False
+
+
+def test_nothing_is_stored_when_ray_is_not_started(fake_ray, monkeypatch):
+    assert ray_utils.ensure_ray_initialized(num_cpus=None, num_gpus=0)["first_object_stored"] is False
+    monkeypatch.setenv(ray_utils.DISABLE_RAY_WARMUP_ENV, "1")
+    assert ray_utils.ensure_ray_initialized(num_cpus=4, num_gpus=0)["first_object_stored"] is False
+    assert fake_ray.stored == []
 
 
 def test_kill_switch_prevents_init_and_pool(fake_ray, monkeypatch):

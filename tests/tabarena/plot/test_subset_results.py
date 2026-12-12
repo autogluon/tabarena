@@ -204,3 +204,26 @@ def test_figsize_sets_the_figure_size_and_keeps_the_dataset_counts_under_the_axi
 
     # The "N=" row keeps its distance below the axes when the figure gets taller.
     assert counts_gap((6.0, 8.0)) == pytest.approx(counts_gap((6.0, 4.2)), abs=1.0)
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "step"),
+    [
+        (1000.0, 1600.0, 100.0),  # the usual Elo range keeps the metric's own step
+        (-1000.0, 3500.0, 500.0),  # the wide interval of a subset with few datasets gets a wider one
+        (-40_000.0, 60_000.0, 10_000.0),
+    ],
+)
+def test_the_y_axis_widens_its_step_instead_of_crowding_the_labels(low, high, step):
+    from matplotlib.figure import Figure
+
+    from tabarena.plot import subset_results as sr
+
+    ax = Figure().subplots()
+    sr._y_axis(ax, sr.METRIC_SPECS["elo"], low, high)
+    ticks = ax.get_yticks()
+
+    assert np.allclose(np.diff(ticks), step)
+    assert len(ticks) <= sr._MAX_Y_TICKS + 3
+    assert ticks[0] <= low
+    assert ticks[-1] >= high

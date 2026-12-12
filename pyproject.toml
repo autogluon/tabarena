@@ -14,8 +14,9 @@ testpaths = ["tests"]
 markers = [
   "network: test requires internet access (e.g. downloads a model from Hugging Face)",
   "models: fits a real model via AutoGluon's FitHelper (needs model extras; slow)",
+  "task_data: loads the full task data of an arena (1 GB for TabArena-v0.1, 32 GB for BeyondArena)",
 ]
-# Skip network- and model-fitting tests by default to keep PR CI fast and
+# Skip network-, model-fitting and task-data tests by default to keep PR CI fast and
 # deterministic. The nightly workflow opts back in with `pytest -m "network or
 # models"` (a command-line `-m` overrides this one). Run them locally the same way.
-addopts = "-m 'not network and not models'"
+addopts = "-m 'not network and not models and not task_data'"

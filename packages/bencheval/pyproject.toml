@@ -28,15 +28,14 @@ dependencies = [
     "scipy",
     "numpy",
     "pandas",
-    "tabulate",  # pandas DataFrame.to_markdown() for validation errors
     "tqdm",
-    "typing-extensions>=4.11,<5",  # used for `Self` type hint
     "scikit-learn",
 ]
 
-# Plotting is optional: the `bencheval._plotting` mixin imports matplotlib/seaborn/plotly
-# lazily, so metrics/leaderboard computation works from the minimal install. Install
-# `bencheval[plot]` (or `tabarena[plot]`, which includes the same libs) to render plots.
+# Plotting is optional: `bencheval.plotting` imports matplotlib and plotly when a plot is drawn,
+# so metrics and leaderboards work from the minimal install. Install `bencheval[plot]` (or
+# `tabarena[plot]`, which includes it) to render plots. seaborn is not imported by bencheval;
+# its pin lives here because `tabarena[plot]` takes all three plotting pins from this extra.
 [project.optional-dependencies]
 plot = [
     "seaborn==0.13.2",
@@ -44,6 +43,9 @@ plot = [
     "matplotlib==3.10.9",
     "plotly>=6.3.0",
 ]
+# `bencheval.plotting.plot_critical_diagram` needs this next to `plot`. A separate extra, because
+# autorank brings statsmodels and further packages that the other plots do not need.
+critical-diagrams = ["autorank==1.2.1"]
 
 [project.urls]
 Homepage = "https://github.com/autogluon/tabarena"
@@ -57,3 +59,6 @@ Issues = "https://github.com/autogluon/tabarena/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["bencheval*"]
+
+[tool.setuptools.package-data]
+bencheval = ["data/*.csv"]

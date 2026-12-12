@@ -1,5 +1,14 @@
+"""Leaderboards from a table of results.
+
+:class:`BenchmarkEvaluator` takes results with one row per method and task, or per method, task and seed,
+and an error column where lower is better. It gives one row per method with its Elo, mean rank, win rate,
+improvability and further scores. ``docs/definitions.md`` in the bencheval package directory defines every
+score with its formula, parameters and defaults.
+"""
+
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -13,6 +22,8 @@ from ._plotting import PlottingMixin
 from ._validation import ResultsValidationMixin
 from .elo_utils import EloHelper, use_fast_elo
 from .mean_utils import compute_weighted_mean_by_task
+from .metrics import improvability_per_task, rank_per_task, rescaled_loss_per_task
+from .schema import check_datasets, mixed_metrics
 from .winrate_utils import compute_winrate, compute_winrate_matrix
 
 if TYPE_CHECKING:
@@ -258,6 +269,29 @@ def _validate_produced(
 
 # TODO: Should "data" be an init arg? Probably not.
 class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingMixin):
+    """Scores and leaderboards from a results table.
+
+    The results have one row per method and task, or per method, task and seed, with an error where lower is
+    better; :mod:`bencheval.schema` states the contract. :meth:`leaderboard` gives one row per method.
+    :meth:`compute_results_per_task` gives the per-task table that the single scores are computed from, and
+    each ``compute_*`` method gives one score.
+
+    Every score weights tasks equally: a task with more seeds does not count more.
+
+    Args:
+        method_col: The column that names the method.
+        task_col: The column that names the task.
+        error_col: The error column: numeric, lower is better, never negative.
+        columns_to_agg_extra: Further numeric columns that are averaged with the error and carried to the
+            leaderboard. ``"auto"`` is the fit and predict times, ``time_train_s`` and ``time_infer_s``, which
+            the results then have to have. ``None`` or an empty list needs no further column.
+        groupby_columns: Further columns that are part of a task's identity.
+        seed_column: The column that tells the runs of one task apart (a fold, a repeat, a seed). ``None``
+            for one row per method and task.
+        negative_error_threshold: :meth:`clean_data` sets an error between this value and 0 to 0, and fails
+            for an error below it.
+    """
+
     def __init__(
         self,
         method_col: str = "method",
@@ -292,6 +326,9 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
 
     @property
     def required_input_columns(self) -> list[str]:
+        """The columns the results have to have: the key columns, the error, the further numeric columns and
+        the seed column when one is set.
+        """
         required_input_columns = [
             *self.groupby_columns,
             *self.columns_to_agg,
@@ -329,6 +366,8 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         elo_kwargs: dict | None = None,
         sort_by: str | list[str] | None = "rank",
         metrics: Sequence[str | LeaderboardMetric] | None = None,
+        datasets: pd.DataFrame | None = None,
+        metric_col: str = "metric",
     ):
         """Build a per-method leaderboard.
 
@@ -353,6 +392,11 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         Their columns are emitted after the built-in ones, in the order passed. With no
         metric keys next to them, the ``include_*`` flags still select the built-ins, so
         ``metrics=[LeaderboardMetric(...)]`` adds a column to the default leaderboard.
+
+        ``datasets`` is a frame with one row per task. When its ``metric_col`` column names more
+        than one metric among the tasks of ``data``, the result's ``attrs["mixed_metrics"]`` lists
+        them, and a leaderboard with the mean error (``include_error``) warns, because that mean
+        adds numbers of different units. The other columns compare methods within a task.
         """
         if elo_kwargs is None:
             elo_kwargs = {}
@@ -377,6 +421,20 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         )
 
         self.verify_data(data=data)
+        metrics_of_tasks = None
+        if datasets is not None:
+            check_datasets(datasets, task=self.task_col, results=data)
+            metrics_of_tasks = mixed_metrics(
+                datasets, task=self.task_col, metric=metric_col, tasks=data[self.task_col].unique()
+            )
+            if metrics_of_tasks and include_error:
+                warnings.warn(
+                    f"The mean of {self.error_col!r} averages the errors of {len(metrics_of_tasks)} metrics "
+                    f"({', '.join(metrics_of_tasks)}), which have different units. Compare methods by rank, "
+                    "win rate, Elo or improvability, or build one leaderboard per metric.",
+                    UserWarning,
+                    stacklevel=2,
+                )
 
         # average_seeds=True averages each method's per-task error across seeds first;
         # otherwise metrics are computed per seed and averaged afterwards.
@@ -422,6 +480,8 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         if "improvability" not in enabled:
             results = results.drop(columns=[IMPROVABILITY])
         results.index.name = self.method_col
+        if metrics_of_tasks is not None:
+            results.attrs["mixed_metrics"] = metrics_of_tasks
 
         return results
 
@@ -476,12 +536,27 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
     # FIXME: Cleanup
 
     def get_task_groupby_cols(self, include_seed_col: bool = False):
+        """The columns that identify a task, with the seed column when ``include_seed_col`` and one is set."""
         task_groupby_cols = self.task_groupby_columns
         if include_seed_col and self.seed_column is not None:
             task_groupby_cols = [*task_groupby_cols, self.seed_column]
         return task_groupby_cols
 
     def compute_results_per_task(self, data: pd.DataFrame, include_seed_col: bool = False) -> pd.DataFrame:
+        """The per-task table every score is computed from.
+
+        Rows of the same method and task (and seed, with ``include_seed_col``) are averaged, and each row gets
+        its rank, improvability and rescaled loss within its task (:mod:`bencheval.metrics`).
+
+        Args:
+            data: The results.
+            include_seed_col: Keep one row per seed, so that scores are computed per seed and averaged
+                afterwards. Without it, a method's errors are averaged over the seeds of a task first.
+
+        Returns:
+            The columns ``rank``, ``improvability`` and ``loss_rescaled``, then the key columns, the error and
+            the further numeric columns.
+        """
         groupby_cols = self.groupby_columns
         task_groupby_cols = self.task_groupby_columns
         if include_seed_col and self.seed_column is not None:
@@ -505,6 +580,16 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         )
 
     def aggregate(self, results_by_dataset: pd.DataFrame) -> pd.DataFrame:
+        """One row per method: the mean and the median over tasks of every numeric column.
+
+        A task's value is the mean over its seeds first, so every task has the same weight.
+
+        Args:
+            results_by_dataset: The output of :meth:`compute_results_per_task`.
+
+        Returns:
+            A frame indexed by method with each numeric column and its ``median_<column>``.
+        """
         if self.seed_column is not None and self.seed_column in results_by_dataset.columns:
             results_by_dataset = results_by_dataset.drop(columns=[self.seed_column])
         results_agg = results_by_dataset.groupby(self.groupby_columns).mean(numeric_only=True)
@@ -519,6 +604,18 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         return pd.concat([mean_df, median_df], axis=1)
 
     def compute_rank_counts(self, results_per_task: pd.DataFrame) -> pd.DataFrame:
+        """How often each method is first, second, third or lower.
+
+        A position that tied methods cover is split equally among them. A task's counts are averaged over its
+        seeds and then summed over tasks, so the four counts of a method add up to the number of tasks.
+
+        Args:
+            results_per_task: The output of :meth:`compute_results_per_task`.
+
+        Returns:
+            A frame indexed by method with ``rank=1_count``, ``rank=2_count``, ``rank=3_count`` and
+            ``rank>3_count``.
+        """
         df = results_per_task.copy()
 
         group_cols = self.groupby_columns  # e.g., ["task"] or ["task", "seed"]
@@ -552,7 +649,9 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         )
 
     def compute_mrr(self, results_per_task: pd.DataFrame) -> pd.Series:
-        """Compute mean reciprocal rank."""
+        """The mean over tasks of ``1 / rank``, with a task's value averaged over its seeds first; higher is
+        better and 1 is a method that is first on every task.
+        """
         results_per_task = results_per_task.copy()
         results_per_task["mrr"] = 1 / results_per_task["rank"]
         results_mrr_per_task = results_per_task.groupby(self.groupby_columns)["mrr"].mean()
@@ -566,6 +665,12 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         results_per_task: pd.DataFrame,
         baseline_method: str,
     ) -> pd.Series:
+        """One minus the geometric mean over tasks of the error relative to a baseline
+        (:meth:`compute_relative_error`).
+
+        It is 0 for the baseline, positive for a method with lower errors and negative for one with higher
+        errors.
+        """
         relative_error_gmean = self.compute_relative_error(
             results_per_task=results_per_task,
             baseline_method=baseline_method,
@@ -589,6 +694,10 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         use_bootstrap_median_for_quantiles: bool = False,
         clip_negative_ci: bool = True,
         post_calibrate: bool = True,
+        solver: Literal["auto", "ranks", "battles"] = "auto",
+        solver_tol: float | None = None,
+        tie_tol: float = 0.0,
+        bootstrap_seed: int = 0,
     ) -> pd.DataFrame:
         """Compute Elo ratings for methods evaluated across multiple tasks.
 
@@ -634,6 +743,20 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
             After determining the 95% CI, the returned `elo` will be adjusted
             so that the `calibration_framework` has an elo of `calibration_elo`.
             This makes the 95% CI +/- independent of the calibration_framework.
+        solver
+            How the Bradley-Terry model is fitted. ``"ranks"`` reads each method's win total off its per-task
+            ranks, which needs every method on every task and is linear in the number of methods.
+            ``"battles"`` builds the table of pairwise battles and fits a logistic regression on it.
+            ``"auto"`` takes the ranks when the results allow it. Both give the same ratings on complete
+            results. The environment variables ``TABARENA_DISABLE_FAST_ELO`` and
+            ``TABARENA_LEGACY_ELO_SOLVER_TOL`` turn ``"auto"`` into ``"battles"``.
+        solver_tol
+            The tolerance of the fit on battles. ``None`` takes :func:`bencheval.elo_utils.elo_solver_tol`.
+            A value given here makes ``"auto"`` fit on battles, so that the value is the one that is used.
+        tie_tol
+            Two errors tie when they differ by at most this share of the larger one. 0 ties only equal errors.
+        bootstrap_seed
+            The seed of the task resampling.
 
         Returns:
         -------
@@ -667,11 +790,22 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
             calibration_elo = INIT_RATING
 
         elo_helper = EloHelper(
-            method_col=self.method_col, task_col=self.task_col, error_col=self.error_col, split_col=split_col
+            method_col=self.method_col,
+            task_col=self.task_col,
+            error_col=self.error_col,
+            split_col=split_col,
+            tie_tol=tie_tol,
+            solver_tol=solver_tol,
         )
         # The rank path covers both the single fit and the bootstrap, so when it applies no battle
         # table is built at all.
-        use_rank_path = use_fast_elo() and elo_helper.can_compute_elo_from_ranks(results_per_task)
+        if solver == "auto":
+            by_default = solver_tol is None and use_fast_elo()
+            use_rank_path = by_default and elo_helper.can_compute_elo_from_ranks(results_per_task)
+        elif solver in ("ranks", "battles"):
+            use_rank_path = solver == "ranks"
+        else:
+            raise ValueError(f"solver is 'auto', 'ranks' or 'battles', not {solver!r}.")
         needs_bootstrap = use_bootstrap_median or (include_quantiles and BOOTSTRAP_ROUNDS > 1)
 
         battles = None if use_rank_path else elo_helper.convert_results_to_battles(results_df=results_per_task)
@@ -724,6 +858,7 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
                 BOOTSTRAP_ROUNDS=BOOTSTRAP_ROUNDS,
                 SCALE=SCALE,
                 show_process=False,
+                seed=bootstrap_seed,
             )
             bootstrap_median = bootstrap_elo_lu.quantile(0.5)
 
@@ -817,6 +952,17 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         agg: str = "mean",
         use_optimal: bool = False,
     ) -> pd.Series:
+        """The error relative to a baseline, ``error / baseline_error``, averaged over tasks.
+
+        Args:
+            results_per_task: The output of :meth:`compute_results_per_task`.
+            baseline_method: The method whose error is the divisor.
+            agg: ``"mean"`` for the arithmetic mean over tasks, ``"gmean"`` for the geometric mean.
+            use_optimal: Divide by the lowest error of the task in place of the baseline's.
+
+        Returns:
+            The relative error by method; a value below 1 is better than the baseline.
+        """
         assert agg in ["mean", "gmean"]
         results_per_task = results_per_task.copy()
         results_per_task["relative_error"] = self.compute_relative_error_per(
@@ -839,6 +985,18 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         baseline_method: str | None,
         use_optimal: bool = False,
     ):
+        """``error / baseline_error`` of each row within its task.
+
+        A positive error against a baseline error of 0 is infinite, and 0 against 0 is 1.
+
+        Args:
+            results_per_task: The output of :meth:`compute_results_per_task`.
+            baseline_method: The method whose error is the divisor.
+            use_optimal: Divide by the lowest error of the task in place of the baseline's.
+
+        Returns:
+            The relative error of each row, in the row order of ``results_per_task``.
+        """
         task_groupby_cols = self._resolve_groupby_columns(results_per_task, task_only=True)
         if use_optimal:
             baseline_result = results_per_task.groupby(task_groupby_cols)[self.error_col].min()
@@ -868,8 +1026,10 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         return relative_error
 
     def compute_winrate(self, results_per_task: pd.DataFrame) -> pd.Series:
-        """results_winrate = 1 - ((results_rank - 1) / (len(results)-1))
-        results_rank = len(results_winrate) - results_winrate * (len(results_winrate) - 1).
+        """The share of its comparisons each method wins, over all other methods and tasks; a tie is half a win.
+
+        On results where every method has every task it follows from the mean rank:
+        ``winrate = 1 - (rank - 1) / (n_methods - 1)``.
         """
         if self.seed_column is not None and self.seed_column not in results_per_task.columns:
             seed_col = None
@@ -916,45 +1076,28 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         df: pd.DataFrame,
         task_groupby_cols: list[str],
     ) -> pd.Series:
-        """Add a per-(task, seed) rank column based on error (lower is better).
-        - Ties receive average ranks.
-        - If `seed_col` is None, each task is treated as a single group.
+        """The rank of each row among the rows of its task (:func:`bencheval.metrics.rank_per_task`).
 
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Must contain task_groupby_cols, self.error_col.
-        task_groupby_cols : list[str]
-            The groupby columns for calculating rank.
-
-        Returns:
-        -------
-        pd.Series
-            Ranks for each method on each task/split.
+        Args:
+            df: Results with ``task_groupby_cols`` and the error column.
+            task_groupby_cols: The columns that identify a task, with the seed when ranks are per seed.
         """
-        # FIXME: Rounding, parameterize
-        #  Maybe rounding should be done as preprocessing?
-        # df = df.copy()
-        # df[self.error_col] = [round(x[0], 5) for x in zip(df[self.error_col])]
-
-        # Rank within each (task, seed) group; lower error => better (rank 1)
-        # groupby(...).rank(...) preserves the original index order
-        rank = df.groupby(task_groupby_cols, sort=False)[self.error_col].rank(method="average", ascending=True)
-        rank.name = RANK
-
-        return rank
+        return rank_per_task(df, task_groupby_cols, error=self.error_col)
 
     def compute_improvability_per(self, results_per_task: pd.DataFrame, task_groupby_cols: list[str]) -> pd.Series:
-        best_error_per = results_per_task.groupby(task_groupby_cols)[self.error_col].transform("min")
-        improvability = (1 - (best_error_per / results_per_task[self.error_col])).fillna(0)
-        improvability.name = IMPROVABILITY
-        return improvability
+        """``1 - best_error / error`` of each row within its task
+        (:func:`bencheval.metrics.improvability_per_task`).
+        """
+        return improvability_per_task(results_per_task, task_groupby_cols, error=self.error_col)
 
     def compute_baseline_advantage(
         self,
         results_per_task: pd.DataFrame,
         baseline_method: str,
     ) -> pd.Series:
+        """The mean over tasks of each method's margin over a baseline (:meth:`compute_baseline_advantage_per`);
+        higher is better and the baseline has 0.
+        """
         task_groupby_cols = self._resolve_groupby_columns(results_per_task, task_only=True)
         seed_col = self.seed_column if self.seed_column in task_groupby_cols else None
         results_per_task = results_per_task.copy()
@@ -978,6 +1121,20 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         task_groupby_cols: list[str],
         baseline_method: str,
     ) -> pd.Series:
+        """The signed margin of each row over a baseline on its task:
+        ``(baseline_error - error) / max(baseline_error, error)``.
+
+        It is between -1 and 1: positive for a row with a lower error than the baseline, and 0 for the baseline
+        and for a row where both errors are 0.
+
+        Args:
+            results_per_task: The output of :meth:`compute_results_per_task`.
+            task_groupby_cols: The columns that identify a task, with the seed when the margin is per seed.
+            baseline_method: The method the rows are compared with.
+
+        Returns:
+            The margin of each row, on the index of ``results_per_task``.
+        """
         df = results_per_task.copy()
 
         # Collect the baseline error per task (one row per task group)
@@ -1058,17 +1215,15 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
         )
 
     def compute_loss_rescaled_per(self, results_per_task: pd.DataFrame, task_groupby_cols: list[str]) -> pd.Series:
-        best_error_per = results_per_task.groupby(task_groupby_cols)[self.error_col].transform("min")
-        worst_error_per = results_per_task.groupby(task_groupby_cols)[self.error_col].transform("max")
-        # fillna(0) must wrap the whole ratio: when worst == best (all methods tied on a
-        # task) the denominator is 0 and the ratio is 0/0 = NaN, which should rescale to 0.
-        loss_rescaled = (
-            (results_per_task[self.error_col] - best_error_per) / (worst_error_per - best_error_per)
-        ).fillna(0)
-        loss_rescaled.name = LOSS_RESCALED
-        return loss_rescaled
+        """``(error - best) / (worst - best)`` of each row within its task
+        (:func:`bencheval.metrics.rescaled_loss_per_task`).
+        """
+        return rescaled_loss_per_task(results_per_task, task_groupby_cols, error=self.error_col)
 
     def compute_rank(self, results_per_task: pd.DataFrame) -> pd.Series:
+        """The mean rank of each method over tasks, with a task's rank averaged over its seeds first; the lowest
+        mean rank comes first.
+        """
         if self.seed_column is not None and self.seed_column not in results_per_task.columns:
             seed_col = None
         else:
@@ -1404,22 +1559,3 @@ class BenchmarkEvaluator(ResultsValidationMixin, DatasetAnalysisMixin, PlottingM
             return False
         # "skip"
         return False
-
-
-def get_bootstrap_result_lst(
-    data: list, func_, rng=None, num_round: int | None = None, func_kwargs=None, seed: int = 0
-):
-    rows = []
-    if rng is None:
-        rng = np.random.default_rng(seed=seed)
-    if func_kwargs is None:
-        func_kwargs = {}
-    if num_round is None:
-        rows.append(func_(data, **func_kwargs))
-    else:
-        num_data = len(data)
-        for _i in range(num_round):
-            data_new = rng.choice(data, size=num_data, replace=True)
-            rows.append(func_(data_new, **func_kwargs))
-    df = pd.DataFrame(rows)
-    return df[df.median().sort_values(ascending=False).index]

@@ -1,3 +1,9 @@
+"""Win rates: the share of comparisons a method wins against another method, or against all others.
+
+Two methods are compared on each task and seed they both ran. The lower error wins and equal errors are half a
+win for each. Every task has the same weight, however many seeds it has.
+"""
+
 from __future__ import annotations
 
 import numpy as np
