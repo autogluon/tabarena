@@ -107,6 +107,8 @@ tabpfn = [
   "tabpfn-extensions[many_class]>=0.6.1",
 ]
 tabicl = ["tabicl>=2.0.0"]
+# EpICL (regression only): the weights are read from the Hugging Face Hub at a pinned commit (models/epicl/model.py).
+epicl = ["epicl>=0.1.0"]
 ebm = ["autogluon.tabular[interpret]>=1.6,<1.7"]
 search_spaces = ["configspace>=1.2,<2.0"]
 realmlp = ["pytabkit>=1.5.0,<2.0"]
@@ -288,6 +290,7 @@ extended = [
   "tabarena[agentic_tabm]",
   "tabarena[tabh2o]",
   "tabarena[tabsil]",
+  "tabarena[epicl]",
 ]
 
 # Convenience: everything (core + extended + probmetrics).
