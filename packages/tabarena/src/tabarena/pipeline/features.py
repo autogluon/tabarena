@@ -1,0 +1,566 @@
+"""Feature steps: model-agnostic feature computations that run before a method is fitted.
+
+A step names the columns it consumes and returns the columns that replace them. Its scope says on which
+rows it may be fitted: nothing (``value``, ``row``), the outer-train rows without labels (``split``), or
+the fit side of each inner fold (``fold``). TabArena applies value, row and split steps before a fit, for
+models and systems alike; fold steps run inside the method.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
+
+import numpy as np
+import pandas as pd
+
+from tabarena.pipeline.element import element, ref_of
+
+if TYPE_CHECKING:
+    from data_foundry.task import TaskInfo, TestData, TrainData
+
+    from tabarena.pipeline.feature_cache import FeatureCache
+
+Scope = Literal["value", "row", "split", "fold"]
+
+UNIT_KEY = "__unit__"
+"""Extra column a step with ``reads_unit_rows`` receives: the key of each row's unit (its group)."""
+TIME_KEY = "__time__"
+"""Extra column a step with ``reads_unit_rows`` receives: the order of the rows inside a unit, or all missing."""
+
+
+class FeatureStep:
+    """One feature computation. A subclass is a frozen dataclass and a registered element.
+
+    The dataclass fields are the parameters. What :meth:`fit` returns is the state, which :meth:`transform`
+    receives again; the object itself never changes.
+    """
+
+    scope: ClassVar[Scope]
+    reads_unit_rows: ClassVar[bool] = False
+    """Whether the step transforms a row from the other rows of its unit; it then receives two extra
+    columns, :data:`UNIT_KEY` and :data:`TIME_KEY`, and its output may not depend on other units."""
+    state_growth: ClassVar[Literal["none", "vocabulary", "rows"]] = "none"
+    cached: ClassVar[bool] = False
+    """Whether computing the step costs more than reading it, so that its output is worth a cache entry."""
+
+    def consumes(self, info: TaskInfo) -> list[str]:
+        """The feature columns the step reads and replaces."""
+        raise NotImplementedError
+
+    def width(self, info: TaskInfo) -> int:
+        """The most columns that replace the consumed ones on a task, read from what the task declares."""
+        return len(self.consumes(info))
+
+    def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> object:
+        """Fit on the consumed columns of the rows the scope allows; ``y`` only reaches a fold step."""
+        return None
+
+    def transform(self, X: pd.DataFrame, state: object = None) -> pd.DataFrame:
+        """The columns that replace the consumed ones, on the index of ``X``."""
+        raise NotImplementedError
+
+
+@dataclass
+class _FittedStep:
+    name: str
+    step: FeatureStep
+    columns: list[str]
+    state: object = None
+    hit: Any = None  # a feature_cache.Hit when the output is read from the cache
+
+
+@element("feature_steps", version=1)
+@dataclass(frozen=True)
+class FeatureSteps:
+    """Named feature steps, applied in order. A step sees the columns as the steps before it left them."""
+
+    steps: tuple[tuple[str, FeatureStep], ...] = ()
+
+    def __post_init__(self) -> None:
+        names = [name for name, _ in self.steps]
+        if len(set(names)) != len(names):
+            raise ValueError(f"Feature step names have to differ, got {names}.")
+
+    def __getitem__(self, name: str) -> FeatureStep:
+        return dict(self.steps)[name]
+
+    def __hash__(self) -> int:
+        return hash(repr(self.steps))
+
+    @property
+    def names(self) -> list[str]:
+        return [name for name, _ in self.steps]
+
+    def swap(self, name: str, step: FeatureStep) -> FeatureSteps:
+        """The same steps with another step under ``name``."""
+        self[name]  # an unknown name is an error
+        return FeatureSteps(tuple((n, step if n == name else s) for n, s in self.steps))
+
+    def without(self, name: str) -> FeatureSteps:
+        """The same steps without ``name``."""
+        self[name]
+        return FeatureSteps(tuple((n, s) for n, s in self.steps if n != name))
+
+    def fold_steps(self) -> tuple[FeatureStep, ...]:
+        """The steps a method fits on the fit side of each inner fold."""
+        return tuple(step for _, step in self.steps if step.scope == "fold")
+
+    def width(self, info: TaskInfo) -> int:
+        """The most feature columns the value, row and split steps hand a model on a task.
+
+        It is read from what the task declares, so it is known before a step runs: each step replaces the
+        columns it reads by at most its :meth:`FeatureStep.width`. A step that drops a column it finds constant,
+        or keeps fewer parts of a date, hands on fewer, so the number is a bound. It is what the size of a task
+        counts in a budget (``BudgetPolicy.features``): a text column is 32 columns to a model and a SMILES
+        more than a thousand.
+        """
+        steps = [step for _, step in self.steps if step.scope != "fold"]
+        return len(info.features) + sum(step.width(info) - len(step.consumes(info)) for step in steps)
+
+    def first_reads(self, info: TaskInfo) -> dict[str, tuple[list[str], list[str]]]:
+        """Per value, row and split step with columns on a task: its columns, and those no earlier step reads.
+
+        Both are read from what the task declares, so they are known before a step runs. A step replaces the
+        columns it reads: what a later step finds of them shows only when the steps run.
+        """
+        reads, taken = {}, set()
+        for name, step in self.steps:
+            columns = step.consumes(info) if step.scope != "fold" else []
+            if columns:
+                reads[name] = (columns, [c for c in columns if c not in taken])
+            taken |= set(columns)
+        return reads
+
+    def dataset_cached(self, info: TaskInfo) -> set[str]:
+        """The cached value and row steps that are the first to read every one of their columns on a task.
+
+        Only these have a cache entry of the dataset, since such an entry is computed from the columns as the
+        task ships them. The run, the builder of the entries and the check of a launch all decide by this, so a
+        step behind another one on a column of its own is computed where it stands and has no entry to lack.
+        """
+        return {
+            name
+            for name, (columns, fresh) in self.first_reads(info).items()
+            if self[name].cached and self[name].scope in ("value", "row") and len(fresh) == len(columns)
+        }
+
+    def fit(self, train: TrainData, *, cache: FeatureCache | None = None) -> FittedSteps:
+        """Fit every value, row and split step on the train rows, in order."""
+        return self.fit_transform(train, cache=cache)[0]
+
+    def fit_transform(self, train: TrainData, *, cache: FeatureCache | None = None) -> tuple[FittedSteps, TrainData]:
+        """As :meth:`fit`, and the transformed train rows that the fit computed on its way."""
+        X, info = train.X, train.info
+        fitted = FittedSteps(n_features_in=X.shape[1])
+        rows = rows_hash(X.index)
+        made_by: dict[str, str] = {}  # column name to the step that wrote it
+        by_dataset = self.dataset_cached(info) if cache is not None else set()
+        for name, step in self.steps:
+            if step.scope == "fold":
+                continue
+            columns = [c for c in step.consumes(info) if c in X.columns]
+            if not columns:
+                continue
+            upstream = sorted({made_by[c] for c in columns if c in made_by})
+            start = time.perf_counter()
+            hit = None
+            if cache is not None and step.cached and (step.scope == "split" or name in by_dataset):
+                hit = cache.lookup(step, columns, upstream=[ref_of(self[u]) for u in upstream], rows_hash=rows)
+            if hit is None:
+                one = _FittedStep(name, step, columns, state=step.fit(_view(step, X[columns], train), info))
+            else:
+                one = _FittedStep(name, step, columns, hit=hit)
+                fitted.cached_seconds[name] = hit.seconds_for(X[columns])
+                fitted.cache_entries[name] = hit.sha256
+            before = set(X.columns)
+            X = _apply(one, X, train)
+            fitted.seconds[name] = time.perf_counter() - start
+            fitted.cache_use[name] = "off" if cache is None or not step.cached else "miss" if hit is None else "hit"
+            made_by.update(dict.fromkeys(set(X.columns) - before | set(columns) & set(X.columns), name))
+            fitted.steps.append(one)
+        fitted.n_features_out = X.shape[1]
+        return fitted, dataclasses.replace(train, X=X)
+
+
+@dataclass
+class FittedSteps:
+    """Feature steps as fitted on one train side."""
+
+    steps: list[_FittedStep] = field(default_factory=list)
+    seconds: dict[str, float] = field(default_factory=dict)
+    """Per step: fit and transform of the train rows, as measured in this run. For a step read from the
+    cache: the seconds it took to read the entry and to place it on the rows."""
+    test_seconds: dict[str, float] = field(default_factory=dict)
+    """Per step: transform of the rows given after the fit, as measured in this run."""
+    cached_seconds: dict[str, dict] = field(default_factory=dict)
+    """Per step read from the cache: its stored seconds for the fit (``fit``), the train rows (``train``)
+    and the rows given after the fit (``test``, ``None`` until such rows are given)."""
+    cache_entries: dict[str, str] = field(default_factory=dict)
+    """Per step read from the cache: the sha256 of the entry."""
+    cache_use: dict[str, str] = field(default_factory=dict)
+    """Per step: ``hit``, ``miss`` or ``off``."""
+    n_features_in: int = 0
+    n_features_out: int = 0
+
+    def transform(self, data: TrainData | TestData) -> TrainData | TestData:
+        """Apply the fitted steps to other rows of the same task."""
+        X = data.X
+        for one in self.steps:
+            start = time.perf_counter()
+            if one.hit is not None:
+                self.cached_seconds[one.name]["test"] = one.hit.test_seconds(X[one.columns])
+            X = _apply(one, X, data)
+            self.test_seconds[one.name] = self.test_seconds.get(one.name, 0.0) + time.perf_counter() - start
+        return dataclasses.replace(data, X=X)
+
+    def read_seconds(self, rows: Literal["train", "test"]) -> float:
+        """The measured seconds of the steps whose output came from the cache, on the train or the later rows.
+
+        They are what reading cost in this run. A method is charged the stored seconds of those steps instead.
+        """
+        measured = self.seconds if rows == "train" else self.test_seconds
+        return float(sum(measured.get(name, 0.0) for name in self.cached_seconds))
+
+
+def rows_hash(index: pd.Index) -> str:
+    """A hash of row positions in their order: 16 hex characters of sha256 over their int64 values."""
+    return hashlib.sha256(np.asarray(index, dtype="<i8").tobytes()).hexdigest()[:16]
+
+
+def _view(step: FeatureStep, frame: pd.DataFrame, data: Any) -> pd.DataFrame:
+    """The frame a step receives: its consumed columns, with the unit key and order for a step that reads unit rows."""
+    if not step.reads_unit_rows:
+        return frame
+    unit = data.groups if data.groups is not None else data.units
+    order = getattr(data, "group_time", None)
+    order = order if order is not None else data.time
+    return frame.assign(
+        **{
+            UNIT_KEY: np.arange(len(frame)) if unit is None else unit.to_numpy(),
+            TIME_KEY: np.full(len(frame), np.nan) if order is None else order.to_numpy(),
+        }
+    )
+
+
+def _apply(one: _FittedStep, X: pd.DataFrame, data: Any) -> pd.DataFrame:
+    """``X`` with the consumed columns of one fitted step replaced by its output, at the place of the first one."""
+    view = _view(one.step, X[one.columns], data)
+    out = one.hit.output(one.step, view) if one.hit is not None else one.step.transform(view, one.state)
+    out = out.drop(columns=[UNIT_KEY, TIME_KEY], errors="ignore")
+    if not out.index.equals(X.index):
+        raise ValueError(f"Feature step {one.name!r} returned other rows than it was given.")
+    rest = X.drop(columns=one.columns)
+    clash = sorted(set(out.columns) & set(rest.columns))
+    if clash or not out.columns.is_unique:
+        raise ValueError(f"Feature step {one.name!r} writes columns that exist already: {clash[:5]}.")
+    at = min(X.columns.get_loc(c) for c in one.columns)
+    return pd.concat([rest.iloc[:, :at], out, rest.iloc[:, at:]], axis=1)
+
+
+# --- the default steps --------------------------------------------------------------------------------------
+
+
+@element("types", version=1)
+@dataclass(frozen=True)
+class Types(FeatureStep):
+    """Two-valued columns become 0/1; constant columns and copies of an earlier column are dropped.
+
+    A missing value counts as a value, as in AutoGluon's type step. A column of dtype ``category`` keeps its
+    dtype and levels unless ``categories`` is set.
+    """
+
+    categories: bool = False
+    """Also turn a category column with two values into 0/1, as BeyondArena does."""
+    scope: ClassVar[Scope] = "split"
+
+    def consumes(self, info: TaskInfo) -> list[str]:
+        return info.columns("numeric") + info.columns("categorical")
+
+    def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> dict:
+        booleans, keep, seen = {}, [], set()
+        for col in X:
+            values = X[col].unique()
+            if len(values) <= 1:
+                continue
+            if len(values) == 2 and (self.categories or not isinstance(X[col].dtype, pd.CategoricalDtype)):
+                booleans[col] = _true_value(values)
+            encoded = _as_boolean(X[col], booleans[col]) if col in booleans else X[col]
+            key = _column_key(encoded)
+            if key not in seen:
+                seen.add(key)
+                keep.append(col)
+        return {"keep": keep, "booleans": {c: v for c, v in booleans.items() if c in keep}}
+
+    def transform(self, X: pd.DataFrame, state: dict) -> pd.DataFrame:
+        out = X[state["keep"]]
+        if state["booleans"]:
+            out = out.assign(**{c: _as_boolean(X[c], v) for c, v in state["booleans"].items()})
+        return out
+
+
+def _true_value(values: Any) -> Any:
+    """Of two distinct values the one that becomes 1: the one that is not missing, else the larger."""
+    present = [v for v in values if not pd.isna(v)]
+    if len(present) == 1:
+        return present[0]
+    try:
+        return max(present)
+    except TypeError:
+        return max(present, key=str)
+
+
+def _as_boolean(column: pd.Series, true_value: Any) -> pd.Series:
+    """1 where the column holds ``true_value``, 0 for every other value, a missing or an unseen one included."""
+    return pd.Series(column.eq(true_value).fillna(False).to_numpy(dtype="int8"), index=column.index, name=column.name)
+
+
+def _column_key(column: pd.Series) -> tuple:
+    """Equal for two columns that are copies: equal values of one dtype kind, or categories that map one to one."""
+    if (
+        isinstance(column.dtype, pd.CategoricalDtype)
+        or column.dtype.kind in "OUS"
+        or pd.api.types.is_string_dtype(column)
+    ):
+        return ("codes", pd.factorize(column)[0].tobytes())
+    values = column.to_numpy(dtype="float64", na_value=np.nan) if column.dtype.kind not in "iub" else column.to_numpy()
+    return (values.dtype.kind, values.tobytes())
+
+
+CONTROL_CHARACTERS = r"[\x00-\x08\x0e-\x1f\x7f]"
+"""Non-printable ASCII control characters, without tab, line feed and carriage return."""
+
+
+def clean_text(text: pd.Series) -> pd.Series:
+    """BeyondArena's text cleaning: missing as ``NA``, NFKC form, no control characters, single spaces, lower case."""
+    return (
+        text.astype(object)
+        .where(text.notna(), "NA")
+        .astype(str)
+        .str.normalize("NFKC")
+        .str.replace(CONTROL_CHARACTERS, "", regex=True)
+        .str.strip()
+        .str.replace(r"\s+", " ", regex=True)
+        .str.lower()
+    )
+
+
+def block_scale(block: np.ndarray) -> float:
+    """The total standard deviation of a block of columns; 1 for a block that does not vary."""
+    scale = np.sqrt(np.nansum(np.nanvar(block, ddof=0, axis=0)))
+    return 1.0 if scale < 10 * np.finfo(scale.dtype).eps else float(scale)
+
+
+NULL_SINGULAR = 1e-10
+"""A component of the text SVD whose singular value is at most this share of the largest holds rounding noise."""
+
+
+def _null(svd: Any) -> np.ndarray:
+    """Which components of a fitted SVD have no singular value to speak of."""
+    return svd.singular_values_ <= NULL_SINGULAR * svd.singular_values_.max()
+
+
+@element("text_tfidf", version=1)
+@dataclass(frozen=True)
+class TfidfText(FeatureStep):
+    """TF-IDF on character n-grams inside word boundaries, then SVD. One vocabulary and one SVD per text column.
+
+    With few rows or few terms there is no SVD and the first TF-IDF columns are kept. The block of a column is
+    divided by its total standard deviation on the train rows. Output columns are named ``<column>.<NN>``.
+
+    The SVD is computed in double precision and the columns are stored in single precision. In single precision
+    the rounding of a machine decides the components wherever two singular values lie close together, and two
+    machines then give columns that differ in their leading digits. A column with fewer patterns than components
+    has components without a singular value, which hold rounding noise that a method would scale up to a
+    feature: they are set to zero (:data:`NULL_SINGULAR`). Components of equal singular values (strings that
+    occur equally often and share no n-gram) are one basis of their space among many in any precision: a run
+    whose methods have to read the same columns reads the step from the feature cache
+    (``TABARENA_FEATURE_CACHE_MODE=require``).
+    """
+
+    n_components: int = 32
+    ngram_range: tuple[int, int] = (3, 4)
+    scope: ClassVar[Scope] = "split"
+    state_growth: ClassVar = "vocabulary"
+    cached: ClassVar[bool] = True
+
+    def consumes(self, info: TaskInfo) -> list[str]:
+        return info.columns("text")
+
+    def width(self, info: TaskInfo) -> int:
+        return self.n_components * len(self.consumes(info))
+
+    def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> dict:
+        from sklearn.decomposition import TruncatedSVD
+        from sklearn.feature_extraction.text import TfidfVectorizer
+
+        state = {}
+        for col in X:
+            tfidf = TfidfVectorizer(analyzer="char_wb", ngram_range=tuple(self.ngram_range))
+            try:
+                terms = tfidf.fit_transform(clean_text(X[col]))  # float64
+            except ValueError:  # no term at all: the column gives no feature
+                state[col] = None
+                continue
+            svd = None
+            if min(terms.shape) > self.n_components:
+                svd = TruncatedSVD(n_components=self.n_components, random_state=0)
+                block = svd.fit_transform(terms)
+                block[:, _null(svd)] = 0.0
+            else:
+                block = terms[:, : self.n_components].toarray()
+            state[col] = (tfidf, svd, block_scale(block))
+        return state
+
+    def transform(self, X: pd.DataFrame, state: dict) -> pd.DataFrame:
+        blocks = []
+        for col in X:
+            if state[col] is None:
+                continue
+            tfidf, svd, scale = state[col]
+            terms = tfidf.transform(clean_text(X[col]))
+            block = terms[:, : self.n_components].toarray()
+            if svd is not None:
+                block = svd.transform(terms)
+                block[:, _null(svd)] = 0.0
+            digits = len(str(block.shape[1] - 1))
+            names = [f"{col}.{i:0{digits}d}" for i in range(block.shape[1])]
+            blocks.append(pd.DataFrame((block / scale).astype("float32"), index=X.index, columns=names))
+        return pd.concat(blocks, axis=1) if blocks else pd.DataFrame(index=X.index)
+
+
+PERIODS = {"month": 12, "day": 30, "hour": 24, "weekday": 7}
+"""The period of each cyclic date part, as skrub's ``DatetimeEncoder`` sets it."""
+
+
+@element("datetime_parts", version=1)
+@dataclass(frozen=True)
+class DatetimeParts(FeatureStep):
+    """Year, seconds since 1970 and the cyclic month, day, hour and weekday of each datetime column.
+
+    The hour is left out for a column whose train values are all dates. A missing time gives missing parts.
+    The columns equal those of skrub's ``DatetimeEncoder(add_weekday=True, periodic_encoding="circular")``.
+    """
+
+    scope: ClassVar[Scope] = "split"
+
+    def consumes(self, info: TaskInfo) -> list[str]:
+        return info.columns("datetime")
+
+    def width(self, info: TaskInfo) -> int:
+        return (2 + 2 * len(PERIODS)) * len(self.consumes(info))  # the year, the seconds and two per cyclic part
+
+    def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> dict:
+        state = {}
+        for col in X:
+            times = _as_datetime(X[col]).dropna()
+            state[col] = bool(times.dt.tz is not None or (times.dt.normalize() != times).any())
+        return state
+
+    def transform(self, X: pd.DataFrame, state: dict) -> pd.DataFrame:
+        out = {}
+        for col in X:
+            times = _as_datetime(X[col])
+            epoch = pd.Timestamp("1970-01-01", tz="UTC" if times.dt.tz is not None else None)
+            out[f"{col}_year"] = times.dt.year
+            out[f"{col}_total_seconds"] = (times - epoch) / pd.Timedelta(1, unit="s")
+            parts = {"month": times.dt.month, "day": times.dt.day, "weekday": times.dt.day_of_week + 1}
+            if state[col]:
+                parts = {
+                    "month": parts["month"],
+                    "day": parts["day"],
+                    "hour": times.dt.hour,
+                    "weekday": parts["weekday"],
+                }
+            for part, values in parts.items():
+                angle = values / PERIODS[part] * 2 * np.pi
+                out[f"{col}_{part}_circular_0"], out[f"{col}_{part}_circular_1"] = np.sin(angle), np.cos(angle)
+        return pd.DataFrame(out, index=X.index).astype("float32")
+
+
+def _as_datetime(column: pd.Series) -> pd.Series:
+    return column.dt.to_timestamp() if isinstance(column.dtype, pd.PeriodDtype) else column
+
+
+NUMERIC_AGGREGATES = ("mean", "std", "min", "max", "last")
+OTHER_AGGREGATES = ("count", "last", "nunique")
+
+
+@element("group_context", version=1)
+@dataclass(frozen=True)
+class GroupContext(FeatureStep):
+    """Aggregates over the rows of a row's group, as far as the task's grouping context allows.
+
+    ``none``: the step does nothing. ``all_rows``: every row of the group that is given in the same call.
+    ``past_rows``: the rows of the group up to the row's own time, itself and ties included. Numeric columns
+    give mean, standard deviation, minimum, maximum and last value, other columns give count, last value and
+    number of distinct values. The ``n_top`` aggregates with the largest variance on the train rows are kept
+    (no label is read), named ``<column>_<aggregate>``, next to the columns themselves.
+    """
+
+    n_top: int = 50
+    scope: ClassVar[Scope] = "split"
+    reads_unit_rows: ClassVar[bool] = True
+    cached: ClassVar[bool] = True
+
+    def consumes(self, info: TaskInfo) -> list[str]:
+        if info.grouping_context == "none":
+            return []
+        return info.columns("numeric") + info.columns("categorical")
+
+    def width(self, info: TaskInfo) -> int:
+        read = len(self.consumes(info))
+        return read + min(self.n_top, len(NUMERIC_AGGREGATES) * read)
+
+    def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> dict:
+        past = info.grouping_context == "past_rows"
+        if past and X[TIME_KEY].isna().all():
+            raise ValueError("The grouping context past_rows needs a time that orders the rows of a group.")
+        variance = {}
+        for col in X.columns.drop([UNIT_KEY, TIME_KEY]):
+            numeric = pd.api.types.is_numeric_dtype(X[col]) and not pd.api.types.is_bool_dtype(X[col])
+            for aggregate in NUMERIC_AGGREGATES if numeric else OTHER_AGGREGATES:
+                values = _aggregate(X, col, aggregate, past=past)
+                if not pd.api.types.is_numeric_dtype(values):
+                    codes = pd.factorize(values)[0].astype(float)
+                    values = pd.Series(np.where(codes < 0, np.nan, codes))
+                variance[(col, aggregate)] = float(f"{values.astype(float).var():.12g}")  # ties rank by name
+        ranked = sorted(variance, key=lambda k: (-np.nan_to_num(variance[k], nan=-np.inf), f"{k[0]}_{k[1]}"))
+        return {"past": past, "selected": ranked[: self.n_top]}
+
+    def transform(self, X: pd.DataFrame, state: dict) -> pd.DataFrame:
+        made = {f"{col}_{agg}": _aggregate(X, col, agg, past=state["past"]) for col, agg in state["selected"]}
+        return pd.concat([X.drop(columns=[UNIT_KEY, TIME_KEY]), pd.DataFrame(made, index=X.index)], axis=1)
+
+
+def _aggregate(X: pd.DataFrame, col: str, aggregate: str, *, past: bool) -> pd.Series:
+    """One aggregate of ``col`` over the rows of each row's unit, on the index of ``X``."""
+    order = np.lexsort((np.arange(len(X)), X[TIME_KEY].to_numpy())) if X[TIME_KEY].notna().any() else np.arange(len(X))
+    ordered = X.iloc[order]  # ``last`` is the newest row of the unit
+    by = ordered.groupby(UNIT_KEY, sort=False, observed=True, dropna=False)[col]
+    if not past:
+        values = by.transform(aggregate)
+    else:
+        values = _running(ordered, by, col, aggregate)
+        ties = [ordered[UNIT_KEY], ordered[TIME_KEY]]  # rows of one unit at one time see each other
+        values = values.groupby(ties, sort=False, observed=True, dropna=False).transform("last")
+    return values.reindex(X.index)
+
+
+def _running(ordered: pd.DataFrame, by: Any, col: str, aggregate: str) -> pd.Series:
+    """``aggregate`` of ``col`` over the rows of the unit up to each row, in the order of ``ordered``."""
+    column = ordered[col]
+    if aggregate == "count":
+        return column.notna().groupby(ordered[UNIT_KEY], sort=False, observed=True, dropna=False).cumsum()
+    if aggregate == "last":
+        return by.ffill()
+    if aggregate == "nunique":
+        first = column.notna() & ~ordered.duplicated([UNIT_KEY, col])
+        return first.groupby(ordered[UNIT_KEY], sort=False, observed=True, dropna=False).cumsum()
+    if aggregate in ("min", "max"):
+        return getattr(by, f"cum{aggregate}")().groupby(ordered[UNIT_KEY], sort=False, dropna=False).ffill()
+    running = getattr(by.expanding(min_periods=1), aggregate)()
+    return running.reset_index(level=0, drop=True).reindex(ordered.index)

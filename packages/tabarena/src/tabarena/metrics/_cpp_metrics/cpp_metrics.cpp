@@ -120,6 +120,109 @@ double radix_roc_auc(const bool* y_true, const float* y_pred, size_t len) {
 }
 
 /*
+ * Exact binary non-weighted ROC AUC of float32 scores.
+ * The kernel above ties two scores whose distance is below 2^-23 once they are moved into [1, 2), so it differs
+ * from scikit-learn where probabilities are small (up to about 1e-5 on confident models). This one sorts the 31
+ * bits of a non-negative float, whose order as an unsigned integer is the order of the values, in three radix
+ * passes (11 + 11 + 9 bits), so two scores tie only when they are equal. The label takes the 32nd bit.
+ * Returns -1 when a score is negative and -2 when one is NaN or infinite: the caller then scores another way.
+ * Inputs are read-only.
+ */
+double radix_roc_auc_exact(const bool* y_true, const float* y_pred, size_t len) {
+  constexpr int BITS0 = 11;
+  constexpr int BITS1 = 11;
+  constexpr int BITS2 = 9;
+  constexpr uint32_t SIZE0 = 1u << BITS0;
+  constexpr uint32_t SIZE1 = 1u << BITS1;
+  constexpr uint32_t SIZE2 = 1u << BITS2;
+  constexpr uint32_t KEY = 0x7FFFFFFFu;
+
+  if (scratch1.size() < len) {
+    scratch1.resize(len);
+    scratch2.resize(len);
+  }
+  uint32_t* __restrict storage1 = scratch1.data();
+  uint32_t* __restrict storage2 = scratch2.data();
+  uint32_t histogram0[SIZE0] = {0};
+  uint32_t histogram1[SIZE1] = {0};
+  uint32_t histogram2[SIZE2] = {0};
+
+  for (size_t i = 0; i < len; ++i) {
+    uint32_t bits;
+    std::memcpy(&bits, &y_pred[i], sizeof(bits));
+    if ((bits & 0x7F800000u) == 0x7F800000u) {
+      return -2.0;  // NaN or infinite
+    }
+    if (bits == 0x80000000u) {
+      bits = 0;  // -0.0 ties with 0.0
+    }
+    if (bits >> 31) {
+      return -1.0;  // negative
+    }
+    const uint32_t entry = (static_cast<uint32_t>(y_true[i]) << 31) | bits;
+    storage1[i] = entry;
+    histogram0[entry & (SIZE0 - 1)]++;
+    histogram1[(entry >> BITS0) & (SIZE1 - 1)]++;
+    histogram2[(entry >> (BITS0 + BITS1)) & (SIZE2 - 1)]++;
+  }
+
+  uint32_t sum0 = 0;
+  for (uint32_t i = 0; i < SIZE0; ++i) {
+    const uint32_t count = histogram0[i];
+    histogram0[i] = sum0;
+    sum0 += count;
+  }
+  uint32_t sum1 = 0;
+  for (uint32_t i = 0; i < SIZE1; ++i) {
+    const uint32_t count = histogram1[i];
+    histogram1[i] = sum1;
+    sum1 += count;
+  }
+  uint32_t sum2 = 0;
+  for (uint32_t i = 0; i < SIZE2; ++i) {
+    const uint32_t count = histogram2[i];
+    histogram2[i] = sum2;
+    sum2 += count;
+  }
+  for (size_t i = 0; i < len; ++i) {
+    const uint32_t entry = storage1[i];
+    storage2[histogram0[entry & (SIZE0 - 1)]++] = entry;
+  }
+  for (size_t i = 0; i < len; ++i) {
+    const uint32_t entry = storage2[i];
+    storage1[histogram1[(entry >> BITS0) & (SIZE1 - 1)]++] = entry;
+  }
+  for (size_t i = 0; i < len; ++i) {
+    const uint32_t entry = storage1[i];
+    storage2[histogram2[(entry >> (BITS0 + BITS1)) & (SIZE2 - 1)]++] = entry;
+  }
+
+  // The summation of the kernel above, from the highest score down, with ties on the whole key
+  uint64_t total_true_cnt = 0;
+  uint64_t total_false_cnt = 0;
+  uint64_t last_unique_true_cnt = 0;
+  uint64_t last_unique_false_cnt = 0;
+  uint64_t rect_auc = 0;
+  uint64_t tri_auc = 0;
+
+  for (size_t i = 0; i < len; ++i) {
+    const uint32_t entry = storage2[len - 1 - i];
+    const bool label = entry >> 31;
+
+    total_true_cnt += label;
+    total_false_cnt += !label;
+    rect_auc += !label * last_unique_true_cnt;
+
+    const bool diff = (i == len - 1) || ((entry & KEY) != (storage2[len - 2 - i] & KEY));
+    tri_auc += diff * (total_true_cnt - last_unique_true_cnt) * (total_false_cnt - last_unique_false_cnt);
+    last_unique_true_cnt = diff * total_true_cnt + !diff * last_unique_true_cnt;
+    last_unique_false_cnt = diff * total_false_cnt + !diff * last_unique_false_cnt;
+  }
+
+  return (rect_auc + tri_auc / 2.0) / (static_cast<double>(total_true_cnt) * static_cast<double>(total_false_cnt));
+}
+
+/*
  * Fused single-pass RMSE: sqrt(mean((a - b)^2)).
  * numpy needs three passes and two temporaries for the same expression; one fused
  * pass runs at memory bandwidth (~3-4x faster). Eight independent accumulator
@@ -150,6 +253,9 @@ double fused_rmse(const double* a, const double* b, size_t len) {
 extern "C" {
     double cpp_auc_ext(const float* ts, const bool* st, size_t len) {
         return radix_roc_auc(st, ts, len);
+    }
+    double cpp_auc_exact_ext(const float* ts, const bool* st, size_t len) {
+        return radix_roc_auc_exact(st, ts, len);
     }
     double cpp_rmse_ext(const double* y_true, const double* y_pred, size_t len) {
         return fused_rmse(y_true, y_pred, len);
