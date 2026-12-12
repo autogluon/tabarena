@@ -1084,7 +1084,14 @@ class MethodMetadata:
             "R2_SECRET_ACCESS_KEY respectively."
         )
 
-    def method_uploader(self, cache_type: str = "auto") -> MethodUploader:
+    def method_uploader(self, cache_type: str = "auto", *, overwrite: bool = False) -> MethodUploader:
+        """The uploader of this method's artifacts to its remote store.
+
+        Args:
+            cache_type: ``r2`` or ``s3``; the method's own with ``auto``.
+            overwrite: Whether an upload may replace objects the store holds. Each one is first copied to
+                the store's backup folder. An upload that would replace an object is refused otherwise.
+        """
         if cache_type == "auto":
             cache_type = self.cache_type
         if not self.has_remote_cache:
@@ -1116,6 +1123,7 @@ class MethodMetadata:
                 r2_prefix=prefix,
                 r2_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
                 r2_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+                overwrite=overwrite,
             )
         if cache_type == "s3":
             from tabarena.models._artifacts.uploader_s3 import MethodUploaderS3
@@ -1125,6 +1133,7 @@ class MethodMetadata:
                 s3_bucket=bucket,
                 s3_prefix=prefix,
                 upload_as_public=self.cache_kwargs.get("upload_as_public", False),
+                overwrite=overwrite,
             )
         raise ValueError(f"Invalid cache_type for uploads: {cache_type}")
 
