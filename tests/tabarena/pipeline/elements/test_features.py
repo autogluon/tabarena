@@ -416,6 +416,7 @@ def test_steps_run_in_order_and_can_be_swapped_or_removed():
 
 
 def test_feature_cache_round_trip(tmp_path):
+    pytest.importorskip("rdkit")
     train, _ = _grouped(400, groups=40)
     special = (SimpleNamespace(name="mol", kind="smiles", columns=("mol",), technique=None, state=None, axis=None),)
     molecules = pd.Series(np.resize(["CCO", "CCN", "CCC", None], 400), dtype="string")
@@ -432,7 +433,6 @@ def test_feature_cache_round_trip(tmp_path):
     assert steps.fit(fit_rows, cache=unbound).cache_use["text"] == "miss"  # no split is bound: nothing to look up
 
     builder = FeatureCache(None, hub).bound(**key)
-    pytest.importorskip("rdkit")
     written = build_dataset_entries(steps, builder, train.X, train.info) + build_split_entries(
         steps, builder, fit_rows, test_rows
     )

@@ -60,7 +60,7 @@ def test_the_key_covers_the_method_and_the_code_a_fit_loaded(honest):
     modules = inputs["code"]["modules"]
     assert {"tabarena.run.item", "tabarena.method.system", "tabarena.pipeline.elements.validation"} <= set(modules)
     assert not any(name.startswith("tabarena.certify") for name in modules)
-    assert {"numpy", "pandas", "scikit-learn", "data_foundry"} <= set(inputs["code"]["packages"])
+    assert {"numpy", "pandas", "scikit-learn", "data-foundry"} <= set(inputs["code"]["packages"])
     assert "tabarena" not in inputs["code"]["packages"]
     assert certificate.observed["fetched_files"] == {}
     assert len(certificate.key) == 16
