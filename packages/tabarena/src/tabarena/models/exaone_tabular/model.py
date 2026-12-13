@@ -36,6 +36,19 @@ class EXAONETabularModel(AbstractTorchModel):
     attention passes otherwise strand a third of the card in fragmented reserves.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``): the head of
+    #: ``main`` on 2026-12-07. The pinned library reads ``main`` and requests ``config.json`` with a checkpoint.
+    hub_weights = (
+        {
+            "repo": "LG-AI-Research/EXAONE-Tabular",
+            "commit": "093ad1c2613e1e95d26df8610451d2e02ed53cbe",
+            "files": (
+                "config.json",
+                "exaone-tabular-classifier-v1_default.safetensors",
+                "exaone-tabular-regressor-v1_default.safetensors",
+            ),
+        },
+    )
     ag_key = "TA-EXAONE-TABULAR"
     warmup_modules: ClassVar[tuple[str, ...]] = ("exaonetabular.classifier", "exaonetabular.regressor")
     ag_name = "TA-EXAONE-Tabular"

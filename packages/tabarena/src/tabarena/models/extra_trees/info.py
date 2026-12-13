@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from autogluon.tabular.models import XTModel
-
 from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.extra_trees.hpo import gen_extratrees
+from tabarena.models.extra_trees.model import XTModel
 
 extra_trees_descriptor = ModelDescriptor(
     display_name="ExtraTrees",

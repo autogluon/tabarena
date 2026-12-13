@@ -13,6 +13,14 @@ if TYPE_CHECKING:
 _TARGET = "__target__"
 #: Smallest query pass the out-of-memory fallback in ``_predict_values`` splits down to.
 _MIN_QUERY_PASS_ROWS = 512
+#: The Hub repository of the Kumo Tabular checkpoints.
+HF_REPO_ID = "nvidia/Kumo-Tabular"
+#: The commit the Hub tag ``v1.0.1`` points to, the revision the library itself loads: the ``v1.0.0`` checkpoints
+#: plus the ``config.json`` the Hub's download statistics count. Pinned so a push to the repo never silently
+#: changes the benchmarked weights. It is the commit and not the id of the tag (``b2f5a9d6...``): the Hub serves
+#: both, but a Hub cache files a download under the id it was asked for, so only the commit is found offline by
+#: every reader.
+HF_REVISION = "3c3e10bbdb590ace29e7026847f92db3c603096d"
 
 
 def to_signed_integers(X: pd.DataFrame) -> pd.DataFrame:
@@ -86,6 +94,14 @@ class KumoTabularModel(AbstractTorchModel):
     turns the cache back on for the refit model through ``ag.refit_hyperparameters``.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": ("config.json", "large/classifier.pt", "large/regressor.pt"),
+        },
+    )
     ag_key = "TA-KUMO-TABULAR"
     ag_name = "TA-Kumo-Tabular"
     ag_priority = 65
@@ -381,6 +397,14 @@ class KumoTabularModel(AbstractTorchModel):
 class KumoTabularMediumModel(KumoTabularModel):
     """Kumo Tabular with the medium checkpoint and 8 estimators."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": ("config.json", "medium/classifier.pt", "medium/regressor.pt"),
+        },
+    )
     ag_key = "TA-KUMO-TABULAR-MEDIUM"
     ag_name = "TA-Kumo-Tabular-Medium"
     size = "medium"
@@ -390,6 +414,14 @@ class KumoTabularMediumModel(KumoTabularModel):
 class KumoTabularSmallModel(KumoTabularModel):
     """Kumo Tabular with the small checkpoint and 8 estimators."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": HF_REPO_ID,
+            "commit": HF_REVISION,
+            "files": ("config.json", "small/classifier.pt", "small/regressor.pt"),
+        },
+    )
     ag_key = "TA-KUMO-TABULAR-SMALL"
     ag_name = "TA-Kumo-Tabular-Small"
     size = "small"

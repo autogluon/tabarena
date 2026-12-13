@@ -1,0 +1,176 @@
+{
+ "method": "TabICL_GPU",
+ "versions": [
+  {
+   "environment": {
+    "autogluon.core": "1.6.4b20261204",
+    "autogluon.tabular": "1.6.4.dev0",
+    "numpy": "2.5.5"
+   },
+   "fingerprint": "e8bf857274b1e5e2",
+   "frozen": {
+    "configs": {
+     "count": 25,
+     "sha256": "c6dd02125c673e7de026ce793428b0e1c37118cd3a78331872e82b86c4dbf28c"
+    },
+    "default_config": {},
+    "kind": "model",
+    "pipeline": {
+     "calibration": {
+      "id": "temperature",
+      "params": {
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "decision": {
+      "id": "threshold",
+      "params": {
+       "grid": 99,
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "features": {
+      "id": "feature_steps",
+      "params": {
+       "steps": [
+        [
+         "types",
+         {
+          "id": "types",
+          "params": {
+           "categories": false
+          },
+          "version": 1
+         }
+        ],
+        [
+         "text",
+         {
+          "id": "text_tfidf",
+          "params": {
+           "n_components": 32,
+           "ngram_range": [
+            3,
+            4
+           ]
+          },
+          "version": 1
+         }
+        ],
+        [
+         "datetime",
+         {
+          "id": "datetime_parts",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "smiles",
+         {
+          "id": "smiles_descriptors",
+          "params": {
+           "blocks": [
+            "rdkit2d",
+            "maccs",
+            "ecfp4"
+           ],
+           "ecfp_size": 1024
+          },
+          "version": 1
+         }
+        ],
+        [
+         "spectrum",
+         {
+          "id": "spectrum_basic",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "group_context",
+         {
+          "id": "group_context",
+          "params": {
+           "n_top": 50
+          },
+          "version": 1
+         }
+        ]
+       ]
+      },
+      "version": 1
+     },
+     "final": {
+      "id": "auto_final",
+      "params": {},
+      "version": 1
+     },
+     "sampler": {
+      "id": "container_sample",
+      "params": {},
+      "version": 1
+     },
+     "validation": {
+      "id": "default_validation",
+      "params": {
+       "folds": 8,
+       "gap": false,
+       "keep_entities_apart": true,
+       "rare": "drop",
+       "rare_min_rows": 2,
+       "stop_fraction": null,
+       "temporal": "blocked"
+      },
+      "version": 1
+     },
+     "weighting": {
+      "id": "pass_or_resample",
+      "params": {},
+      "version": 1
+     }
+    },
+    "settings": {
+     "can_refit_full": true,
+     "fit_metric": "task",
+     "fits_at_predict": false,
+     "max_cells": null,
+     "max_classes": null,
+     "max_features": null,
+     "max_rows": null,
+     "problem_types": [
+      "binary",
+      "multiclass"
+     ],
+     "refit_folds": true,
+     "remote": false,
+     "seed_param": "random_state",
+     "seed_per_child": false,
+     "state_growth": "none",
+     "uses_sample_weight": false,
+     "weights": [
+      {
+       "commit": "4dcd344ece2c00be9e831fdd35bed57b5ad83e19",
+       "files": [
+        "tabicl-classifier-v1.1-20250506.ckpt",
+        "tabicl-classifier-v1-20250208.ckpt"
+       ],
+       "folder_env": "",
+       "refs": [
+        "main"
+       ],
+       "repo": "jingang/TabICL",
+       "repo_type": "model"
+      }
+     ]
+    }
+   },
+   "frozen_on": "2026-12-09",
+   "note": "The settings as TabArena-v0.2 starts with them.",
+   "version": "1"
+  }
+ ]
+}

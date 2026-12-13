@@ -51,6 +51,8 @@ class LatticeModel(AbstractTorchModel):
     ``tiny/`` directories. The Hub route is pinned to the released checkpoint commits.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _REPO_IDS["default"], "commit": _REVISIONS["default"], "files": _CHECKPOINT_FILES},)
     ag_key = "TA-LATTICE"
     ag_name = "TA-Lattice"
     ag_priority = 65
@@ -211,6 +213,8 @@ class LatticeModel(AbstractTorchModel):
 class LatticeTinyModel(LatticeModel):
     """Lattice with the independently released tiny checkpoints."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _REPO_IDS["tiny"], "commit": _REVISIONS["tiny"], "files": _CHECKPOINT_FILES},)
     ag_key = "TA-LATTICE-TINY"
     ag_name = "TA-Lattice-tiny"
     model_size = "tiny"

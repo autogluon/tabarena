@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from autogluon.tabular.models import LinearModel
-
 from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.lr.hpo import gen_linear
+from tabarena.models.lr.model import LinearModel
 
 lr_descriptor = ModelDescriptor(
     display_name="Linear",

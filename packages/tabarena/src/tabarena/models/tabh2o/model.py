@@ -24,6 +24,8 @@ class TabH2OModel(AbstractTorchModel):
     License: code Apache-2.0; weights H2O Model Non-Commercial Licence v1.0
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": HF_REPO, "commit": HF_REVISION, "files": ("config.json", "model.safetensors")},)
     ag_key = "TA-TABH2O"
     warmup_modules: ClassVar[tuple[str, ...]] = ("h2ofm",)
     ag_name = "TA-TabH2O"

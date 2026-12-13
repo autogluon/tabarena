@@ -108,6 +108,21 @@ class LightPFNModel(AbstractTorchModel):
     LightPFN estimator per code row.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). It repeats the pin of
+    #: the library version in ``pip_extra`` (``lightpfn/pretrained.json``); after a library bump that moves the pin, certify's
+    #: ``pinned_files`` gate fails and prints the new line.
+    hub_weights = (
+        {
+            "repo": "ueuegio/LightPFN",
+            "commit": "00a2536cfd76dbac121e63b1da99b580c2be67c3",
+            "files": (
+                "classifier/config.json",
+                "classifier/model.safetensors",
+                "regressor/config.json",
+                "regressor/model.safetensors",
+            ),
+        },
+    )
     ag_key = "TA-LIGHTPFN"
     ag_name = "TA-LightPFN"
     ag_priority = 65
