@@ -15,6 +15,7 @@ import importlib.metadata
 import ipaddress
 import json
 import os
+import re
 import signal
 import socket
 import sys
@@ -101,6 +102,9 @@ def _other_model_folders(method: str) -> tuple[str, ...]:
 def loaded_code(method: str) -> dict[str, dict[str, str]]:
     """The TabArena modules this process has loaded for ``method`` with the sha256 of their files, and the version
     of every other distribution a loaded module belongs to. The folders of other registry models are left out.
+
+    A distribution is named in its normalized form (PEP 503, ``data-foundry``), so the name does not depend on
+    whether the distribution is installed from a wheel or editable from a checkout.
     """
     modules = {}
     others = _other_model_folders(method)
@@ -115,7 +119,7 @@ def loaded_code(method: str) -> dict[str, dict[str, str]]:
     for top in sorted({name.split(".")[0] for name in sys.modules.copy()} - set(sys.stdlib_module_names)):
         for distribution in owners.get(top) or (top,):  # an editable install lists no modules: try its own name
             try:
-                packages[distribution] = importlib.metadata.version(distribution)
+                packages[re.sub(r"[-_.]+", "-", distribution).lower()] = importlib.metadata.version(distribution)
             except importlib.metadata.PackageNotFoundError:
                 continue
     packages.pop("tabarena", None)  # its modules are hashed file by file
