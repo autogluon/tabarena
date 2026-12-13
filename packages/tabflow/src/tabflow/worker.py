@@ -1,0 +1,455 @@
+"""The worker of one machine: it takes the next item from the queue and launches it, until none is left.
+
+A worker runs on the machine of its items and ends with its job. It imports the methods of its queue once;
+every computation happens in the item's process.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import os
+import platform
+import re
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import psutil
+
+from tabarena.method import preload
+from tabarena.run import Machine, code_sha, code_shas, lock_hash
+from tabflow.launcher import NodeNotCleanError, fork_in_own_session, gpu_processes, launch, start_in_own_session
+from tabflow.store import MACHINES, ItemState, RunStore
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+
+    from tabarena.run import WorkBatch, WorkItem
+
+RETRIED = ("infra", "preempted")
+"""The exit causes whose items run again without anyone looking: the method had no part in them."""
+MAX_ATTEMPTS = 3
+"""The attempts of an item, the first one included."""
+EXIT_DRAINED, EXIT_NOT_CLEAN, EXIT_STOPPED = 0, 2, 143
+STALE_MESSAGE = "The heartbeat stopped and the item left no record: its launcher or its machine is gone."
+RESTARTED_MESSAGE = (
+    "The heartbeat stopped and the item left no record. The job that ran it was started again by its scheduler, "
+    "so its machine was taken away."
+)
+LEFT_BEHIND_MESSAGE = (
+    "The item left no record, and the job that ran it was started again by its scheduler while the heartbeat "
+    "was still fresh, so its machine was taken away."
+)
+SLURM_PREEMPTED_MESSAGE = (
+    "The heartbeat stopped and the item left no record. SLURM's accounting states that the job was preempted."
+)
+
+
+def runs_again(state: ItemState, max_attempts: int = MAX_ATTEMPTS) -> bool:
+    """Whether a failed attempt is followed by another one: a cause in :data:`RETRIED`, or a rerun someone asked for.
+
+    A cause in :data:`RETRIED` counts as long as the item has attempts left, counted from the attempt it was
+    planned as or from the one a person asked for (:attr:`ItemState.since`). A rerun that a person asked for
+    (``tabflow rerun``) counts whatever the cause and the attempts before it.
+    """
+    return state.rerun or (state.cause in RETRIED and state.item.attempt - state.since + 1 < max_attempts)
+
+
+class EnvironmentMismatchError(RuntimeError):
+    """This environment is not the one the batch was planned for, or cannot compute on this machine."""
+
+
+def check_environment(batch: WorkBatch) -> None:
+    """Refuse to work on a batch that was planned for other packages or other code.
+
+    Raises:
+        EnvironmentMismatchError: The lock hash or the code sha of this environment differs from the batch's.
+    """
+    here = {"lock_hash": lock_hash(), "code_sha": code_sha()}
+    planned = {"lock_hash": batch.lock_hash, "code_sha": batch.code_sha}
+    if here != planned:
+        raise EnvironmentMismatchError(
+            f"The batch was planned for {planned} and this environment is {here} (code: {code_shas()}). "
+            "Install the planned environment, or plan again."
+        )
+
+
+GPU_PROBE = """\
+import sys
+
+try:
+    import torch
+except ImportError:
+    sys.exit(0)
+promised = sys.argv[1:] == ["promised"]
+if torch.version.cuda is None:
+    sys.exit(f"torch {torch.__version__} is built without CUDA, and the launch gave this worker a GPU." if promised else 0)
+if not torch.cuda.is_available():
+    sys.exit(f"torch {torch.__version__} sees no GPU on this machine.")
+for k in range(torch.cuda.device_count()):
+    try:
+        ones = torch.ones(64, 64, device=f"cuda:{k}")
+        right = float((ones @ ones).sum()) == 64.0**3
+        problem = "" if right else "a matrix product gave a wrong result"
+    except Exception as error:
+        problem = str(error).strip().splitlines()[0]
+    if problem:
+        built = " ".join(torch.cuda.get_arch_list())
+        sys.exit(f"torch {torch.__version__} (kernels for {built}) on {torch.cuda.get_device_name(k)}: {problem}")
+"""
+"""What :func:`check_gpus` runs: a matrix product on every card torch sees.
+
+No torch is no problem: nothing of the environment computes on a card through it. A build of torch without CUDA
+is one only with the argument ``promised``, for a worker whose launch gave it a GPU.
+"""
+
+
+def check_gpus(*, promised: bool = False, run: Callable[..., Any] = subprocess.run, timeout_s: float = 600.0) -> None:
+    """Refuse to work when the torch of this environment cannot compute on a GPU of this machine.
+
+    A build of torch holds kernels for a list of GPU architectures. On a card outside of it the first
+    operation of every item fails, and each failure reads like one of its method. The probe computes on every
+    card in a process of its own, so the worker holds no CUDA state. An environment without torch passes.
+    One whose torch is built without CUDA passes on a machine that happens to have a card and fails for a
+    worker whose launch gave it one. A worker that is started by hand and shall leave the cards of its machine
+    alone states that it has none (``TABARENA_GPUS=0``) and is not checked.
+
+    Args:
+        promised: The launch gave the worker a GPU, so its items are planned to compute on one.
+        run: Runs the probe; ``subprocess.run`` by default.
+        timeout_s: Seconds the probe may take.
+
+    Raises:
+        EnvironmentMismatchError: torch sees no GPU, has no CUDA where a GPU was promised, a product failed,
+            or the probe did not end.
+    """
+    probe = [sys.executable, "-P", "-c", GPU_PROBE, *(["promised"] if promised else [])]
+    try:
+        done = run(probe, capture_output=True, text=True, timeout=timeout_s)
+        said = (done.stderr.strip().splitlines() or [f"the probe ended with {done.returncode}"])[-1]
+    except subprocess.TimeoutExpired:
+        done, said = None, f"the probe did not end within {timeout_s:,.0f} seconds"
+    if done is None or done.returncode:
+        raise EnvironmentMismatchError(
+            f"This environment cannot compute on the GPU of this machine: {said} Check that the driver and "
+            "CUDA_VISIBLE_DEVICES show the card to torch, and that the build of torch is the one for this card "
+            "(its CUDA tag, such as +cu129, names the wheel index); after another install, plan and launch "
+            "again. A worker that shall not use the cards of its machine runs with TABARENA_GPUS=0."
+        )
+
+
+_RANK = "#"
+"""What separates the id of a scheduler's job from the rank of a worker in it."""
+_SKY_LAUNCH = re.compile(r"^sky-managed-[0-9-]+_")
+"""The launch time at the start of a managed job's ``SKYPILOT_TASK_ID``."""
+
+
+def worker_id(rank: int = 0) -> str:
+    """The id a worker writes into its heartbeats: the job's id where a scheduler gives one, and its rank there.
+
+    The rank follows the id of a scheduler's job, so that the workers a local launch starts inside one job
+    differ.
+    """
+    env = os.environ
+    if env.get("SKYPILOT_TASK_ID"):
+        job = env["SKYPILOT_TASK_ID"]
+    elif env.get("SLURM_ARRAY_JOB_ID"):
+        job = f"slurm-{env['SLURM_ARRAY_JOB_ID']}_{env.get('SLURM_ARRAY_TASK_ID', '0')}"
+    elif env.get("SLURM_JOB_ID"):
+        job = f"slurm-{env['SLURM_JOB_ID']}"
+    else:
+        return f"{socket.gethostname()}-{os.getpid()}"
+    return f"{job}{_RANK}{rank}"
+
+
+def has_scheduler_id() -> bool:
+    """Whether :func:`worker_id` is the id of a scheduler's job, which stays the same when the job starts again."""
+    return any(os.environ.get(name) for name in ("SKYPILOT_TASK_ID", "SLURM_ARRAY_JOB_ID", "SLURM_JOB_ID"))
+
+
+def same_worker(owner: str | None, worker: str) -> bool:
+    """Whether a heartbeat of ``owner`` was written by the worker ``worker``, before or after a restart.
+
+    The launch time at the start of a managed job's id is left out of the comparison: a SkyPilot that stamps a
+    new one when it recovers a job still names the same job and task behind it.
+    """
+    return owner is not None and _SKY_LAUNCH.sub("", owner) == _SKY_LAUNCH.sub("", worker)
+
+
+def slurm_job_state(owner: str, *, run: Callable[..., Any] = subprocess.run) -> str | None:
+    """The state SLURM's accounting gives the job of a worker, such as ``PREEMPTED`` or ``NODE_FAIL``.
+
+    Args:
+        owner: A worker id as :func:`worker_id` makes it.
+        run: Runs ``sacct``; ``subprocess.run`` by default.
+
+    Returns:
+        The first word of the job's state, or ``None`` for a worker of another backend and when ``sacct`` gives
+        no answer.
+    """
+    if not owner.startswith("slurm-"):
+        return None
+    job = owner.removeprefix("slurm-").partition(_RANK)[0]
+    command = ["sacct", "-X", "-n", "-P", "-j", job, "-o", "State"]
+    try:
+        out = run(command, capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    words = (out.stdout or "").split()
+    return words[0] if out.returncode == 0 and words else None
+
+
+def machine_profile(seconds: float = 10.0) -> dict[str, Any]:
+    """The machine as a record points to it: its CPU, its size, and a micro-benchmark of ``seconds`` seconds.
+
+    The benchmark counts how often one interpreter loop and one matrix product finish in half of the time
+    each, on one core. Its numbers compare machines of one run; they are no measure of a method's speed.
+    """
+    import numpy as np
+
+    model = platform.processor()
+    try:
+        lines = Path("/proc/cpuinfo").read_text().splitlines()
+        model = next((line.split(":", 1)[1].strip() for line in lines if line.startswith("model name")), model)
+    except OSError:
+        pass
+    machine = Machine.detect()
+
+    def rate(step) -> float:
+        done, start = 0, time.perf_counter()
+        while time.perf_counter() - start < seconds / 2:
+            step()
+            done += 1
+        return done / max(time.perf_counter() - start, 1e-9)
+
+    matrix = np.random.default_rng(0).normal(size=(256, 256))
+    profile = {
+        "hostname": socket.gethostname(),
+        "cpu_model": model,
+        "cpus_logical": psutil.cpu_count(),
+        "cpus_physical": psutil.cpu_count(logical=False),
+        "cpus": machine.cpus,
+        "memory_gb": machine.memory_gb,
+        "gpus": machine.gpus,
+        "gpu_memory_gb": machine.gpu_memory_gb,
+        "python_loops_per_s": rate(lambda: sum(i * i for i in range(20_000))),
+        "matrix_products_per_s": rate(lambda: matrix @ matrix),
+    }
+    text = f"{profile['hostname']}|{model}|{profile['cpus_logical']}|{profile['gpus']}"
+    profile["id"] = f"{profile['hostname']}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    return profile
+
+
+def fork_certified(method: str) -> bool:
+    """Whether the method's items may run in a fork of the worker."""
+    from tabarena.method import method_entry, settings_of
+
+    entry = method_entry(method)
+    return bool(settings_of(entry.cls, entry.config(0)).fork_certified)
+
+
+class Queue:
+    """The items of a batch that nobody has run yet, claimed one at a time.
+
+    A claim is the creation of the item's heartbeat in the store. An attempt whose heartbeat stopped gets its
+    failure record here, and an attempt that failed for a cause in :data:`RETRIED`, or that a person asked to
+    run again (``tabflow rerun``), runs again as the next one (:func:`runs_again`).
+
+    A stopped heartbeat is recorded as ``preempted`` in two cases, and as ``infra`` otherwise. The attempt
+    belongs to this worker's own job, and the job has its id from a scheduler: such a job finds no stale attempt
+    of its own unless the scheduler started it again, which SkyPilot does for a managed job after a preemption
+    and SLURM for a requeued one. Or the attempt belongs to a SLURM job whose state in the accounting is
+    ``PREEMPTED``.
+
+    A worker that was started again does not wait for the heartbeat of the attempt it lost to age: a worker
+    runs one item at a time, so an attempt with a fresh heartbeat of this worker's id that this queue did not
+    claim is the one the machine was taken from, and it is recorded and run again at once. The id is the
+    worker's alone when every worker of a job has its own rank, which each backend gives.
+
+    Args:
+        store: The store of the run.
+        batch: The planned items; read from the store when ``None``.
+        owner: The worker's id; :func:`worker_id` of ``rank`` when ``None``.
+        rank: The worker's rank in its launch, which sets the group of items it starts at.
+        methods: Only items of these methods.
+        datasets: Only items of these datasets, for workers on a machine that only some tasks need.
+        preemptible: Only items planned for such machines.
+        machine: Only items planned for this machine tier; every tier when ``None``.
+        max_attempts: The attempts an item gets before it stays failed.
+        job_state: Reads the state of a SLURM job from its worker id.
+        restartable: Whether ``owner`` stays the same when a scheduler starts the worker's job again;
+            :func:`has_scheduler_id` when ``None``.
+    """
+
+    def __init__(
+        self,
+        store: RunStore,
+        batch: WorkBatch | None = None,
+        *,
+        owner: str | None = None,
+        rank: int = 0,
+        methods: Sequence[str] | None = None,
+        datasets: Sequence[str] | None = None,
+        preemptible: bool | None = None,
+        machine: str | None = None,
+        max_attempts: int = MAX_ATTEMPTS,
+        job_state: Callable[[str], str | None] = slurm_job_state,
+        restartable: bool | None = None,
+    ):
+        self.store, self.batch = store, batch or store.batch()
+        self.owner, self.rank, self.max_attempts = owner or worker_id(rank), rank, max_attempts
+        self.job_state = job_state
+        self.restartable = has_scheduler_id() if restartable is None else restartable
+        self._claimed: set[str] = set()
+        self.items = [
+            item
+            for item in self.batch.items
+            if (methods is None or item.method in methods)
+            and (datasets is None or item.task.name in datasets)
+            and (preemptible is None or item.preemptible == preemptible)
+            and (machine is None or item.machine == machine)
+        ]
+
+    @property
+    def methods(self) -> list[str]:
+        """The methods of the queue's items."""
+        return sorted({item.method for item in self.items})
+
+    def groups(self) -> list[list[WorkItem]]:
+        """The items by method and dataset, starting at a group that depends on the worker's rank."""
+        groups: dict[tuple[str, str], list[WorkItem]] = {}
+        for item in self.items:
+            groups.setdefault((item.method, item.task.name), []).append(item)
+        ordered = list(groups.values())
+        start = self.rank % max(len(ordered), 1)
+        return ordered[start:] + ordered[:start]
+
+    def lost(self, state: ItemState) -> tuple[str, str]:
+        """Why an attempt without a record ended: the exit cause and the message of its record.
+
+        Args:
+            state: The attempt, with a heartbeat that stopped or one that :meth:`left_behind` holds.
+        """
+        owner = self.store.owner(state.item)
+        if self.restartable and same_worker(owner, self.owner):
+            return "preempted", RESTARTED_MESSAGE if state.status == "stale" else LEFT_BEHIND_MESSAGE
+        if owner is not None and (self.job_state(owner) or "").startswith("PREEMPTED"):
+            return "preempted", SLURM_PREEMPTED_MESSAGE
+        return "infra", STALE_MESSAGE
+
+    def left_behind(self, state: ItemState) -> bool:
+        """Whether a running attempt is one this worker held before its scheduler started its job again."""
+        if state.status != "running" or not self.restartable or state.item.key in self._claimed:
+            return False
+        return same_worker(self.store.owner(state.item), self.owner)
+
+    def next_attempt(self, state: ItemState) -> WorkItem | None:
+        """The attempt to run for a planned item in ``state``, or ``None`` when it has none to run."""
+        item = state.item
+        if state.status == "missing":
+            return item
+        cause = state.cause
+        if state.status == "stale" or self.left_behind(state):
+            lost_cause, message = self.lost(state)
+            self.store.fail_stale(item, message, cause=lost_cause)
+            record = self.store.record(item)
+            if record is None or record.failure is None:
+                return None
+            cause = record.failure.exit_cause
+        elif state.status != "failed":
+            return None
+        if runs_again(dataclasses.replace(state, item=item, cause=cause), self.max_attempts):
+            return item.retry()
+        return None
+
+    def claim_in(self, group: Sequence[WorkItem]) -> WorkItem | None:
+        """Claim one attempt of a group, from a fresh look at the store."""
+        for state in self.store.scan(group):
+            item = self.next_attempt(state)
+            if item is not None and self.store.claim(item, self.owner):
+                self._claimed.add(item.key)
+                return item
+        return None
+
+    def __iter__(self) -> Iterator[WorkItem]:
+        """Claimed attempts, until a pass over every group finds nothing to claim."""
+        claimed = True
+        while claimed:
+            claimed = False
+            for group in self.groups():
+                while (item := self.claim_in(group)) is not None:
+                    claimed = True
+                    yield item
+
+
+def work(
+    queue: Queue,
+    mirror: str | Path | None,
+    store: RunStore | None = None,
+    *,
+    local: Path | None = None,
+    verify_environment: bool = True,
+    gpus: int = 0,
+    benchmark_s: float = 10.0,
+    handle_signals: bool = True,
+    **launching: Any,
+) -> int:
+    """Run the items of a queue on this machine, one process per item.
+
+    Args:
+        queue: The queue to take items from.
+        mirror: The run mirror that ``prepare`` filled; ``None`` when every task is read by its path.
+        store: The run store; the queue's when ``None``.
+        local: The worker's folder on local disk.
+        verify_environment: Compare this environment with the batch before the first item, and compute on the
+            GPUs of the machine (:func:`check_gpus`). Off only in development: records of an environment that
+            was not planned cannot be told apart later.
+        gpus: The GPUs the launch gave the worker. With one or more, the torch of the environment has to
+            compute on them, so a build without CUDA and a machine without a card both end the worker. With
+            0 the cards the machine has are checked all the same, and a build without CUDA passes.
+        benchmark_s: Seconds of the machine's micro-benchmark.
+        handle_signals: End the running item as preempted when the worker gets SIGTERM or SIGINT.
+        **launching: Options of :func:`tabflow.launcher.launch`. A ``stop`` event ends the worker when it is
+            set, as a signal does.
+
+    Returns:
+        0 when the queue is drained, 143 when the worker was told to end, 2 when the GPU was not free after
+        an item.
+    """
+    store = store or queue.store
+    if verify_environment:
+        check_environment(queue.batch)
+    profile = machine_profile(benchmark_s)
+    store.write_json(f"{MACHINES}/{profile['id']}.json", profile, once=True)
+    if verify_environment and (profile["gpus"] or gpus):
+        check_gpus(promised=bool(gpus))
+    stop = launching.pop("stop", None) or threading.Event()
+    if handle_signals:
+        for number in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(number, lambda *_: stop.set())
+    preload(queue.methods)
+    options = {
+        "local": local,
+        "owner": queue.owner,
+        "stop": stop,
+        "lock_hash": queue.batch.lock_hash,
+        "machine": profile["id"],
+        "gpu": gpu_processes if profile["gpus"] else None,
+        **launching,
+    }
+    for item in queue:
+        start = fork_in_own_session if fork_certified(item.method) else start_in_own_session
+        try:
+            launch(item, mirror, store, start=start, **options)
+        except NodeNotCleanError as error:
+            print(f"tabflow: {error} The worker ends here.", flush=True)
+            return EXIT_NOT_CLEAN
+        if stop.is_set():
+            return EXIT_STOPPED
+    return EXIT_DRAINED
