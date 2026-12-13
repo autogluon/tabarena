@@ -461,6 +461,27 @@ Every `results.pkl` records `experiment_metadata["warmup_report"]` and `["timing
 `python -P -m tabarena.tools.audit_warmup --results <WORKSPACE>/output/<benchmark_name>/data`
 summarizes them after the run (warm-up failures, packages imported inside the timed sections).
 
+**Failed items are fixed and run again. They are never signed off to get a leaderboard.** A
+leaderboard with imputed cells for the new model is not a result to report: it is a list of items
+that still have to run. This holds for test and smoke runs without exception (no method is imputed
+there), and for a real run until the maintainer decides otherwise for a named item. The first
+smoke run of TabArena-v0.2 is the example of what not to do: 39 failed items were closed in the
+triage as `unfixable` by Claude, and two foundation models stood on top of a board with a third of
+their cells imputed. Every one of those failures had a fix:
+
+| Failure | Fix |
+|---|---|
+| killed at the time limit on the large tasks | the model stops early enough inside its budget, or it subsamples with the benchmark's sampler (`StratifiedSubsample` as the method's `sampler`, which a model class states in `pipeline_elements`, with `above_classes` when only the tasks with many classes are too large; a smoke run subsamples every task) |
+| out of GPU or host memory | less memory per fit (folds in sequence, a smaller batch or context) or the sampler above. A really large task runs on the larger card for every method: the plan puts the tasks above its size bound on the large machine tier before the run (`BudgetPolicy.large_above_cells`, R-FAIL-7), never around the items that failed, and `tabflow launch --machine large --gpus 1 --accelerator RTXPRO6000` starts the workers for them |
+| out of host memory on a task whose data is small (`oom_host`, the record ending with what the item's processes held) | reproduce it on a node of the run's machine type and image, never only on the login node. The heap of a process can grow while the method uses little, and whether it does depends on the allocator of the image (glibc 2.35 on the run machines of the pilot, a newer one on the login node). `mallinfo2` read inside the process tells the memory in use from the free heap. The pilot's case (`pilot9-20261209`): AutoGluon's fastai model kept one small tensor per training batch, each fold process grew to 15 GB in ten minutes on the run machines and stayed flat in four local runs, and the fix was in the model |
+| a crash outside the method (Ray, the node, a network read) | `tabflow rerun --store <run> --cause exception --reason ... --by ...`, then workers for it |
+| an item that lost its preemptible machine in every attempt (`preempted`) | `tabflow rerun --store <run> --cause preempted --reason ... --by ...`, then `tabflow launch --on-demand --all-items`: a machine that is not preempted takes the item whether it was planned for a preemptible machine or not (on its machine tier, `--machine`). A plan keeps long items off preemptible machines from the start (`tabflow plan --on-demand-above-s`) |
+| an output that cannot be scored (an overflow after the inverse of a target transform) | a general rule in the pipeline, then a rerun; never a special case for one dataset. The overflow became R-SCORE-8: value predictions are held to a range around the train targets on every task whose target ships transformed |
+
+`unfixable` in a triage worklist is the maintainer's decision, made after these were tried, and
+Claude does not make it on their behalf. Report failed items and imputed cells as open work, with
+the fix you propose for each.
+
 Relaunching is cheap and cache-aware: re-run `setup` (Step 5) after the fix; the cache check
 re-approves only the items still missing, and you launch the new, smaller launch (the same pool
 while its environment is unchanged, or the new `sbatch` command) and monitor it the same way. Stop the loop and ask the maintainer when a failure needs a design decision

@@ -679,5 +679,5 @@ Summarize for the user:
 - `results.pkl` files are gzipped pickles; `pickle.load` on the raw file fails with an invalid load
   key.
 - A model class defined in `__main__` only works with `debug_mode=True`.
-- The `plot` extra pins `matplotlib` and `seaborn` exactly and needs `autorank` for critical
-  difference diagrams; keep those pins out of your core install.
+- The `plot` extra pins `matplotlib` and `seaborn` exactly, and critical difference diagrams need
+  `autorank` from bencheval's `critical-diagrams` extra; keep those pins out of your core install.
