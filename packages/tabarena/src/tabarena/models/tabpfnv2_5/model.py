@@ -10,6 +10,7 @@ from autogluon.core.models.abstract import SharedWeights
 from autogluon.features.generators import LabelEncoderFeatureGenerator
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._tabpfn_checkpoints import checkpoint_dir, declare_weights
 from tabarena.utils.wrapper_utils import import_many_class_classifier
 
 if TYPE_CHECKING:
@@ -135,7 +136,6 @@ class TabPFNModel(AbstractTorchModel):
     ):
         time.time()
 
-        from tabpfn.model_loading import resolve_model_path
         from torch.cuda import is_available
 
         is_classification = self.problem_type in ["binary", "multiclass"]
@@ -187,11 +187,7 @@ class TabPFNModel(AbstractTorchModel):
         if self.custom_model_dir is not None:
             model_dir = Path(self.custom_model_dir)
         else:
-            _, model_dir, _, _ = resolve_model_path(
-                model_path=None,
-                which="classifier" if is_classification else "regressor",
-            )
-            model_dir = model_dir[0]
+            model_dir = checkpoint_dir()
         clf_path, reg_path = hps.pop(
             "zip_model_path",
             [self.default_classification_model, self.default_regression_model],
@@ -395,6 +391,8 @@ class RealTabPFNv25Model(TabPFNModel):
     features per estimator.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``).
+    hub_weights = declare_weights("Prior-Labs/tabpfn_2_5", "tabpfn-v2.5-*.ckpt")
     ag_key = "TA-REALTABPFN-V2.5"
     ag_name = "TA-RealTabPFN-v2.5"
 
@@ -432,6 +430,9 @@ class RealTabPFNv25Model(TabPFNModel):
 class TabPFNv26Model(TabPFNModel):
     """TabPFN-2.6 version."""
 
+    hub_weights = declare_weights(
+        "Prior-Labs/tabpfn_2_6", "tabpfn-v2.6-classifier-v2.6_default.ckpt", "tabpfn-v2.6-regressor-v2.6_default.ckpt"
+    )
     ag_key = "TA-TABPFN-2.6"
     ag_name = "TA-TabPFN-2.6"
 
@@ -541,10 +542,9 @@ def prefetch_weights() -> list[Path]:
     and skipped, and the returned paths let the node staging and the SkyPilot seeding copy the files
     without enumerating the cache.
     """
-    from tabpfn.model_loading import ModelVersion, download_model, resolve_model_path
+    from tabpfn.model_loading import ModelVersion, download_model
 
-    _, model_dir, _, _ = resolve_model_path(model_path=None, which="classifier")
-    cache_dir = Path(model_dir[0])
+    cache_dir = checkpoint_dir()
     names_by_version = {
         ModelVersion.V2_5: [
             RealTabPFNv25Model.default_classification_model,

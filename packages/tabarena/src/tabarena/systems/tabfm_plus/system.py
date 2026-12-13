@@ -7,6 +7,7 @@ import pandas as pd
 
 from tabarena.benchmark.exec_models import ExternalSystemModel
 from tabarena.models.tabfm.model import (
+    TabFMModel,
     _build_tabfm_estimator,
     _load_tabfm_network,
     _resolve_device,
@@ -74,6 +75,9 @@ class TabFMPlusSystemModel(ExternalSystemModel):
 
     Codebase: https://github.com/google-research/tabfm
     """
+
+    #: The system reads the checkpoint of the TabFM model, at the commit that model declares.
+    hub_weights = TabFMModel.hub_weights
 
     def __init__(
         self,

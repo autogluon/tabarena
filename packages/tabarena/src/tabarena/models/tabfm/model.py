@@ -205,6 +205,14 @@ class TabFMModel(AbstractTorchModel):
         pip install "tabfm[pytorch] @ git+https://github.com/google-research/tabfm.git"
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). The library reads
+    #: ``main``; this is its head of 2026-12-07, whose weights date from 2026-07-02.
+    hub_weights = (
+        {
+            "repo": "google/tabfm-1.0.0-pytorch",
+            "commit": "77cb9cc1b4fd3a9c77fbb9552c218200bb4dab83",
+        },
+    )
     ag_key = "TA-TABFM"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabfm", "huggingface_hub", "tabpfn_extensions.many_class")
     ag_name = "TA-TabFM"

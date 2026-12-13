@@ -15,6 +15,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The Hub repository of the TabICL checkpoints and the commit TabArena-v0.2 runs read. The library downloads a
+#: checkpoint by its file name from the branch ``main``; a run with a mirror resolves that name to this commit.
+_HF_REPO = "jingang/TabICL"
+_HF_COMMIT = "4dcd344ece2c00be9e831fdd35bed57b5ad83e19"
+
 
 class TabICLModelBase(AbstractTorchModel):
     """TabICL is a foundation model for tabular data using in-context learning
@@ -266,6 +271,14 @@ class TabICLModel(TabICLModelBase):
 
     default_classification_model: str | None = "tabicl-classifier-v1.1-20250506.ckpt"
     _supported_problem_types = ["binary", "multiclass"]
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": _HF_REPO,
+            "commit": _HF_COMMIT,
+            "files": ("tabicl-classifier-v1.1-20250506.ckpt", "tabicl-classifier-v1-20250208.ckpt"),
+        },
+    )
 
     @staticmethod
     def checkpoint_search_space() -> list[str]:
@@ -291,6 +304,14 @@ class TabICLv2Model(TabICLModelBase):
     default_classification_model: str | None = "tabicl-classifier-v2-20260212.ckpt"
     default_regression_model: str | None = "tabicl-regressor-v2-20260212.ckpt"
     _supported_problem_types = ["binary", "multiclass", "regression"]
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``).
+    hub_weights = (
+        {
+            "repo": _HF_REPO,
+            "commit": _HF_COMMIT,
+            "files": ("tabicl-classifier-v2-20260212.ckpt", "tabicl-regressor-v2-20260212.ckpt"),
+        },
+    )
 
     # TODO: search over v1 checkpoints too?
     @staticmethod

@@ -35,6 +35,15 @@ class NoriModel(AbstractTorchModel):
           the context), so ``seed_name`` is left unset.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoint from (``tabarena.method.weights``): the head of
+    #: ``main`` on 2026-12-07. synthefy-nori names no commit and also requests ``config.json`` with the checkpoint.
+    hub_weights = (
+        {
+            "repo": "Synthefy/Nori",
+            "commit": "1aca005143362552bb56c62e110ab77767cf4f77",
+            "files": ("nori.pt", "config.json"),
+        },
+    )
     ag_key = "TA-NORI"
     warmup_modules: ClassVar[tuple[str, ...]] = (
         "synthefy_nori",
@@ -200,6 +209,13 @@ class Nori30MModel(NoriModel):
     `Synthefy/Nori-30M <https://huggingface.co/Synthefy/Nori-30M>`_ Hugging Face repo.
     """
 
+    hub_weights = (
+        {
+            "repo": "Synthefy/Nori-30M",
+            "commit": "63c9f7facf9fb32c37ce3fc2fba331d524696318",
+            "files": ("nori.pt", "config.json"),
+        },
+    )
     ag_key = "TA-NORI-30M"
     ag_name = "TA-Nori-30M"
     ag_priority = 64  # just below the base Nori (65)

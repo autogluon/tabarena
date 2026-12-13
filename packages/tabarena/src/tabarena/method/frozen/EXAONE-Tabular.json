@@ -1,0 +1,178 @@
+{
+ "method": "EXAONE-Tabular",
+ "versions": [
+  {
+   "environment": {
+    "autogluon.core": "1.6.4b20261204",
+    "autogluon.tabular": "1.6.4.dev0",
+    "numpy": "2.5.5"
+   },
+   "fingerprint": "c56de08b9109135e",
+   "frozen": {
+    "configs": {
+     "count": 2,
+     "sha256": "dee36ace772e1ed71145ee73f01e32ff75f471341ab8aa67fb7efebb93796fe5"
+    },
+    "default_config": {},
+    "kind": "model",
+    "pipeline": {
+     "calibration": {
+      "id": "temperature",
+      "params": {
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "decision": {
+      "id": "threshold",
+      "params": {
+       "grid": 99,
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "features": {
+      "id": "feature_steps",
+      "params": {
+       "steps": [
+        [
+         "types",
+         {
+          "id": "types",
+          "params": {
+           "categories": false
+          },
+          "version": 1
+         }
+        ],
+        [
+         "text",
+         {
+          "id": "text_tfidf",
+          "params": {
+           "n_components": 32,
+           "ngram_range": [
+            3,
+            4
+           ]
+          },
+          "version": 1
+         }
+        ],
+        [
+         "datetime",
+         {
+          "id": "datetime_parts",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "smiles",
+         {
+          "id": "smiles_descriptors",
+          "params": {
+           "blocks": [
+            "rdkit2d",
+            "maccs",
+            "ecfp4"
+           ],
+           "ecfp_size": 1024
+          },
+          "version": 1
+         }
+        ],
+        [
+         "spectrum",
+         {
+          "id": "spectrum_basic",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "group_context",
+         {
+          "id": "group_context",
+          "params": {
+           "n_top": 50
+          },
+          "version": 1
+         }
+        ]
+       ]
+      },
+      "version": 1
+     },
+     "final": {
+      "id": "auto_final",
+      "params": {},
+      "version": 1
+     },
+     "sampler": {
+      "id": "container_sample",
+      "params": {},
+      "version": 1
+     },
+     "validation": {
+      "id": "default_validation",
+      "params": {
+       "folds": 8,
+       "gap": false,
+       "keep_entities_apart": true,
+       "rare": "drop",
+       "rare_min_rows": 2,
+       "stop_fraction": null,
+       "temporal": "blocked"
+      },
+      "version": 1
+     },
+     "weighting": {
+      "id": "pass_or_resample",
+      "params": {},
+      "version": 1
+     }
+    },
+    "settings": {
+     "can_refit_full": true,
+     "fit_metric": "task",
+     "fits_at_predict": false,
+     "max_cells": null,
+     "max_classes": null,
+     "max_features": null,
+     "max_rows": null,
+     "problem_types": [
+      "binary",
+      "multiclass",
+      "regression"
+     ],
+     "refit_folds": true,
+     "remote": false,
+     "seed_param": "seed",
+     "seed_per_child": false,
+     "state_growth": "none",
+     "uses_sample_weight": false,
+     "weights": [
+      {
+       "commit": "093ad1c2613e1e95d26df8610451d2e02ed53cbe",
+       "files": [
+        "config.json",
+        "exaone-tabular-classifier-v1_default.safetensors",
+        "exaone-tabular-regressor-v1_default.safetensors"
+       ],
+       "folder_env": "",
+       "refs": [
+        "main"
+       ],
+       "repo": "LG-AI-Research/EXAONE-Tabular",
+       "repo_type": "model"
+      }
+     ]
+    }
+   },
+   "frozen_on": "2026-12-09",
+   "note": "The settings as TabArena-v0.2 starts with them.",
+   "version": "1"
+  }
+ ]
+}
