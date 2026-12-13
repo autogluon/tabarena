@@ -84,16 +84,20 @@ def ensure_ray_initialized(*, num_cpus: int | None, num_gpus: float | None) -> d
     ``num_cpus`` is unknown nothing is started, because AutoGluon must then own the resource
     detection. On SLURM with ``setup_slurm_job`` Ray is already initialized and this records that.
 
+    With Ray up, one empty object is stored (:func:`_store_first_object`), so the fit does not pay
+    for the first one.
+
     Returns:
         A dict with ``already_imported``, ``already_initialized``, ``initialized_by_warmup``,
-        ``init_args`` (the arguments passed to ``ray.init``, or ``None``) and, when nothing was
-        done, ``skipped`` with the reason.
+        ``init_args`` (the arguments passed to ``ray.init``, or ``None``), ``first_object_stored``
+        and, when nothing was done, ``skipped`` with the reason.
     """
     out: dict[str, Any] = {
         "already_imported": "ray" in sys.modules,
         "already_initialized": False,
         "initialized_by_warmup": False,
         "init_args": None,
+        "first_object_stored": False,
     }
     if ray_warmup_disabled():
         out["skipped"] = DISABLE_RAY_WARMUP_ENV
@@ -104,6 +108,7 @@ def ensure_ray_initialized(*, num_cpus: int | None, num_gpus: float | None) -> d
     ray = try_import_ray()
     if ray.is_initialized():
         out["already_initialized"] = True
+        out["first_object_stored"] = _store_first_object(ray)
         return out
     init_args: dict[str, Any] = {
         "log_to_driver": False,
@@ -116,7 +121,28 @@ def ensure_ray_initialized(*, num_cpus: int | None, num_gpus: float | None) -> d
     ray.init(**init_args)
     out["initialized_by_warmup"] = True
     out["init_args"] = init_args
+    out["first_object_stored"] = _store_first_object(ray)
     return out
+
+
+def _store_first_object(ray: Any) -> bool:
+    """Store one empty object, which makes Ray build the serializers of this process.
+
+    Ray builds them at the first object a process stores or reads, and imports there every installed
+    package it has a serializer for (``pydantic``, ``starlette`` with ``anyio``, ``pyarrow``). A fit
+    with parallel folds stores the train data first, so without this call those imports land inside
+    the timed fit of whichever environment happens to hold the packages. Best effort, like the rest
+    of the warm-up.
+
+    Returns:
+        Whether the object was stored.
+    """
+    try:
+        ray.put(None)
+    except Exception:
+        logger.debug("The warm-up could not store an object in Ray.", exc_info=True)
+        return False
+    return True
 
 
 def plan_ray_worker_pool(*, num_cpus: int, num_jobs: int) -> tuple[int, int]:

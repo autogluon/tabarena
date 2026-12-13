@@ -1,0 +1,58 @@
+kind,subset,expression,n_datasets,n_tasks,tasks_hash
+predicate,all,all,142,3722,851504c80dbcc1e3
+predicate,balanced,balanced,109,3201,26ed534bebe83ad5
+predicate,binary,binary,73,1803,9b7e6874be7654af
+predicate,classification,classification,98,2800,04c15aa4f1e07f19
+predicate,core,core,142,507,caf2ffd5d07338e8
+predicate,core2k,core2k,142,2000,a21085d9dd383fd1
+predicate,dim_above_500,dim_above_500,17,437,7d6c1a0f9d3d1bcf
+predicate,extreme,extreme,5,79,f5e81cba7acc6aae
+predicate,grouped,grouped,18,552,5f713d0bfe4caaa1
+predicate,grouped_lpg,grouped_lpg,6,301,063021858655bde9
+predicate,grouped_lps,grouped_lps,12,251,022a26efd074cae6
+predicate,high-cardinality,high-cardinality,30,194,9b64237ce5fee9ba
+predicate,high-dim,high-dim,51,931,86bfe1c9de4780ad
+predicate,iid,iid,103,3058,e3af1978307a3059
+predicate,imbalanced,imbalanced,33,521,c032526c6a5f69b4
+predicate,large,large,22,73,4b36e46fa1756a42
+predicate,lite,lite,142,142,205763cd10e70206
+predicate,low-dim,low-dim,91,2791,5bd8a17dea7a194e
+predicate,medium,medium,30,260,79fd6d66d9567b28
+predicate,multiclass,multiclass,25,997,216b91567c8fbdfe
+predicate,numerical,numerical,53,1874,f2cbef2c7a65ce51
+predicate,random,random,103,3058,e3af1978307a3059
+predicate,regression,regression,44,922,012e73d53c7dafa4
+predicate,small,small,38,659,709bb0717ab5389d
+predicate,temporal,temporal,21,112,e93de728deeb3bef
+predicate,text,text,16,215,8fc1f65a0296a2bd
+predicate,tiny,tiny,52,2730,a8faacbdd22d5580
+shortcut,balanced,core & balanced,109,418,0d2bd10d9d259a2b
+shortcut,core2k_balanced,core2k & balanced,109,1671,634d0083c50971ca
+shortcut,core2k_extreme,core2k & extreme,5,59,e13127e9870d2cf0
+shortcut,core2k_grouped,core2k & grouped,18,264,cb7afc59a91ca19f
+shortcut,core2k_hc_nolarge,core2k & high-cardinality & !large,17,86,6b87b9b1b113fd16
+shortcut,core2k_hc_nolarge_lite,core2k & lite & high-cardinality & !large,17,17,97e9d4cca263544f
+shortcut,core2k_high_cardinality,core2k & high-cardinality,30,105,bded3a9281e1c25e
+shortcut,core2k_high_dim,core2k & high-dim,51,354,c593cc96802a868d
+shortcut,core2k_iid,core2k & iid,103,1627,6fdf301bb3e03022
+shortcut,core2k_imbalanced,core2k & imbalanced,33,329,48440a1c0071b716
+shortcut,core2k_large,core2k & large,22,38,8160a19da1972785
+shortcut,core2k_low_dim,core2k & low-dim,91,1646,870616c412a23669
+shortcut,core2k_numerical,core2k & numerical,53,884,ef1400997705f49d
+shortcut,core2k_random,core2k & random,103,1627,6fdf301bb3e03022
+shortcut,core2k_temporal,core2k & temporal,21,109,80cadb50724ebd9d
+shortcut,core2k_text,core2k & text,16,118,f5823049793d4d81
+shortcut,extreme,core & extreme,5,13,72ee7892961cfcb1
+shortcut,grouped,core & grouped,18,104,1f6edcde4cfc76d0
+shortcut,hc_nolarge,core & high-cardinality & !large,17,27,abba7e48f451c006
+shortcut,hc_nolarge_lite,core & lite & high-cardinality & !large,17,17,97e9d4cca263544f
+shortcut,high_cardinality,core & high-cardinality,30,41,a6cc78a9760712a7
+shortcut,high_dim,core & high-dim,51,148,c1cc95f4b2adb3c3
+shortcut,iid,core & iid,103,341,bdb6b1610baf57f5
+shortcut,imbalanced,core & imbalanced,33,89,95de0e7ce42a5ced
+shortcut,large,core & large,22,32,314fde93ce0221d4
+shortcut,low_dim,core & low-dim,91,359,ca7cf77007df1f8e
+shortcut,numerical,core & numerical,53,248,ea7685af3f8ad6ca
+shortcut,random,core & random,103,341,bdb6b1610baf57f5
+shortcut,temporal,core & temporal,21,62,69dd4ec000417020
+shortcut,text,core & text,16,32,7c5c5e762b9e9db4

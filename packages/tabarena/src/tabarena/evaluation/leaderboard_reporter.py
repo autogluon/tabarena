@@ -16,6 +16,12 @@ import pandas as pd
 from autogluon.common.savers import save_pd
 
 from bencheval.evaluator import BenchmarkEvaluator
+from bencheval.metrics import normalized_error_per_task
+from bencheval.task_analysis import (
+    compare_methods_per_task,
+    pairwise_seed_agreement,
+    seed_agreement_per_task,
+)
 from tabarena.benchmark.task.metadata import TaskMetadataCollection, default_task_metadata_collection
 from tabarena.evaluation.framework_naming import (
     get_f_map_suffix_plots,
@@ -27,7 +33,6 @@ from tabarena.plot.interactive.pareto_explorer import build_pareto_explorer_html
 from tabarena.plot.interactive.winrate_explorer import build_winrate_explorer_html
 from tabarena.plot.plot_ens_weights import create_heatmap
 from tabarena.plot.plot_pareto_focus import plot_pareto_focus
-from tabarena.utils.normalized_scorer import NormalizedScorer
 from tabarena.website.website_format import (
     api_display_names,
     get_model_family,
@@ -228,35 +233,12 @@ class LeaderboardReporter:
 
         # Alternative, this also incorporates Portfolios and HPO into the normalized scoring. This makes normalized-error dependent on what simulations we run.
         # This is unbiased against very strong simulation results because the best method defines what is `0.0` on a dataset.
-        normalized_scorer_dataset = NormalizedScorer(
-            df_results_per_dataset,
-            tasks=list(df_results_per_dataset["dataset"].unique()),
-            baseline=None,
-            task_col="dataset",
-            framework_col=method_col,
-            metric_error_col=self.error_col,
-        )
-
-        all_tasks = df_results[["dataset", "fold"]].drop_duplicates().values.tolist()
-        all_tasks = [tuple(task) for task in all_tasks]
-
-        normalized_scorer_task = NormalizedScorer(
-            df_results,
-            tasks=all_tasks,
-            baseline=None,
-            task_col=["dataset", "fold"],
-            framework_col=method_col,
-        )
-
-        df_results["normalized-error-task"] = normalized_scorer_task.rank_many(
-            tasks=pd.MultiIndex.from_arrays([df_results["dataset"], df_results["fold"]]),
-            errors=df_results[self.error_col].to_numpy(),
-        )
-
-        df_results_per_dataset["normalized-error-dataset"] = normalized_scorer_dataset.rank_many(
-            tasks=pd.Index(df_results_per_dataset["dataset"]),
-            errors=df_results_per_dataset[self.error_col].to_numpy(),
-        )
+        df_results["normalized-error-task"] = normalized_error_per_task(
+            df_results, ["dataset", "fold"], error=self.error_col
+        ).to_numpy()
+        df_results_per_dataset["normalized-error-dataset"] = normalized_error_per_task(
+            df_results_per_dataset, "dataset", error=self.error_col
+        ).to_numpy()
 
         df_results_per_dataset = df_results_per_dataset.set_index(["dataset", method_col], drop=True)[
             "normalized-error-dataset"
@@ -293,86 +275,22 @@ class LeaderboardReporter:
         split_col: str = "split",
         error_col: str = "metric_error",
         require_paired_splits: bool = True,
-        zscore_ddof: int = 1,  # 1 = sample std (recommended), 0 = population std
+        zscore_ddof: int = 1,
     ) -> pd.DataFrame:
-        """Compare two methods on metric_error (lower is better; 0 is perfect), per dataset.
-
-        Adds a per-dataset z-score of the paired mean difference across splits:
-            z = mean(diff) / (std(diff) / sqrt(n))
-        where diff = A - B (negative => A better).
-
-        Notes:
-          - With very few splits, z can be unstable.
-          - If std(diff)==0 or n<2, z is returned as NaN.
+        """Two methods against each other on every dataset, paired by split
+        (:func:`bencheval.task_analysis.compare_methods_per_task`).
         """
-        needed = {dataset_col, method_col, split_col, error_col}
-        missing = needed - set(df.columns)
-        if missing:
-            raise ValueError(f"df missing columns: {sorted(missing)}")
-
-        sub = df[df[method_col].isin([method_a, method_b])][[dataset_col, split_col, method_col, error_col]].copy()
-
-        # Align A/B on the same (dataset, split)
-        wide = sub.pivot_table(
-            index=[dataset_col, split_col],
-            columns=method_col,
-            values=error_col,
-            aggfunc="mean",  # handle duplicates
-        ).rename(columns={method_a: "A", method_b: "B"})
-
-        if require_paired_splits:
-            wide = wide.dropna(subset=["A", "B"])
-
-        # Paired quantities
-        wide["diff_A_minus_B"] = wide["A"] - wide["B"]  # <0 => A better
-        wide["A_wins"] = (wide["A"] < wide["B"]).astype(float)
-        wide["ties"] = (wide["A"] == wide["B"]).astype(float)
-        wide["A_losses"] = (wide["A"] > wide["B"]).astype(float)
-        wide["rel_impr_A_vs_B"] = np.where(wide["B"] > 0, (wide["B"] - wide["A"]) / wide["B"], np.nan)
-
-        def _z_from_diffs(diffs: pd.Series) -> float:
-            diffs = diffs.dropna()
-            n = int(diffs.shape[0])
-            if n < 2:
-                return np.nan
-            s = diffs.std(ddof=zscore_ddof)
-            if not np.isfinite(s) or s == 0:
-                return np.nan
-            return float(diffs.mean() / (s / np.sqrt(n)))
-
-        def _agg(g: pd.DataFrame) -> pd.Series:
-            paired = g.dropna(subset=["A", "B"])
-            diffs = paired["diff_A_minus_B"]
-
-            out = {
-                "n_splits": len(paired),
-                "mean_error_A": paired["A"].mean(),
-                "mean_error_B": paired["B"].mean(),
-                "median_error_A": paired["A"].median(),
-                "median_error_B": paired["B"].median(),
-                "std_error_A": paired["A"].std(ddof=1),
-                "std_error_B": paired["B"].std(ddof=1),
-                "mean_diff_A_minus_B": diffs.mean(),
-                "median_diff_A_minus_B": diffs.median(),
-                "std_diff_A_minus_B": diffs.std(ddof=1),
-                "win_rate_A": paired["A_wins"].mean(),
-                "tie_rate": paired["ties"].mean(),
-                "loss_rate_A": paired["A_losses"].mean(),
-                "mean_rel_impr_A_vs_B": paired["rel_impr_A_vs_B"].mean(),
-                # z-score based on variability across splits ("seeds")
-                "z_score_mean_diff": _z_from_diffs(diffs),
-            }
-            return pd.Series(out)
-
-        stats = wide.groupby(level=0, sort=True).apply(_agg)
-
-        stats["winner_by_mean"] = np.where(
-            stats["mean_error_A"] < stats["mean_error_B"],
-            method_a,
-            np.where(stats["mean_error_A"] > stats["mean_error_B"], method_b, "tie"),
+        return compare_methods_per_task(
+            df,
+            method_a=method_a,
+            method_b=method_b,
+            task_col=dataset_col,
+            method_col=method_col,
+            seed_col=split_col,
+            error_col=error_col,
+            require_paired_splits=require_paired_splits,
+            zscore_ddof=zscore_ddof,
         )
-
-        return stats.reset_index(names=[dataset_col])
 
     def dataset_pairwise_split_agreement(
         self,
@@ -381,128 +299,22 @@ class LeaderboardReporter:
         method_col: str = "method",
         split_col: str = "split",
         error_col: str = "metric_error",
-        tie_policy: str = "half",  # {"ignore", "half", "count_as_disagree"}
+        tie_policy: str = "half",
         min_splits: int = 2,
         tie_decimals: int | None = None,
     ) -> dict[str, float]:
-        """Compute average split agreement across all method pairs within ONE dataset.
-
-        Agreement for pair (i,j):
-          p_ij = fraction of splits where error_i < error_j
-          agreement_ij = max(p_ij, 1 - p_ij)
-
-        tie_policy:
-          - "ignore": exclude split ties from the denominator for that pair
-          - "half": count ties as half-win for both sides (so they push p toward 0.5)
-          - "count_as_disagree": treat ties as neither side winning (pushes agreement down)
-
-        Returns a dict with:
-          - n_methods, n_splits
-          - avg_pairwise_agreement (float in [0.5, 1])
-          - avg_pairwise_agreement_weighted (optional nuance: pairs weighted by usable splits)
+        """How often the splits of one dataset agree on which of two methods is better
+        (:func:`bencheval.task_analysis.pairwise_seed_agreement`).
         """
-        # Pivot to a dense matrix: rows=splits, cols=methods, values=error
-        wide = df_dataset.pivot_table(
-            index=split_col,
-            columns=method_col,
-            values=error_col,
-            aggfunc="mean",
+        return pairwise_seed_agreement(
+            df_dataset,
+            method_col=method_col,
+            seed_col=split_col,
+            error_col=error_col,
+            tie_policy=tie_policy,
+            min_splits=min_splits,
+            tie_decimals=tie_decimals,
         )
-        # Keep only methods that appear on >=1 split (already true) and splits with >=2 methods
-        if wide.shape[0] < min_splits or wide.shape[1] < 2:
-            return {
-                "n_methods": float(wide.shape[1]),
-                "n_splits": float(wide.shape[0]),
-                "avg_pairwise_agreement": np.nan,
-                "avg_pairwise_agreement_weighted": np.nan,
-            }
-
-        X = wide.to_numpy(dtype=float)  # shape (S, M)
-        S, M = X.shape
-
-        # Optional: round to tie_decimals so two methods that hit the same
-        # metric via different code paths (floating-point noise in the last
-        # few bits) still count as tied. Default None preserves the original
-        # exact-equality behavior.
-        X_cmp = np.round(X, tie_decimals) if tie_decimals is not None else X
-
-        # Broadcast comparisons: for each split s, compare all method pairs (i,j)
-        # win[s,i,j] = 1 if X[s,i] < X[s,j]
-        # tie[s,i,j] = 1 if X[s,i] == X[s,j]
-        win = X_cmp[:, :, None] < X_cmp[:, None, :]
-        tie = X_cmp[:, :, None] == X_cmp[:, None, :]
-
-        # Handle missing values: comparisons where either side is NaN should not count
-        valid = np.isfinite(X)
-        valid_pair = valid[:, :, None] & valid[:, None, :]  # shape (S,M,M)
-        win = win & valid_pair
-        tie = tie & valid_pair & tie
-
-        wins = win.sum(axis=0).astype(float)  # (M,M): #splits i beats j
-        ties = tie.sum(axis=0).astype(float)  # (M,M): #split ties
-        usable = valid_pair.sum(axis=0).astype(float)  # (M,M): #splits with both present
-
-        # We only want i<j pairs (upper triangle) to avoid double counting.
-        iu = np.triu_indices(M, k=1)
-
-        if tie_policy == "ignore":
-            denom = usable - ties
-            # avoid divide-by-zero (all ties or no usable splits for that pair)
-            p = np.divide(wins, denom, out=np.full_like(wins, np.nan), where=denom > 0)
-            agree = np.maximum(p, 1.0 - p)
-
-            agree_pairs = agree[iu]
-            denom_pairs = denom[iu]
-
-            avg = float(np.nanmean(agree_pairs))
-            # weighted by how many non-tie split comparisons each pair had
-            wavg = (
-                float(np.nansum(agree_pairs * denom_pairs) / np.nansum(denom_pairs))
-                if np.nansum(denom_pairs) > 0
-                else np.nan
-            )
-
-        elif tie_policy == "half":
-            # treat ties as half-win for both sides
-            denom = usable
-            p = np.divide(wins + 0.5 * ties, denom, out=np.full_like(wins, np.nan), where=denom > 0)
-            agree = np.maximum(p, 1.0 - p)
-
-            agree_pairs = agree[iu]
-            denom_pairs = denom[iu]
-
-            avg = float(np.nanmean(agree_pairs))
-            wavg = (
-                float(np.nansum(agree_pairs * denom_pairs) / np.nansum(denom_pairs))
-                if np.nansum(denom_pairs) > 0
-                else np.nan
-            )
-
-        elif tie_policy == "count_as_disagree":
-            # ties count in denom but not in wins => they push p toward 0 and agreement downward
-            denom = usable
-            p = np.divide(wins, denom, out=np.full_like(wins, np.nan), where=denom > 0)
-            agree = np.maximum(p, 1.0 - p)
-
-            agree_pairs = agree[iu]
-            denom_pairs = denom[iu]
-
-            avg = float(np.nanmean(agree_pairs))
-            wavg = (
-                float(np.nansum(agree_pairs * denom_pairs) / np.nansum(denom_pairs))
-                if np.nansum(denom_pairs) > 0
-                else np.nan
-            )
-
-        else:
-            raise ValueError("tie_policy must be one of: {'ignore','half','count_as_disagree'}")
-
-        return {
-            "n_methods": float(M),
-            "n_splits": float(S),
-            "avg_pairwise_agreement": avg,
-            "avg_pairwise_agreement_weighted": wavg,
-        }
 
     def add_dataset_agreement_metric(
         self,
@@ -514,22 +326,15 @@ class LeaderboardReporter:
         error_col: str = "metric_error",
         tie_policy: str = "half",
     ) -> pd.DataFrame:
-        """Compute the metric for every dataset and return a summary DataFrame."""
-        # Example:
-        # agreement_df = add_dataset_agreement_metric(df, tie_policy="ignore")
-        # agreement_df.sort_values("avg_pairwise_agreement", ascending=False).head()
-        rows = []
-        for ds, g in df.groupby(dataset_col, sort=True):
-            out = self.dataset_pairwise_split_agreement(
-                g,
-                method_col=method_col,
-                split_col=split_col,
-                error_col=error_col,
-                tie_policy=tie_policy,
-            )
-            out[dataset_col] = ds
-            rows.append(out)
-        return pd.DataFrame(rows)
+        """The split agreement of every dataset (:func:`bencheval.task_analysis.seed_agreement_per_task`)."""
+        return seed_agreement_per_task(
+            df,
+            task_col=dataset_col,
+            method_col=method_col,
+            seed_col=split_col,
+            error_col=error_col,
+            tie_policy=tie_policy,
+        )
 
     def plot_imp(self, results_per_task: pd.DataFrame):
         # 1. Find the index of the lowest-rank row per dataset
