@@ -1,0 +1,320 @@
+"""The certificate of a method version: what its key covers, the verdict of every check, and where it is kept.
+
+The key is a hash of its inputs, and the certificate stores the inputs next to it: the method's class, config
+list and settings with their seven pipeline elements, the TabArena modules a fit loaded with the sha256 of each
+file, and the version of every distribution a loaded module belongs to. :func:`stale` computes the same inputs
+again from what is installed, so a certificate holds exactly until one of them changes.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import hashlib
+import importlib.metadata
+import importlib.util
+import inspect
+import json
+import os
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from tabarena.method import method_entry, settings_of
+
+CERTIFY_VERSION = 2
+"""Changes when the checks change what they accept, so every certificate is made again."""
+ENV_CERTIFICATES = "TABARENA_CERTIFICATES"
+"""The folder certificates are kept in; ``<TabArena cache>/certificates`` when not set."""
+TIERS = ("fast", "large", "contamination")
+PASSING = ("pass", "skip")
+"""The statuses of a gate that let a method be scheduled."""
+
+
+def _sha256(path: str | Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _jsonable(value: Any) -> Any:
+    return json.loads(json.dumps(value, sort_keys=True, default=str))
+
+
+def method_inputs(method: str, configs: tuple[int, ...] = (0,)) -> dict[str, Any]:
+    """The part of a key that follows from the registry: the class, its file, the config list and the settings.
+
+    A config list given as a function has no end, so its part of the key is the configs that were certified.
+    """
+    entry = method_entry(method)
+    try:
+        source = _sha256(inspect.getfile(entry.cls))
+    except (TypeError, OSError):
+        source = ""
+    listed = {str(c): entry.config(c) for c in configs} if callable(entry.configs) else [dict(c) for c in entry.configs]
+    settings = settings_of(entry.cls, entry.config(configs[0]))
+    stated = {f.name: getattr(settings, f.name) for f in dataclasses.fields(settings) if f.name != "pipeline"}
+    return {
+        "method": method,
+        "kind": entry.kind,
+        "class": f"{entry.cls.__module__}.{entry.cls.__qualname__}",
+        "class_file": source,
+        "configs": hashlib.sha256(json.dumps(_jsonable(listed), sort_keys=True).encode()).hexdigest(),
+        "settings": _jsonable(stated),
+        "pipeline": _jsonable({slot: dataclasses.asdict(ref) for slot, ref in settings.pipeline.refs().items()}),
+    }
+
+
+def code_inputs(modules: list[str], packages: list[str]) -> dict[str, Any]:
+    """The part of a key that follows from the installed code: the files of ``modules`` and the versions of
+    ``packages`` as they are now. A module or a distribution that is gone is ``absent``.
+    """
+    hashed = {}
+    for name in sorted(modules):
+        try:
+            spec = importlib.util.find_spec(name)
+        except (ImportError, ValueError):
+            spec = None
+        origin = None if spec is None else spec.origin
+        hashed[name] = _sha256(origin) if origin and Path(origin).is_file() else "absent"
+    versions = {}
+    for name in sorted(packages):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = "absent"
+    return {"modules": hashed, "packages": versions}
+
+
+def key_of(inputs: dict[str, Any]) -> str:
+    """The key of a certificate: 16 hex characters of the sha256 of its inputs."""
+    return hashlib.sha256(json.dumps(_jsonable(inputs), sort_keys=True).encode()).hexdigest()[:16]
+
+
+class CheckResult(BaseModel):
+    """The verdict of one check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    kind: Literal["gate", "property"]
+    tier: Literal["fast", "large", "contamination"]
+    status: Literal["pass", "fail", "skip", "error", "recorded"]
+    value: Any = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+    note: str = ""
+    seconds: float = 0.0
+
+
+class Certificate(BaseModel):
+    """What certify found for one method version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1] = 1
+    method: str
+    key: str
+    inputs: dict[str, Any]
+    """What the key is the hash of."""
+    configs: list[int]
+    """The configs the checks ran on."""
+    results: list[CheckResult] = Field(default_factory=list)
+    observed: dict[str, Any] = Field(default_factory=dict)
+    """What the runs showed and no input states: the files a fit fetched with their sha256, the versions an API
+    reported, the lock hash and the machine."""
+    probe: dict[str, Any] = Field(default_factory=dict)
+    """How the checks ran the method: inner folds, budgets, the task of the large tier."""
+    created: str = ""
+
+    def tiers(self) -> list[str]:
+        """The tiers the certificate has results of."""
+        return [tier for tier in TIERS if any(result.tier == tier for result in self.results)]
+
+    def gates(self, tier: str | None = None) -> dict[str, str]:
+        """The status of every gate, of one tier or of all."""
+        return {r.name: r.status for r in self.results if r.kind == "gate" and tier in (None, r.tier)}
+
+    def properties(self) -> dict[str, Any]:
+        """The value of every property that was recorded."""
+        return {r.name: r.value for r in self.results if r.kind == "property" and r.status == "recorded"}
+
+    def failing(self, tier: str | None = None) -> list[str]:
+        """The gates that do not let the method be scheduled: failed, or not decided because a run broke."""
+        return [name for name, status in self.gates(tier).items() if status not in PASSING]
+
+    def passed(self, tier: str = "fast") -> bool:
+        """Whether the gates of a tier that were run pass: at least one ran and none is failing."""
+        return bool(self.gates(tier)) and not self.failing(tier)
+
+    def missing(self, tier: str = "fast") -> list[str]:
+        """The gates of a tier the certificate has no result of, as after a run of some checks only."""
+        held = self.gates(tier)
+        return [name for name in gate_names(tier) if name not in held]
+
+    def complete(self, tier: str = "fast") -> bool:
+        """Whether every gate of a tier was run and none is failing: what lets a method be scheduled."""
+        return self.passed(tier) and not self.missing(tier)
+
+    def merged(self, other: Certificate) -> Certificate:
+        """This certificate with the results of ``other`` for the checks it does not hold itself.
+
+        Raises:
+            ValueError: The two have other keys.
+        """
+        if other.key != self.key:
+            raise ValueError(f"the certificates have other keys ({self.key}, {other.key}).")
+        mine = {result.name for result in self.results}
+        kept = [result for result in other.results if result.name not in mine]
+        return self.model_copy(update={"results": [*self.results, *kept]})
+
+    def stale(self) -> list[str]:
+        """What has changed since the certificate was made, as the paths of the inputs that differ now.
+
+        An empty list means the certificate holds for the installed code and the registered method.
+        """
+        code = self.inputs.get("code", {})
+        now = {
+            "certify": CERTIFY_VERSION,
+            "method": method_inputs(self.method, tuple(self.configs)),
+            "code": code_inputs(list(code.get("modules", {})), list(code.get("packages", {}))),
+        }
+        return _differences(self.inputs, _jsonable(now))
+
+
+def _differences(a: Any, b: Any, path: str = "") -> list[str]:
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for name in sorted(set(a) | set(b)):
+            out += _differences(a.get(name), b.get(name), f"{path}.{name}" if path else str(name))
+        return out
+    return [] if a == b else [path]
+
+
+def new_certificate(
+    method: str,
+    configs: tuple[int, ...],
+    *,
+    modules: dict[str, str] | None = None,
+    packages: dict[str, str] | None = None,
+    **fields: Any,
+) -> Certificate:
+    """A certificate with the key of the method as registered and of the code a fit loaded.
+
+    Args:
+        method: The registered method.
+        configs: The configs the checks ran on.
+        modules: The TabArena modules a fit loaded; their files are hashed as installed.
+        packages: The distributions a fit loaded modules of; their installed versions are read.
+        **fields: Further fields of the certificate.
+    """
+    inputs = _jsonable(
+        {
+            "certify": CERTIFY_VERSION,
+            "method": method_inputs(method, configs),
+            "code": code_inputs(list(modules or {}), list(packages or {})),
+        }
+    )
+    created = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return Certificate(
+        method=method, key=key_of(inputs), inputs=inputs, configs=list(configs), created=created, **fields
+    )
+
+
+def gate_names(tier: str) -> tuple[str, ...]:
+    """The names of the gates of a tier, in the order certify runs them."""
+    from tabarena.certify.checks import CHECKS
+
+    return tuple(check.name for check in CHECKS if check.kind == "gate" and check.tier == tier)
+
+
+def certificates_folder(folder: str | Path | None = None) -> Path:
+    """Where certificates are kept: ``folder``, the environment's folder, or ``<TabArena cache>/certificates``."""
+    if folder is not None:
+        return Path(folder)
+    if os.environ.get(ENV_CERTIFICATES):
+        return Path(os.environ[ENV_CERTIFICATES]).expanduser()
+    from tabarena.loaders import get_tabarena_cache_root
+
+    return get_tabarena_cache_root() / "certificates"
+
+
+def write_certificate(certificate: Certificate, folder: str | Path | None = None) -> Path:
+    """Write a certificate to ``<folder>/<method>/<key>.json``, merged with the one of the same key that is there."""
+    path = certificates_folder(folder) / certificate.method / f"{certificate.key}.json"
+    if path.is_file():
+        certificate = certificate.merged(Certificate.model_validate_json(path.read_text()))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(certificate.model_dump_json(indent=1))
+    return path
+
+
+def read_certificates(method: str, folder: str | Path | None = None) -> list[Certificate]:
+    """The certificates of a method, newest first."""
+    found = [
+        Certificate.model_validate_json(path.read_text())
+        for path in (certificates_folder(folder) / method).glob("*.json")
+    ]
+    return sorted(found, key=lambda certificate: certificate.created, reverse=True)
+
+
+def _probed(certificate: Certificate, release: str | None) -> bool:
+    """Whether the contamination gate of a certificate ran on ``release``: true without a release to hold it
+    against, and for a certificate without a result of that gate.
+    """
+    found = [result for result in certificate.results if result.name == "contamination"]
+    return release is None or not found or found[0].detail.get("release", release) == release
+
+
+def valid_certificate(
+    method: str,
+    folder: str | Path | None = None,
+    *,
+    tiers: tuple[str, ...] = ("fast",),
+    release: str | None = None,
+) -> Certificate | None:
+    """The newest certificate of a method that holds for the installed code and has passed every gate of ``tiers``.
+
+    A certificate of some checks only (``--only``) passes none of its tiers here, however its checks went.
+
+    Args:
+        method: The method.
+        folder: The folder certificates are kept in.
+        tiers: The tiers.
+        release: The release a contamination gate has to have probed, as ``name@version``; any when ``None``.
+    """
+    for certificate in read_certificates(method, folder):
+        if (
+            all(certificate.complete(tier) for tier in tiers)
+            and _probed(certificate, release)
+            and not certificate.stale()
+        ):
+            return certificate
+    return None
+
+
+def why_no_certificate(
+    method: str,
+    folder: str | Path | None = None,
+    *,
+    tiers: tuple[str, ...] = ("fast",),
+    release: str | None = None,
+) -> str:
+    """Why :func:`valid_certificate` finds none for a method, as one clause; empty when it finds one."""
+    if valid_certificate(method, folder, tiers=tiers, release=release) is not None:
+        return ""
+    found = read_certificates(method, folder)
+    if not found:
+        return "it has no certificate"
+    newest = found[0]
+    failing = [name for tier in tiers for name in newest.failing(tier)]
+    if failing:
+        return f"the gates {failing} of its newest certificate {newest.key} do not pass"
+    missing = [tier for tier in tiers if not newest.gates(tier)]
+    if missing:
+        return f"its newest certificate {newest.key} has no result of the tiers {missing}"
+    not_run = [name for tier in tiers for name in newest.missing(tier)]
+    if not_run:
+        return f"its newest certificate {newest.key} lacks the gates {not_run}: only some checks were run"
+    changed = newest.stale()
+    shown = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
+    other = f"the contamination gate of its newest certificate {newest.key} probed another release than {release}"
+    return f"its newest certificate {newest.key} is stale ({shown} changed)" if _probed(newest, release) else other
