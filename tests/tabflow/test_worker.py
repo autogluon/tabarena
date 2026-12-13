@@ -11,6 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 from data_foundry.task import TaskRef
+
+from tabarena.run import code_sha, lock_hash, record_failure
+from tabarena.run.recorder import STALE_S
+from tabflow import (
+    EnvironmentMismatchError,
+    Queue,
+    check_environment,
+    launcher as launcher_module,
+    work,
+)
 from tabflow.progress import progress
 from tabflow.worker import (
     GPU_PROBE,
@@ -22,16 +32,6 @@ from tabflow.worker import (
     same_worker,
     slurm_job_state,
     worker_id,
-)
-
-from tabarena.run import code_sha, lock_hash, record_failure
-from tabarena.run.recorder import STALE_S
-from tabflow import (
-    EnvironmentMismatchError,
-    Queue,
-    check_environment,
-    launcher as launcher_module,
-    work,
 )
 from tests.tabflow.conftest import FAST
 

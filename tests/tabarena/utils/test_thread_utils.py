@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tabarena.benchmark.experiment.experiment_runner import ExperimentRunner
+from tabarena.legacy.benchmark.experiment.experiment_runner import ExperimentRunner
 from tabarena.utils import thread_utils
 from tabarena.utils.resources import detect_num_cpus
 from tabarena.utils.thread_utils import (

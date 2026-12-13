@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 
 import pytest
-from tabflow.store import base_key
 
 from tabarena.run import record_failure, run_item
 from tabarena.run.recorder import STALE_S
 from tabflow import RunStore
+from tabflow.store import base_key
 from tests.tabarena.run.helpers import toy_env
 
 

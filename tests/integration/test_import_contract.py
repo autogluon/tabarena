@@ -24,6 +24,7 @@ LEGACY: list[str] = _CONTRACTS["v0pt2-imports-no-legacy"]["forbidden_modules"]
 BRIDGES: list[str] = _CONTRACTS["v0pt2-imports-no-legacy"]["ignore_imports"]
 
 SHARED = {
+    "_moved",
     "baselines",
     "caching",
     "contexts",
@@ -46,14 +47,14 @@ SHARED = {
 v0.2 side, the two legacy contexts and their base class are on the legacy side."""
 
 LEGACY_RUN = [
-    "tabarena.benchmark.experiment",
-    "tabarena.benchmark.exec_models",
-    "tabarena.benchmark.preprocessing",
-    "tabarena.end_to_end",
+    "tabarena.legacy.benchmark.experiment",
+    "tabarena.legacy.benchmark.exec_models",
+    "tabarena.legacy.benchmark.preprocessing",
+    "tabarena.legacy.end_to_end",
     "tabarena.contexts.abstract_arena_context",
     "tabarena.contexts.tabarena",
     "tabarena.contexts.beyondarena",
-    "tabflow_slurm",
+    "tabflow.legacy",
 ]
 """The legacy code that runs a benchmark. The model registry loads none of it, while its ``MethodMetadata`` still loads
 the legacy result and task-metadata modules."""
@@ -72,7 +73,7 @@ def under(module, names):
 missing = {}
 for package in packages:
     module = importlib.import_module(package)
-    for info in pkgutil.walk_packages(module.__path__, prefix=package + "."):
+    for info in pkgutil.walk_packages(getattr(module, "__path__", []), prefix=package + "."):
         if info.name in skip or info.name.endswith(".__main__"):
             continue
         try:
@@ -164,6 +165,23 @@ def test_every_module_of_tabarena_has_a_side():
     sided = {name.split(".")[1] for name in [*V0PT2, *LEGACY] if name.startswith("tabarena.")}
     assert found - sided - SHARED == set(), "add the module to a contract in pyproject.toml or to SHARED in this test"
     assert found >= SHARED, "SHARED names a module that no longer exists"
+
+
+def test_every_module_of_tabflow_has_a_side():
+    """A new module of ``tabflow`` joins the v0.2 side (by name) or goes into ``tabflow.legacy``."""
+    source = REPO / "packages" / "tabflow" / "src" / "tabflow"
+    found = {path.stem for path in source.glob("*.py")} | {path.parent.name for path in source.glob("*/__init__.py")}
+    found -= {"__init__", "__main__"}
+    sided = {name.split(".")[1] for name in [*V0PT2, *LEGACY] if name.startswith("tabflow.")}
+    assert found - sided == set(), "add the module to both contracts in pyproject.toml"
+    assert sided <= found, "a contract names a module of tabflow that no longer exists"
+
+
+def test_importing_the_legacy_runner_loads_no_v0pt2_module():
+    """``tabflow.legacy`` runs without the v0.2 run path, so the ``run`` extra is not needed for a legacy run."""
+    pytest.importorskip("tabflow.legacy.setup")
+    loaded = _run(_LOADED, [["tabflow.legacy"], V0PT2, []])
+    assert loaded["legacy"] == [], f"v0.2 modules were loaded (not imported here: {loaded['missing']})"
 
 
 def test_import_linter_keeps_both_contracts():

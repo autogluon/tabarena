@@ -39,7 +39,7 @@ def test_subset_predicates_cover_beyond_subsets():
 
 def test_numerical_predicate_excludes_cat_datetime_and_text():
     """``numerical`` keeps only datasets whose feature space is purely numerical."""
-    from tabarena.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
+    from tabarena.legacy.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
 
     grid = BeyondArenaTaskMetadataCollection().task_grid()
     mask = BeyondArenaContext.SUBSET_PREDICATES["numerical"].evaluate(grid, name="numerical")
@@ -59,8 +59,8 @@ def test_subset_shortcuts_resolve_on_task_grid():
     """Every shortcut's expression list (including negated atoms like ``"!large"``) evaluates
     against the task grid and selects a non-empty, strictly smaller slice than the full grid.
     """
-    from tabarena.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
-    from tabarena.nips2025_utils.compare import _evaluate_subset_expression
+    from tabarena.legacy.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
+    from tabarena.legacy.nips2025_utils.compare import _evaluate_subset_expression
 
     grid = BeyondArenaTaskMetadataCollection().task_grid()
     predicates = BeyondArenaContext.SUBSET_PREDICATES
@@ -100,7 +100,7 @@ def test_size_buckets_partition_datasets_by_largest_training_split():
     mean split size would move ``garments_worker_productivity`` to tiny and ``sf_permit_time`` to
     medium (autogluon/tabarena#523).
     """
-    from tabarena.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
+    from tabarena.legacy.benchmark.task.metadata import BeyondArenaTaskMetadataCollection
 
     collection = BeyondArenaTaskMetadataCollection()
     predicates = BeyondArenaContext.SUBSET_PREDICATES

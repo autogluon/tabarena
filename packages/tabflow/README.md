@@ -104,3 +104,12 @@ comma-separated list of modules that call `register_method` when imported.
 
 `tests/tabflow/` runs the launcher and the worker against a storage in memory, with a toy system in real
 processes: kills at each deadline, out of memory, stale items, retries, a GPU that is not free.
+
+## TabArena-v0.1 and BeyondArena
+
+`tabflow.legacy` runs the two legacy arenas the way they have always run: a `TabArenaBenchmarkPlan` that
+writes SLURM array jobs or SkyPilot jobs (`src/tabflow/legacy/README.md`), with the run scripts in
+`experiments/legacy/`. It imports nothing of the v0.2 runner, and the v0.2 runner imports nothing of it.
+`BENCHMARK_LOG.md` records the real runs of both. When the legacy arenas retire, `src/tabflow/legacy/`,
+`experiments/legacy/` and `tests/tabflow/legacy/` are removed.
+

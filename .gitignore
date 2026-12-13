@@ -171,7 +171,7 @@ AutogluonModels/
 /examples/plots/output_*/
 /examples/benchmarking/task_cache/
 /examples/benchmarking/leaderboards/
-/packages/tabflow_slurm/experiments/eval_output/
+/packages/tabflow/experiments/legacy/eval_output/
 
 # vscode
 .vscode/

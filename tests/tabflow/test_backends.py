@@ -12,12 +12,12 @@ import threading
 
 import pytest
 import yaml
-from tabflow.backends import card_problem, commands, render_skypilot, render_slurm, run_local_workers
 
 from tabflow import (
     Launch,
     submit,
 )
+from tabflow.backends import card_problem, commands, render_skypilot, render_slurm, run_local_workers
 
 
 def _launch(**changes) -> Launch:

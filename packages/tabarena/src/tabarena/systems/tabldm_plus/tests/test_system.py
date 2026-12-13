@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.task.metadata import ValidationMetadata
+from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 from tabarena.systems.tabldm_plus import system as system_mod
 from tabarena.systems.tabldm_plus.system import TabLDMPlusSystemModel
 

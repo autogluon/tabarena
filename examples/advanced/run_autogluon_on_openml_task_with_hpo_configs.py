@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from autogluon.tabular import TabularPredictor
 
-from tabarena.benchmark.task.openml import OpenMLTaskWrapper
-from tabarena.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.export.autogluon import AutoGluonExporter
+from tabarena.legacy.benchmark.task.openml import OpenMLTaskWrapper
+from tabarena.legacy.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.models.catboost.hpo import gen_catboost
 from tabarena.models.lightgbm.hpo import gen_lightgbm
 

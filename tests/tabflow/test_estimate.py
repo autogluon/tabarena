@@ -5,11 +5,11 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from tabflow.cli import main
-from tabflow.estimate import WALL_PARTS, estimate, limit_s, measured_seconds, wall_s
 
 from tabarena.run import Budget, deadline
 from tabflow import Queue, RunStore, work
+from tabflow.cli import main
+from tabflow.estimate import WALL_PARTS, estimate, limit_s, measured_seconds, wall_s
 from tests.tabflow.conftest import FAST
 
 
