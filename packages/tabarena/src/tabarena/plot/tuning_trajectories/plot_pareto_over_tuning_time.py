@@ -13,6 +13,7 @@ import seaborn as sns
 from autogluon.common.loaders import load_pd
 
 from bencheval.evaluator import BenchmarkEvaluator
+from bencheval.metrics import improvability_per_task
 from tabarena.contexts import TabArenaContext
 from tabarena.evaluation.entrants import filter_results_to_pool, get_entrant_pool
 from tabarena.evaluation.framework_naming import get_method_rename_map
@@ -822,9 +823,8 @@ def compute_per_dataset_trajectories(
             columns=["dataset", "method", "n_configs", "x_train", "x_infer", "err", "imp", "imputed"],
         )
 
-    best_per_split = df.groupby(["dataset", "fold"])["metric_error"].transform("min")
     df = df.assign(
-        _imp=(1 - best_per_split / df["metric_error"]).fillna(0.0) * 100,
+        _imp=improvability_per_task(df, ["dataset", "fold"]) * 100,
         _name=df["method"].map(methods_map["config_type"]),
         _n_configs=df["method"].map(methods_map["n_configs"]),
     )

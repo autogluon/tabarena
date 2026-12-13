@@ -1,0 +1,76 @@
+{
+  "arena": "BeyondArena",
+  "methods": [
+    "CatBoost",
+    "Causilo",
+    "ExtraTrees",
+    "LightGBM",
+    "LinearModel",
+    "RandomForest",
+    "TA-Causilo-1.5",
+    "TA-EXAONE-Tabular",
+    "TA-Kumo-Tabular",
+    "TA-Kumo-Tabular-Medium",
+    "TA-Kumo-Tabular-Small",
+    "TA-LimiX-2-1016",
+    "TA-RealMLP",
+    "TA-RealTabPFN-v2.5",
+    "TA-Seldon",
+    "TA-Seldon-Mini",
+    "TA-TabAbax",
+    "TA-TabDPT",
+    "TA-TabDPT-1.3",
+    "TA-TabFM",
+    "TA-TabICLv2",
+    "TA-TabM",
+    "TA-TabPFN-2.6",
+    "TA-TabPFN-3",
+    "TA-TabPFN-3.5",
+    "TA-TabPFN-3.5-Fast",
+    "TA-TabPack",
+    "TA-TabSwift",
+    "TabPFN-3.5-Thinking_max",
+    "TabPFN-4-Plus",
+    "TabPFN-4-Thinking_max",
+    "XGBoost"
+  ],
+  "leaderboards": {
+    "full": {
+      "subset": [],
+      "result_rows": 138798,
+      "datasets": 142,
+      "tasks": 3722
+    },
+    "core": {
+      "subset": [
+        "core"
+      ],
+      "result_rows": 23970,
+      "datasets": 142,
+      "tasks": 507
+    },
+    "core2k": {
+      "subset": [
+        "core2k"
+      ],
+      "result_rows": 95708,
+      "datasets": 142,
+      "tasks": 2000
+    },
+    "lite": {
+      "subset": [
+        "lite"
+      ],
+      "result_rows": 6642,
+      "datasets": 142,
+      "tasks": 142
+    }
+  },
+  "written_with": {
+    "python": "3.12.3",
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1"
+  }
+}

@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from bencheval.metrics import improvability_per_task, rank_per_task
 from tabarena.plot.interactive._explorer_shared import render_explorer_html
 from tabarena.plot.interactive._head_to_head_template import HEAD_TO_HEAD_TEMPLATE
 from tabarena.plot.interactive.per_dataset_explorer import (
@@ -244,9 +245,8 @@ def head_to_head_points(results_per_split: pd.DataFrame) -> tuple[pd.DataFrame, 
 def _points(rounded: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[int]]]:
     """:func:`head_to_head_points` of results already rounded at each dataset's scale."""
     df = measured_results(rounded)
-    best_per_split = df.groupby(["dataset", "fold"])["metric_error"].transform("min")
-    df["_imp"] = (1 - best_per_split / df["metric_error"]).fillna(0.0) * 100
-    df["_rank"] = df.groupby(["dataset", "fold"])["metric_error"].rank(method="average")
+    df["_imp"] = improvability_per_task(df, ["dataset", "fold"]) * 100
+    df["_rank"] = rank_per_task(df, ["dataset", "fold"])
     points = df.groupby(["dataset", "method"], as_index=False).agg(
         err=("metric_error", "mean"),
         std=("metric_error", "std"),
