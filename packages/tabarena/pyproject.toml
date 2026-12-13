@@ -80,11 +80,11 @@ dependencies = [
 # Plotting / leaderboard visualization (the `tabarena.plot` modules + bencheval plots).
 # All plotting imports are lazy, so the core install never requires these.
 plot = [
-  # matplotlib/seaborn/plotly pins are single-sourced in bencheval's `plot` extra;
-  # bencheval itself is already a base dependency, so this only activates the extra.
-  "bencheval[plot]",
+  # The matplotlib/seaborn/plotly pins are single-sourced in bencheval's `plot` extra and the
+  # autorank pin in its `critical-diagrams` extra; bencheval itself is already a base dependency,
+  # so this only activates the extras.
+  "bencheval[plot,critical-diagrams]",
   "tueplots",
-  "autorank==1.2.1",
   "adjusttext",  # for pareto front plots
 ]
 
@@ -100,6 +100,22 @@ preprocessing = ["skrub"]
 # curated containers into TabArena UserTasks. Included in the `benchmark` union.
 # FIXME: To use `uv`, you need to do `uv pip install --prerelease=allow .` so it recognizes pre-release data-foundry
 data-foundry = ["data-foundry>=0.0.3"]
+
+# The v0.2 run path (`tabarena.pipeline`, `tabarena.method`, `tabarena.run`): tasks come from
+# `data_foundry.task`, records are pydantic models, arrays are Parquet files. scikit-learn and scipy
+# back the text step and the calibrator, rdkit the SMILES step (pinned: its descriptor values are
+# part of the feature cache key through the library version).
+run = [
+  "tabarena[data-foundry]",
+  # `data_foundry.task` and its releases are on Data Foundry main since 2026-12-12.
+  "data-foundry>=0.0.6.dev20261212025640",
+  "pydantic>=2.6",
+  "pyarrow>=14",
+  "psutil",
+  "scikit-learn",
+  "scipy",
+  "rdkit==2026.03.6",
+]
 
 # Core model extras — installed together via the `benchmark` union below.
 tabpfn = [
@@ -248,6 +264,7 @@ benchmark = [
   "tabarena[tabdpt]",
   "tabarena[tabm]",
   "tabarena[data-foundry]",
+  "tabarena[run]",
   "tabarena[plot]",
   "tabarena[text]",
   "tabarena[preprocessing]",
@@ -311,7 +328,8 @@ Issues = "https://github.com/autogluon/tabarena/issues"
 # .pre-commit-config.yaml so local, pre-commit, and CI all agree.
 [dependency-groups]
 lint = ["ruff==0.14.0"]
-test = ["pytest>=7"]
+# import-linter checks `[tool.importlinter]` of the root pyproject.toml from inside pytest.
+test = ["pytest>=7", "import-linter>=2.0"]
 dev = [{ include-group = "lint" }, { include-group = "test" }]
 
 [tool.setuptools]
