@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tabflow"
+version = "0.2.0.dev0"
+description = "Runs the work items of a TabArena plan on a machine, a SLURM cluster or SkyPilot"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "tabarena",
+    "fsspec",
+    "psutil",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+# A run store on Google Cloud Storage (`gs://...`).
+gcs = ["gcsfs"]
+# A run store on S3 or R2 (`s3://...`).
+s3 = ["s3fs"]
+
+[project.scripts]
+tabflow = "tabflow.cli:main"
+
+[tool.uv.sources]
+tabarena = { workspace = true }
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["tabflow"]
