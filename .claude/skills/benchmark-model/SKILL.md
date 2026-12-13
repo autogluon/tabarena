@@ -26,7 +26,7 @@ The script is **one** file, `tmp_scripts/run_<model>.py` at the repo root, with 
 `python_path`) because `eval` reads what `setup`'s jobs wrote. Both are defined once at the top of
 the file (`BENCHMARK_NAME`, `WORKSPACE`, `PYTHON_PATH`, `MODEL`, `NUM_CONFIGS`), so they cannot
 drift. The file is self-contained (no hidden helpers) so its `setup()` body can be pasted into
-`packages/tabflow_slurm/BENCHMARK_LOG.md`, and it lives in `tmp_scripts/`, which `.gitignore` excludes.
+`packages/tabflow/BENCHMARK_LOG.md`, and it lives in `tmp_scripts/`, which `.gitignore` excludes.
 
 The golden template is [`references/run_benchmark_template.py`](references/run_benchmark_template.py).
 Copy it and fill the `<...>` and `# EDIT` markers; do not hand-write the structure. A registered
@@ -125,7 +125,7 @@ only makes the budget more conservative, which is safe on the VRAM-smaller-than-
 Determine `<VRAM_GB>` from the card: the SkyPilot default `RTXPRO6000:1` and the SLURM partitions
 `gpurtxpro6000flex` and `gpurtxpro6000spotinteractive` are RTX PRO 6000 cards with 96 GB. Otherwise
 take it from the maintainer's request (`sky gpus list` for another SkyPilot accelerator) or the node
-notes in `packages/tabflow_slurm/src/tabflow_slurm/setup/resources.py` (`BeyondArenaResourcesSetup`:
+notes in `packages/tabflow/src/tabflow/legacy/setup/resources.py` (`BeyondArenaResourcesSetup`:
 40/80/96 GB nodes). If the card's VRAM cannot be determined from context, ask; never guess.
 
 CPU models never set it (their estimate must be compared against real RAM). The cap works through
@@ -235,7 +235,7 @@ Then install, from the repo root:
 
 ```bash
 uv pip install --python "$PY" --prerelease=allow -e "./packages/tabarena[benchmark,<extra>]"   # <extra> = the model's pyproject extra
-uv pip install --python "$PY" -e ./packages/tabflow_slurm                                     # only if `$PY -c "import tabflow_slurm"` fails
+uv pip install --python "$PY" -e ./packages/tabflow                                           # only if `$PY -c "import tabflow.legacy"` fails
 $PY -c "import <the model's library>"                                                          # confirm the extra landed
 ```
 
@@ -268,7 +268,7 @@ For a CPU model drop the resources dict, set `name="cpu"` and use
 `SkyPilotSetup(bundle_size=10, workers=100, use_pool=True, pool_name=...)`, or
 `GCPSlurmSetup(cpu_partition="cpun416mtspotinteractive", bundle_size=2)` for SLURM. For a local no-SLURM run
 swap `GCPSlurmSetup` for `LocalSequentialSetup(continue_on_error=True)` and `python_path=sys.executable`
-(see `packages/tabflow_slurm/experiments/run_tabarena_v0pt1_local.py`).
+(see `packages/tabflow/experiments/legacy/run_tabarena_v0pt1_local.py`).
 
 The `eval` half keeps `figure_file_type=("pdf", "png")` so every figure of every default subset is
 written in both formats, and `pareto_focus_new_methods=True` so the new model is box-labeled in all
@@ -659,7 +659,7 @@ models re-run under the new pipeline got faster, as the pipeline change predicts
 
 ## Step 8: Record the run and hand over
 
-Append the run to `packages/tabflow_slurm/BENCHMARK_LOG.md` (newest first, template at the top of
+Append the run to `packages/tabflow/BENCHMARK_LOG.md` (newest first, template at the top of
 that file): model and config count, the git SHA the jobs ran on, the validation protocol key the
 context enforced (`8x1` for TabArena), the purpose, the notes (partition or SkyPilot infra,
 accelerator, workers and pool name, the env manifest hash and repo shas from `launch.json`,
@@ -763,7 +763,7 @@ or uploaded; if it differs, nothing is published and the run is repeated on the 
 - The scripts target TabArena-v0.1 (`TabArenaContext`, `TabArenaV0pt1ExperimentBundle`,
   `TabArenaEvalConfig`). BeyondArena is a different eval shape (`BeyondArenaContext`,
   `BeyondArenaEvalConfig`, `BenchmarkRun` comparisons); adapt
-  `packages/tabflow_slurm/experiments/run_beyondarena.py` for that instead. For a foundation model on `core2k`
+  `packages/tabflow/experiments/legacy/run_beyondarena.py` for that instead. For a foundation model on `core2k`
   at every size, split the plan into two `ModelJob`s by table size: `TaskSubset(subset=["core2k", "medium|large"])`
   with a 16 h `time_limit` and `TaskSubset(subset=["core2k", "!medium", "!large"])` with BeyondArena's 4 h default
   (the Kumo-Tabular and Seldon runs in `BENCHMARK_LOG.md`), launched on one pool, the long group first. `setup` then

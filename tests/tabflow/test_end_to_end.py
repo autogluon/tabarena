@@ -5,10 +5,10 @@ from __future__ import annotations
 import numpy as np
 from data_foundry.release import RELEASE_STORE_ENV, build_release
 from data_foundry.task import source_from_frame
-from tabflow.progress import progress
 
 from tabarena.run import BudgetPolicy, plan, prepare
 from tabflow import Queue, work
+from tabflow.progress import progress
 from tests.tabarena.run.helpers import toy_frame
 from tests.tabflow.conftest import FAST
 

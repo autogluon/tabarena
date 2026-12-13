@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
+from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
 from tabarena.models._method_metadata_collection import MethodMetadataCollection
 from tabarena.models.catboost.info import catboost_descriptor
 from tabarena.models.causilo.info import causilo15_descriptor, causilo_descriptor

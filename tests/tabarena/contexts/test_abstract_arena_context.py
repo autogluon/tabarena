@@ -7,7 +7,7 @@ import copy
 import pandas as pd
 import pytest
 
-import tabarena.nips2025_utils.compare as compare_module
+import tabarena.legacy.nips2025_utils.compare as compare_module
 from tabarena.contexts import BeyondArenaContext
 from tabarena.contexts.beyondarena.methods import beyond_tabpfn35_metadata
 from tabarena.systems.tabpfn_thinking.info import tabpfn_3_5_thinking_max_metadata
@@ -60,7 +60,7 @@ def test_a_system_registered_as_a_new_method_stays_in(ctx, monkeypatch):
 
 def _config_system():
     """A config-system with in-memory default / tuned / tuned + ensemble rows on one split."""
-    from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
+    from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
     from tabarena.models._in_memory_method_metadata import InMemoryMethodMetadata
 
     subtypes = {"default": "config", "tuned": "hpo", "tuned_ensemble": "hpo"}

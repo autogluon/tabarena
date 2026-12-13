@@ -15,7 +15,6 @@ from types import SimpleNamespace
 
 import psutil
 import pytest
-from tabflow.launcher import cause_of_exit, overdue
 
 from tabarena.run import Budget, read_arrays
 from tabarena.run.budget import GRACE_S, deadline
@@ -27,6 +26,7 @@ from tabflow import (
     start_in_own_session,
     watch,
 )
+from tabflow.launcher import cause_of_exit, overdue
 from tests.tabflow.conftest import FAST
 
 BUDGET = Budget(fit_s=100.0, predict_s=50.0, setup_s=10.0)
@@ -426,9 +426,8 @@ def test_the_upload_of_a_finished_item_is_tried_again_and_a_store_that_stays_awa
 
 def test_the_memory_a_method_is_told_lies_below_every_line_of_the_launcher():
     """A method at its share, with a worker next to it, is neither ended nor read as out of memory at a preemption."""
-    from tabflow.launcher import HIGH_MEMORY, MEMORY_HEADROOM
-
     from tabarena.run.machine import METHOD_MEMORY
+    from tabflow.launcher import HIGH_MEMORY, MEMORY_HEADROOM
 
     sky_node = 0.95  # the Ray of a SkyPilot node ends a job from this share of the host's memory
     assert METHOD_MEMORY + 0.04 < HIGH_MEMORY < sky_node < 1 - MEMORY_HEADROOM
@@ -437,9 +436,9 @@ def test_the_memory_a_method_is_told_lies_below_every_line_of_the_launcher():
 def test_the_memory_limit_of_an_item_is_the_one_of_its_cgroup(tmp_path, monkeypatch):
     """A SLURM job states its limit some folders above the cgroup of the process, not in the root of the tree."""
     import psutil
-    from tabflow.memory import memory_use
 
     from tabarena.run import machine
+    from tabflow.memory import memory_use
 
     GB = 1024**3
     root = tmp_path / "cgroup"

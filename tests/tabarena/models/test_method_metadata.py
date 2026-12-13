@@ -258,7 +258,7 @@ def test_legacy_yaml_without_the_new_fields_still_loads(tmp_path):
 
 
 def test_validation_protocol_defaults_to_unknown_and_normalizes_a_protocol_object():
-    from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL, ValidationProtocol
+    from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL, ValidationProtocol
 
     assert MethodMetadata(method="M", suite="s").validation_protocol is None
     assert MethodMetadata(method="M", suite="s", validation_protocol=ValidationProtocol()).validation_protocol == "8x1"

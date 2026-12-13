@@ -96,7 +96,7 @@ text = ["sentence_transformers>=5.4"]
 # tabarena_default preprocessing. Light; imported lazily inside the generators.
 preprocessing = ["skrub"]
 
-# Data Foundry integration: lets `tabarena.benchmark.task.data_foundry` convert
+# Data Foundry integration: lets `tabarena.legacy.benchmark.task.data_foundry` convert
 # curated containers into TabArena UserTasks. Included in the `benchmark` union.
 # FIXME: To use `uv`, you need to do `uv pip install --prerelease=allow .` so it recognizes pre-release data-foundry
 data-foundry = ["data-foundry>=0.0.3"]

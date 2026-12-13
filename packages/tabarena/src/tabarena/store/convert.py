@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 from data_foundry.task import Predictions, Scores, Task, labels_hash
 
-from tabarena.benchmark.result.baseline_result import BaselineResult
+from tabarena.legacy.benchmark.result.baseline_result import BaselineResult
 from tabarena.method.report import Validation
 from tabarena.run import arrays
 from tabarena.run.record import DataRefs, ItemKey, MethodRef, PredictionRefs, RunRecord, Timing

@@ -31,8 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tabarena.benchmark.experiment import Job, TabArenaV0pt1ExperimentBundle
 from tabarena.contexts import TabArenaContext
+from tabarena.legacy.benchmark.experiment import Job, TabArenaV0pt1ExperimentBundle
 from tabarena.models import TabPFN3Model
 from tabarena.utils.config_utils import ConfigGenerator
 

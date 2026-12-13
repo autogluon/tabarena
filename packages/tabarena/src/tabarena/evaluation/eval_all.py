@@ -178,7 +178,7 @@ def evaluate_single(
     passes ``"uncovered"`` and ``False``, since it publishes the interactive pages only and runs
     every cell of the grid.
     """
-    from tabarena.nips2025_utils.compare import subset_tasks
+    from tabarena.legacy.nips2025_utils.compare import subset_tasks
 
     df_results = df_results.copy()
 

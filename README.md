@@ -219,7 +219,7 @@ top of TabArena. The [examples](examples) are the runnable tour.
 > Requires Python **3.11–3.13** and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 TabArena is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/); its installable
-packages live under `packages/` (`tabarena`, `bencheval`, `tabflow_slurm`). Install the `tabarena`
+packages live under `packages/` (`tabarena`, `bencheval`, `tabflow`). Install the `tabarena`
 package directly from `packages/tabarena` with the extras you need. The `--prerelease=allow` flag is
 required so uv resolves the pre-release dependency.
 

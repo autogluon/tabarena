@@ -31,10 +31,10 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
-from tabarena.benchmark.task.metadata import TaskSubset
 from tabarena.evaluation import EvalMethod, TabArenaEvalConfig, run_eval
-from tabflow_slurm import (
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
+from tabarena.legacy.benchmark.task.metadata import TaskSubset
+from tabflow.legacy import (
     GCPSlurmSetup,
     ModelJob,
     PathSetup,

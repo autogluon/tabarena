@@ -2,7 +2,7 @@
 
 A *system* manages its own budget, model selection and ensembling: AutoGluon, TabFM+ (TabFM's
 heavier ``ensemble`` interface), an AutoML library, an LLM-driven agent, a hosted API. It is
-wrapped as an :class:`~tabarena.benchmark.exec_models.ExternalSystemModel`, paired with a
+wrapped as an :class:`~tabarena.legacy.benchmark.exec_models.ExternalSystemModel`, paired with a
 :class:`~tabarena.utils.config_utils.SystemConfigGenerator`, and run through the experiment
 bundle's ``system_experiments=True`` mode.
 

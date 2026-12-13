@@ -8,13 +8,13 @@ TabArena is a living benchmark for tabular machine learning. It evaluates ML met
 
 ## Repository Layout
 
-This repo is a **uv workspace** (root `pyproject.toml`). Its installable packages live under `packages/` (workspace members `tabarena`, `bencheval`, `tabflow_slurm`), alongside supporting dirs:
+This repo is a **uv workspace** (root `pyproject.toml`). Its installable packages live under `packages/` (workspace members `tabarena`, `bencheval`, `tabflow`), alongside supporting dirs:
 
 - `packages/tabarena/` — Core package. Repository pattern for benchmark data, model wrappers (`src/tabarena/models/`), system wrappers (`src/tabarena/systems/`), simulation, evaluation, plotting. Depends on AutoGluon and `bencheval`.
 - `packages/bencheval/` — Standalone lightweight metrics/leaderboard package (ELO, win-rates, ranks, improvability). Computes leaderboards from results DataFrames. No dependency on `tabarena`.
-- `packages/tabflow_slurm/` — Package (own `pyproject.toml`, a uv-workspace member) for running experiments on SLURM clusters. Depends on `tabarena`. See `packages/tabflow_slurm/README.md` and `packages/tabflow_slurm/AGENTS.md`.
+- `packages/tabflow/` — Package (own `pyproject.toml`, a uv-workspace member) that runs benchmarks on this machine, a SLURM cluster or SkyPilot. Depends on `tabarena`. `tabflow` runs the work items of a TabArena-v0.2 plan (`packages/tabflow/README.md`); `tabflow.legacy` runs TabArena-v0.1 and BeyondArena (`packages/tabflow/src/tabflow/legacy/README.md` and `AGENTS.md` there), with its run scripts in `experiments/legacy/` and the log of all runs in `BENCHMARK_LOG.md`. Removing the legacy arenas removes `tabflow/legacy/`, `experiments/legacy/` and `tests/tabflow/legacy/`.
 - `examples/` — Usage examples: the model and system quick starts (`benchmarking/`, `beyondarena/`), leaderboard generation and the per-split result export (`plots/`), meta-learning, custom datasets.
-- `tests/` — All tests, grouped by package (`tests/tabarena/`, `tests/bencheval/`, `tests/tabflow_slurm/`, mirroring each package's `src/` layout) plus `tests/integration/` for cross-package tests.
+- `tests/` — All tests, grouped by package (`tests/tabarena/`, `tests/bencheval/`, `tests/tabflow/` with `tests/tabflow/legacy/`, mirroring each package's `src/` layout) plus `tests/integration/` for cross-package tests.
 
 ## Setup Commands
 
@@ -62,7 +62,7 @@ After that, `git commit` runs ruff on staged files; if a hook reformats or fixes
 
 ### Import contracts
 
-The v0.2 run path (`tabarena.pipeline`, `run`, `method`, `store`, `certify`, `contexts.tabarena_v0pt2` and the `tabflow` package) and the code that only TabArena-v0.1 and BeyondArena need (`tabarena.benchmark`, `end_to_end`, `nips2025_utils`, the two legacy contexts with their base class, and `tabflow_slurm`) do not import each other. Both sides are listed once, under `[tool.importlinter]` in the root `pyproject.toml`.
+The v0.2 run path (`tabarena.pipeline`, `run`, `method`, `store`, `certify`, `contexts.tabarena_v0pt2` and the `tabflow` package without `tabflow.legacy`) and the code that only TabArena-v0.1 and BeyondArena need (`tabarena.legacy` with its packages `benchmark`, `end_to_end` and `nips2025_utils`, the two legacy contexts with their base class, and `tabflow.legacy`) do not import each other. The three packages of `tabarena.legacy` stay importable under the names they had as packages of `tabarena` (`tabarena.benchmark` is `tabarena.legacy.benchmark`, the same module, through `tabarena/_moved.py`), so code outside this repository and stored pickles keep working; new code imports the `tabarena.legacy` name. The folders `tabarena/benchmark`, `end_to_end` and `nips2025_utils` each hold one `__init__.py` and nothing else: it answers for the old name when a thread imports it while another thread is inside the first `import tabarena` of the process, so keep these files and add no code to the folders. Both sides are listed once, under `[tool.importlinter]` in the root `pyproject.toml`.
 
 ```bash
 lint-imports                                             # import-linter; needs all three packages installed
@@ -75,7 +75,7 @@ The one exception is `tabarena.store.convert`, which reads hosted legacy results
 
 Tests live in a single top-level `tests/` dir, organized to mirror `src/`
 (tabarena areas as subfolders — `metrics/`, `repository/`, `benchmark/`, `models/`,
-… — plus `tests/bencheval/` and `tests/tabflow_slurm/` for the other two packages).
+… — plus `tests/bencheval/` and `tests/tabflow/legacy/` for the other two packages).
 The root `pyproject.toml` `[tool.pytest.ini_options]` sets `testpaths = ["tests"]`,
 so a bare `pytest` from the repo root runs the whole suite.
 
@@ -126,7 +126,7 @@ tests in `tests/tabarena/contexts/test_golden.py`):
 - `subsets.csv`: the tasks every subset predicate and shortcut selects, checked in the default
   `pytest`.
 - `datasets.csv` and `splits.csv`: hashes of the target, the columns and the train and test rows
-  of every outer split (`tabarena.benchmark.task.split_hashes`). The default `pytest` compares the
+  of every outer split (`tabarena.legacy.benchmark.task.split_hashes`). The default `pytest` compares the
   tables with the committed task metadata, `network` recomputes five small datasets per arena, and
   `task_data` recomputes every task.
 
@@ -144,10 +144,10 @@ import, and the registry comes out empty. `get_model_registry()` raises in that 
 (`assert_autogluon_resolves`), `registry_or_fail()` in `tests/tabarena/models/smoke_configs.py`
 fails collection instead of parametrizing a registry-driven test over nothing, and `python -P`
 (or `PYTHONSAFEPATH=1`) makes the interpreter safe from any cwd. The `pytest` console script is
-safe from any cwd. `setup`, `sbatch` and `python -m tabflow_slurm.run_local` are run from the repo
+safe from any cwd. `setup`, `sbatch` and `python -m tabflow.legacy.run_local` are run from the repo
 root too: Ray puts the driver's cwd on every worker's `sys.path`, which `-P` does not cover. CI's per-PR job (`.github/workflows/pytest-pytest.yml`)
 runs `pytest` on Python 3.12 against `./packages/tabarena[plot,preprocessing,data-foundry]`
-plus the editable `tabflow_slurm` package (so its tests and the data_foundry-gated tests run),
+plus the editable `tabflow` package (so its tests and the data_foundry-gated tests run),
 but **not** `[text]`/`[benchmark]` — so it stays fast (no model fitting, no torch).
 
 ## Architecture
@@ -162,9 +162,9 @@ Raw predictions → EvaluationRepository → Simulation/Portfolio → Results Da
 
 - **`EvaluationRepository`** (`packages/tabarena/src/tabarena/repository/evaluation_repository.py`) — Central class combining config metadata/rankings (`ZeroshotSimulatorContext`), cached val/test predictions (`TabularModelPredictions`), and `GroundTruth`. Supports subsetting by datasets/folds/configs/problem_types and ensemble selection via mixins.
 - **`TabularModelPredictions`** (`packages/tabarena/src/tabarena/predictions/`) — Abstract base for prediction storage. Implementations: `TabularPredictionsInMemory` (dict-based) and `TabularPredictionsMemmap` (disk-based memory-mapped for large benchmarks). Structure: `{dataset: {fold: {val/test: {config: predictions}}}}`.
-- **`AbstractExecModel`** (`packages/tabarena/src/tabarena/benchmark/exec_models/base.py`) — Base for the benchmark *execution* wrappers (the AutoGluon wrappers live in `benchmark/exec_models/autogluon.py`). New benchmarked models live in one folder per model at `packages/tabarena/src/tabarena/models/<model>/` (`model.py` = AutoGluon wrapper subclassing AG's `AbstractModel`/`AbstractTorchModel`, `hpo.py` = search-space generator, `info.py` = `ModelInfo`/`MethodMetadata` registry entry), auto-discovered by `packages/tabarena/src/tabarena/models/_registry.py::discover_models()` (which `packages/tabarena/src/tabarena/benchmark/exec_models/registry.py` then derives the AG registry from). Use the **`add-model` skill** — there is no `benchmark/models/ag/<model>/` layout for new models.
-- **`ExternalSystemModel`** (`packages/tabarena/src/tabarena/benchmark/exec_models/external.py`) — Base for a benchmarked **system**: a whole pipeline that picks, tunes and ensembles models inside its own budget (AutoGluon, TabFM+, an agent, a hosted API). Systems live one folder per system at `packages/tabarena/src/tabarena/systems/<system>/` (`system.py` = the `ExternalSystemModel` subclass, `hpo.py` = the `SystemConfigGenerator`, `info.py` = `SystemInfo`/`MethodMetadata`), auto-discovered by `systems/_registry.py::discover_systems()`. See "Systems" below.
-- **`ExperimentRunner` / `ExperimentBatchRunner`** (`packages/tabarena/src/tabarena/benchmark/experiment/`) — Execute model fitting across tasks. Configured via YAML (`experiment_constructor.py`).
+- **`AbstractExecModel`** (`packages/tabarena/src/tabarena/legacy/benchmark/exec_models/base.py`) — Base for the benchmark *execution* wrappers (the AutoGluon wrappers live in `benchmark/exec_models/autogluon.py`). New benchmarked models live in one folder per model at `packages/tabarena/src/tabarena/models/<model>/` (`model.py` = AutoGluon wrapper subclassing AG's `AbstractModel`/`AbstractTorchModel`, `hpo.py` = search-space generator, `info.py` = `ModelInfo`/`MethodMetadata` registry entry), auto-discovered by `packages/tabarena/src/tabarena/models/_registry.py::discover_models()` (which `packages/tabarena/src/tabarena/legacy/benchmark/exec_models/registry.py` then derives the AG registry from). Use the **`add-model` skill** — there is no `benchmark/models/ag/<model>/` layout for new models.
+- **`ExternalSystemModel`** (`packages/tabarena/src/tabarena/legacy/benchmark/exec_models/external.py`) — Base for a benchmarked **system**: a whole pipeline that picks, tunes and ensembles models inside its own budget (AutoGluon, TabFM+, an agent, a hosted API). Systems live one folder per system at `packages/tabarena/src/tabarena/systems/<system>/` (`system.py` = the `ExternalSystemModel` subclass, `hpo.py` = the `SystemConfigGenerator`, `info.py` = `SystemInfo`/`MethodMetadata`), auto-discovered by `systems/_registry.py::discover_systems()`. See "Systems" below.
+- **`ExperimentRunner` / `ExperimentBatchRunner`** (`packages/tabarena/src/tabarena/legacy/benchmark/experiment/`) — Execute model fitting across tasks. Configured via YAML (`experiment_constructor.py`).
 - **`ZeroshotSimulatorContext`** (`packages/tabarena/src/tabarena/simulation/`) — Manages config rankings for HPO simulation and portfolio generation.
 - **`BenchmarkEvaluator`** (`packages/bencheval/src/bencheval/evaluator.py`) — Leaderboard computation from results DataFrames. Independent of the core `tabarena` package. Its README states the input contract and the output columns, `packages/bencheval/docs/definitions.md` defines every score with its formula and defaults, and `tests/bencheval/test_public_api.py` fails for a public name without a docstring. Next to it: `schema` (dataframe contracts), `imputation`, `metrics` (rank, improvability and normalized error per task), `split_allocation`, `task_analysis`, `plotting`.
 - **`AbstractArenaContext.compare`** (`packages/tabarena/src/tabarena/contexts/abstract_arena_context.py`) — Scores an arena's results (plus any registered new method) into the leaderboard and, given an `output_dir`, writes it there through `LeaderboardReporter.eval` (`packages/tabarena/src/tabarena/evaluation/leaderboard_reporter.py`): `tabarena_leaderboard.csv`, `results_per_split.csv`, `method_info.csv`, `winrate_matrix.csv`, `pareto_front_points.csv`, `leaderboard.tex` and the figures. `results_per_split.csv` is the frame the leaderboard is scored from: one row per dataset, split and method (`metric_error`, `metric_error_val`, `time_train_s`, `time_infer_s`, `imputed`, ...), with leaderboard display names and imputed rows flagged; `return_results=True` returns the input frame instead (registered method names, before imputation). `plot=False` writes the CSVs and skips the figures; `output_dir=None` (`context.leaderboard()`) writes nothing. The per-split results are not hosted anywhere (the leaderboard Space only embeds them in its per-dataset browser), so a request for per-dataset or per-split numbers is answered with `examples/plots/run_export_results_per_split.py` (issues #262 and #595 were that request).
@@ -283,7 +283,7 @@ One coupling to know about when you register a system: `eval_all.get_pool_refere
 
 ### Validation protocol
 
-The *inner* validation protocol is how a bagged model is validated inside one outer split: the bagging fold and repeat counts, an optional tiny-data regime, whether the inner splits follow the task's group / time structure, and whether AutoGluon may shrink the fold count to the minority-class count. It is one object, `ValidationProtocol` (`packages/tabarena/src/tabarena/benchmark/validation_protocol.py`), and two constants: `TABARENA_V0PT1_VALIDATION_PROTOCOL` (8 folds x 1 set, plain stratified splits, key `8x1`) and `BEYONDARENA_VALIDATION_PROTOCOL` (8x1 with 5x5 at or below 500 training group instances, task-specific splits, class-adaptive folds, key `8x1+tiny5x5<=500+task-specific+adapt-classes`). Identity is the field-derived `key()`, never the name label.
+The *inner* validation protocol is how a bagged model is validated inside one outer split: the bagging fold and repeat counts, an optional tiny-data regime, whether the inner splits follow the task's group / time structure, and whether AutoGluon may shrink the fold count to the minority-class count. It is one object, `ValidationProtocol` (`packages/tabarena/src/tabarena/legacy/benchmark/validation_protocol.py`), and two constants: `TABARENA_V0PT1_VALIDATION_PROTOCOL` (8 folds x 1 set, plain stratified splits, key `8x1`) and `BEYONDARENA_VALIDATION_PROTOCOL` (8x1 with 5x5 at or below 500 training group instances, task-specific splits, class-adaptive folds, key `8x1+tiny5x5<=500+task-specific+adapt-classes`). Identity is the field-derived `key()`, never the name label.
 
 The arena context owns it. `TabArenaContext` and `BeyondArenaContext` declare theirs as `OFFICIAL_VALIDATION_PROTOCOL`; `build_jobs` / `run_jobs` stamp it onto every bagged, holdout and full-predictor experiment that carries none, refuse a bagged experiment that carries another protocol (the error names both protocols and the paired bundle), refuse a `method_kwargs["validation_metadata"]` split-structure override, and check that the task collection still carries the official split structure and splits. The official bundles (`TabArenaV0pt1ExperimentBundle`, `BeyondArenaExperimentBundle`) set no protocol, so context plus bundle is the one correct pipeline for a submission. The same assertion runs at every later stage: the tabflow head node refuses a cached result fit under another protocol, the `JobBatch` ships the context's `ValidationExpectation` (`validation_protocol.json`) and the compute node re-checks the experiment against it, `Experiment.task_cache_scope` refuses a bagged or holdout fit without a protocol, and a results cache carries a `validation_protocol.json` side record so a rerun under another protocol never reuses it.
 
@@ -386,7 +386,7 @@ One-time setup, and who can do it:
 
 ## Things to Avoid
 
-- Do not add a `tst/` dir or per-package `tests/` dirs — all tests live in the single top-level `tests/`, grouped by package (`tests/tabarena/`, `tests/bencheval/`, `tests/tabflow_slurm/`, `tests/integration/`). The exception is a model's or system's own tests in `models/<key>/tests/` (see Testing); tests specific to one model never go into `tests/`.
+- Do not add a `tst/` dir or per-package `tests/` dirs — all tests live in the single top-level `tests/`, grouped by package (`tests/tabarena/`, `tests/bencheval/`, `tests/tabflow/legacy/`, `tests/integration/`). The exception is a model's or system's own tests in `models/<key>/tests/` (see Testing); tests specific to one model never go into `tests/`.
 - Do not import optional model dependencies at the top of shared modules; lazy-import inside the wrapper.
 - Do not skip `from __future__ import annotations` — ruff will fail CI.
 - Do not change the public API of `EvaluationRepository`, `TabularModelPredictions`, or `bencheval.evaluator.BenchmarkEvaluator` without explicit user direction; they are consumed by external scripts and artifacts.

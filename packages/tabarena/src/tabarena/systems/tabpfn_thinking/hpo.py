@@ -19,7 +19,7 @@ gen_tabpfn_4_thinking = SystemConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     for generator in (gen_tabpfn_3_5_thinking, gen_tabpfn_4_thinking):
         print(
