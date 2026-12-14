@@ -252,6 +252,9 @@ tababax = [
 # runs on a CUDA GPU only. It requires Python >= 3.12, so the extra stays out of `extended` and `all`.
 firepfn = ["FirePFN==0.0.3"]
 
+# hyperbox: pure-Rust CPU GBDT system; keep in sync with `pip_extra` in systems/hyperbox/info.py.
+hyperbox = ["hyperbox-gbdt==0.1.0"]
+
 # Core benchmark set: the always-on models for benchmarking, plus the plotting and
 # preprocessing capabilities split out of the core install. Self-references avoid
 # duplicating package specs.
