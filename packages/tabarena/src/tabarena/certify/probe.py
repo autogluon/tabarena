@@ -343,6 +343,20 @@ class Probe:
             scorer_log: A file the task scorer writes its calls to.
             seeds: A change to the seeds the split derives.
         """
+        from tabarena.method.weights import pinned
+
+        with pinned(self.own_settings.weights, self._hub()):  # the declared weights, read as an item reads them
+            return self._fit(task, fold=fold, rows=rows, scorer_log=scorer_log, seeds=seeds)
+
+    def _fit(
+        self,
+        task: Task,
+        *,
+        fold: int,
+        rows: Callable[[int], np.ndarray] | None,
+        scorer_log: Path | None,
+        seeds: Callable[[Seeds], Seeds] | None,
+    ) -> Direct:
         started = time.perf_counter()
         split = task.split(0, fold)
         method = build(self.method, self.config, self.study())
