@@ -123,6 +123,23 @@ def test_a_skypilot_launch_is_one_task_file_for_every_job():
     )
 
 
+def test_a_launch_passes_the_modules_of_methods_outside_the_registry_on_to_its_machines(monkeypatch):
+    monkeypatch.delenv("TABARENA_METHOD_MODULES", raising=False)
+    assert _launch().env == ()
+    assert _launch().run_command().startswith("/venv/bin/python -P -m tabflow work ")
+
+    monkeypatch.setenv("TABARENA_METHOD_MODULES", "private_methods,more_methods")
+    worker, certify = _launch(backend="skypilot"), _launch(command="tabflow certify --method X")
+    assert worker.env == (("TABARENA_METHOD_MODULES", "private_methods,more_methods"),)
+    run = yaml.safe_load(render_skypilot(worker))["run"]
+    assert run.startswith(
+        "env TABARENA_METHOD_MODULES=private_methods,more_methods /venv/bin/python -P -m tabflow work"
+    )
+    assert (
+        certify.run_command() == "env TABARENA_METHOD_MODULES=private_methods,more_methods tabflow certify --method X"
+    )
+
+
 def test_commands_and_what_a_launch_leaves_in_the_store(flow, tmp_path):
     slurm, sky = _launch(backend="slurm", workers=3), _launch(backend="skypilot", workers=3)
 

@@ -4,19 +4,34 @@ from __future__ import annotations
 
 import pytest
 
-from tabarena.contexts.tabarena_v0pt2 import FIRST_RUN, HARDWARE, POLICY, RUNS, Hardware, RunSettings
+from tabarena.contexts.tabarena_v0pt2 import (
+    BEYONDARENA_POLICY,
+    FIRST_RUN,
+    FIRST_TRIAL,
+    HARDWARE,
+    POLICY,
+    RUNS,
+    TRIAL_HARDWARE,
+    Hardware,
+    RunSettings,
+)
 from tabarena.method import MethodEntry, register_method
 from tabarena.run import BudgetPolicy
 from tests.tabarena.run.helpers import ToySystem
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
 
 
-def test_the_first_run_is_a_run_of_the_board():
-    assert RUNS["first-run"] is FIRST_RUN
-    assert FIRST_RUN.policy == POLICY
-    assert FIRST_RUN.subset == "full"
-    assert FIRST_RUN.seed_replicates == (0,)
-    assert set(FIRST_RUN.hardware) == set(HARDWARE)
+def test_the_first_trial_and_run_are_studies_under_beyondarenas_limit_without_validation():
+    assert RUNS["first-trial"] is FIRST_TRIAL and RUNS["first-run"] is FIRST_RUN
+    assert (FIRST_TRIAL.subset, FIRST_RUN.subset) == ("pilot", "full")
+    for run in (FIRST_TRIAL, FIRST_RUN):
+        assert run.study == run.name
+        assert run.policy.fit_min_s == run.policy.fit_max_s == 4 * 3600
+        assert run.pipeline["validation"].__class__.__name__ == "NoValidation"
+        assert set(run.roster.values()) == {1}
+        assert run.evaluation.reference[0] == "XGBoost (default)"
+        assert set(run.hardware) == set(HARDWARE)
+    assert BEYONDARENA_POLICY.features == POLICY.features
 
 
 @pytest.mark.parametrize(
@@ -24,7 +39,6 @@ def test_the_first_run_is_a_run_of_the_board():
     [
         ({"roster": {}}, "at least one method"),
         ({"roster": {"LightGBM": 0}}, "at least its default"),
-        ({"policy": BudgetPolicy(a=1.0, b=0.5)}, "is a study"),
         ({"seed_replicates": (1,)}, "seed replicate 0"),
         ({"hardware": {("cpu", "default"): Hardware(cpus=16, memory_gb=64)}}, "lacks"),
     ],
@@ -39,6 +53,25 @@ def test_a_machine_with_a_gpu_names_its_card_and_asks_for_it():
         Hardware(cpus=16, memory_gb=64, gpus=1)
     assert HARDWARE[("gpu", "large")].launch_flags() == "--cpus 16 --memory-gb 128 --gpus 1 --accelerator RTXPRO6000"
     assert HARDWARE[("cpu", "default")].launch_flags() == "--cpus 16 --memory-gb 64"
+    assert TRIAL_HARDWARE[("cpu", "default")].launch_flags() == "--instance-type t2d-standard-16"
+
+
+def test_a_run_that_changes_the_budget_or_the_pipeline_plans_as_a_study_named_after_it(tmp_path, monkeypatch):
+    register_toys()
+    release(tmp_path, monkeypatch)
+    board = RunSettings(name="toy", release=RELEASE, roster={"ToySystem": 1})
+    assert board.study == ""
+    certificates = tmp_path / "certificates"
+    assert {
+        item.study_name for item in board.plan(board.context(certificates=certificates), uncertified="t").items
+    } == {""}
+
+    for run in (
+        board.replace(name="toy-budget", policy=BudgetPolicy(a=1.0, b=0.5)),
+        board.replace(name="toy-pipeline", pipeline={"calibration": None}),
+    ):
+        batch = run.plan(run.context(certificates=certificates), uncertified="a test")
+        assert {item.study_name for item in batch.items} == {run.name}
 
 
 def test_a_run_plans_its_roster_with_its_config_counts_and_prints_one_launch_per_group(tmp_path, monkeypatch):

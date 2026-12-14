@@ -82,6 +82,14 @@ if TYPE_CHECKING:
     from tabflow.store import RunStore
 
 
+def _passed_env() -> tuple[tuple[str, str], ...]:
+    """The variables of this process a launch passes on to its machines."""
+    from tabarena.method.registry import ENV_METHOD_MODULES
+
+    value = os.environ.get(ENV_METHOD_MODULES, "")
+    return ((ENV_METHOD_MODULES, value),) if value else ()
+
+
 @dataclass(frozen=True)
 class Launch:
     """One launch of workers on a backend."""
@@ -129,11 +137,17 @@ class Launch:
     """SLURM: more ``#SBATCH`` lines, such as ``--partition=...``."""
     command: str | None = None
     """What each machine runs in place of a worker, as a shell command: certify of a method, for one."""
+    env: tuple[tuple[str, str], ...] = field(default_factory=_passed_env)
+    """Environment variables the machine's command runs with. By default the modules that register methods outside
+    TabArena's registry (``TABARENA_METHOD_MODULES``) of the launching process, so its items know those methods."""
     name: str = field(default_factory=lambda: time.strftime("tabflow-%Y%m%d-%H%M%S"))
 
     def run_command(self, rank: str = "0") -> str:
         """What one machine of the launch runs: its ``command``, or a worker of the run store."""
-        return self.command if self.command is not None else self.worker_command(rank)
+        command = self.command if self.command is not None else self.worker_command(rank)
+        if not self.env:
+            return command
+        return "env " + " ".join(shlex.quote(f"{name}={value}") for name, value in self.env) + " " + command
 
     def __post_init__(self):
         if self.all_items and self.preemptible:
