@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -92,14 +93,29 @@ class HubWeights:
         return Path(cache) / self.folder / PLACED_FOLDER / self.commit
 
     def place(self, cache: str | Path) -> Path:
-        """Link the declared files of a fetched commit into :meth:`placed`, as relative links to the snapshot."""
+        """Put the declared files of a fetched commit into :meth:`placed` as files of their own names.
+
+        A placed file is a hard link to the file of the snapshot, or a copy where the cache spans two file systems.
+        A symbolic link would not do: a library that resolves the path of a file it was handed (TabPFN picks its
+        loader by the suffix of the resolved path) ends at a blob of the cache, which has no suffix. A symbolic
+        link an older mirror placed is replaced.
+        """
         files, folder, snapshot = self.fetched(cache) or {}, self.placed(cache), self.snapshot(cache)
         for name in files:
             target = folder / name
-            if (self.files and not any(fnmatch.fnmatch(name, p) for p in self.files)) or target.is_symlink():
+            if self.files and not any(fnmatch.fnmatch(name, p) for p in self.files):
+                continue
+            source = (snapshot / name).resolve()
+            if target.exists() and not target.is_symlink() and os.path.samefile(target, source):
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.symlink_to(os.path.relpath(snapshot / name, target.parent))
+            fresh = target.parent / f".{target.name}.{os.getpid()}.new"
+            fresh.unlink(missing_ok=True)
+            try:
+                os.link(source, fresh)
+            except OSError:
+                shutil.copyfile(source, fresh)
+            os.replace(fresh, target)
         return folder
 
     def fetched(self, cache: str | Path) -> dict[str, str] | None:

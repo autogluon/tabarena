@@ -135,7 +135,14 @@ def test_a_library_with_a_folder_of_its_own_finds_the_declared_files_by_name(tmp
 
     assert sorted(path.name for path in placed.iterdir()) == ["net-v1.ckpt"]  # the declared files, nothing else
     assert (placed / "net-v1.ckpt").read_bytes() == b"weights"
-    assert not os.path.isabs(os.readlink(placed / "net-v1.ckpt"))  # a mirror that is moved or shipped still reads
+    # a file of its own name, so a library that resolves the path still sees the suffix
+    assert not (placed / "net-v1.ckpt").is_symlink()
+    assert (placed / "net-v1.ckpt").resolve().name == "net-v1.ckpt"
+    assert os.path.samefile(placed / "net-v1.ckpt", own.snapshot(tmp_path) / "net-v1.ckpt")  # no second copy
+    (placed / "net-v1.ckpt").unlink()
+    (placed / "net-v1.ckpt").symlink_to(os.path.relpath(own.snapshot(tmp_path) / "net-v1.ckpt", placed))
+    fetch_weights([own], tmp_path)  # the link an older mirror placed is replaced
+    assert not (placed / "net-v1.ckpt").is_symlink()
     assert fetch_weights([own], tmp_path) and len(hub.calls) == 1
     with pinned([own], tmp_path):
         assert os.environ["TOY_CKPT_DIR"] == str(placed)
