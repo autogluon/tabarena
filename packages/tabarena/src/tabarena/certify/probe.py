@@ -72,6 +72,10 @@ def moved(gap: float, noise: float = 0.0, *, floor: float = FLOAT_NOISE) -> bool
     return gap > max(floor, NOISE_FACTOR * noise)
 
 
+HUB_MIRROR_ENV = "TABARENA_CERTIFY_HUB"
+"""The Hub cache of a run mirror the probe runs read their declared weights from, when set."""
+
+
 @dataclass(frozen=True, eq=False)
 class CountingScorer(RowScorer):
     """A task scorer that writes every call to a file: the process and the rows it was called on.
@@ -240,14 +244,19 @@ class Probe:
         return RunEnv(out=self.folder / "runs" / tag, scratch=self.folder / "scratch", hub=self._hub())
 
     def _hub(self) -> Path | None:
-        """The Hub cache of the runs: the commits the method declares, fetched once, as ``prepare`` does for a run."""
+        """The Hub cache of the runs: the commits the method declares, fetched once, as ``prepare`` does for a run.
+
+        A run mirror's Hub cache (:data:`HUB_MIRROR_ENV`) is used when one is set, so a machine without access to a
+        gated repository reads the commits a launch shipped, as an item does.
+        """
         weights = self.own_settings.weights
         if not weights:
             return None
         from tabarena.method.weights import HUB_FOLDER, fetch_weights
 
-        fetch_weights(weights, self.folder / HUB_FOLDER)
-        return self.folder / HUB_FOLDER
+        hub = Path(os.environ.get(HUB_MIRROR_ENV) or self.folder / HUB_FOLDER)
+        fetch_weights(weights, hub)  # fetches only the commits the cache lacks
+        return hub
 
     def _outcome(self, item: WorkItem, env: RunEnv, record: RunRecord | None, started: float, **more: Any) -> Outcome:
         folder = env.item_dir(item.method, item.key)

@@ -464,9 +464,14 @@ def _run_certify(argv: list[str], mirror: str | None = None) -> int:
     if mirror:
         from data_foundry.release import RELEASE_STORE_ENV
 
+        from tabarena.certify.probe import HUB_MIRROR_ENV
+        from tabarena.method.weights import HUB_FOLDER
         from tabarena.run.item import DATA_FOLDER
 
         env[RELEASE_STORE_ENV] = str(Path(mirror).resolve() / DATA_FOLDER)
+        hub = Path(mirror).resolve() / HUB_FOLDER
+        if hub.is_dir():
+            env[HUB_MIRROR_ENV] = str(hub)
     command = [sys.executable, "-P", "-m", "tabarena.certify", *argv]
     return subprocess.run(command, check=False, env=env).returncode  # noqa: S603
 
@@ -525,6 +530,14 @@ def _certify(args: argparse.Namespace) -> int:
 
         mirror = mirror or str(Path(folder) / "mirror")
         get_release(args.release).mirror(Path(mirror) / DATA_FOLDER, datasets=probed)
+    weights = [] if args.dry_run else _declared_weights(args)
+    if weights:
+        # The weights the methods declare are fetched here and sent along, as `prepare` does for a run: the
+        # machine needs no access to a gated repository.
+        from tabarena.method.weights import HUB_FOLDER, fetch_weights
+
+        mirror = mirror or str(Path(folder) / "mirror")
+        fetch_weights(weights, Path(mirror) / HUB_FOLDER)
 
     def command(mirror: str | None) -> list[str]:
         out = ["certify", "--store", args.store, "--backend", "local"]
@@ -537,6 +550,17 @@ def _certify(args: argparse.Namespace) -> int:
     _on_a_machine(args, store, name, folder, mirror, command, methods=tuple(args.method))
     print(f"when the job is done: tabflow certify --store {args.store} --collect")
     return 0
+
+
+def _declared_weights(args: argparse.Namespace) -> list:
+    """The Hub weights the certified configs of ``args.method`` declare."""
+    from tabarena.method import method_entry, settings_of
+
+    out = []
+    for name in args.method:
+        entry = method_entry(name)
+        out += settings_of(entry.cls, entry.config(args.config)).weights
+    return out
 
 
 def _on_a_machine(

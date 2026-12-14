@@ -771,3 +771,22 @@ def test_a_plan_without_an_arena_sizes_a_task_by_the_columns_a_model_gets(tmp_pa
     shipped = BudgetPolicy(**limits).budget(spec, system=True).fit_s
     handed = BudgetPolicy(**limits, features=DEFAULT_FEATURES).budget(spec, system=True).fit_s
     assert handed > shipped and planned["toy_time"] == handed
+
+
+def test_certify_with_a_mirror_reads_the_weights_it_holds(tmp_path, monkeypatch):
+    import tabflow.cli as flow_cli
+    from tabarena.certify.probe import HUB_MIRROR_ENV
+
+    seen = {}
+
+    def run(command, check, env):
+        seen.update(env)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(flow_cli.subprocess, "run", run)
+    (tmp_path / "data").mkdir()
+    assert flow_cli._run_certify(["LightGBM"], str(tmp_path)) == 0
+    assert HUB_MIRROR_ENV not in seen  # a mirror without weights leaves the probe to fetch them
+    (tmp_path / "hub").mkdir()
+    assert flow_cli._run_certify(["LightGBM"], str(tmp_path)) == 0
+    assert seen[HUB_MIRROR_ENV] == str((tmp_path / "hub").resolve())
