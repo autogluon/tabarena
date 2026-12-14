@@ -19,6 +19,7 @@ class HyperboxSystemModel(ExternalSystemModel):
         self.mode = mode
         self.n_folds = n_folds
         self._model = None
+        self._drop_cols: list[str] = []
 
     def _fit_system(
         self,
@@ -41,10 +42,18 @@ class HyperboxSystemModel(ExternalSystemModel):
         seed = 42 if random_state is None else int(random_state)
 
         groups = None
+        self._drop_cols = []
         group_col = getattr(validation_metadata, "group_on", None)
-        if group_col is not None and not isinstance(group_col, (list, tuple)) and group_col in X.columns:
-            groups = X[group_col]
-            X = X.drop(columns=[group_col])
+        if group_col is not None:
+            group_cols = list(group_col) if isinstance(group_col, (list, tuple)) else [group_col]
+            present = [col for col in group_cols if col in X.columns]
+            if len(present) == len(group_cols) and present:
+                if len(present) == 1:
+                    groups = X[present[0]]
+                else:
+                    groups = X[present].astype(str).agg("_".join, axis=1)
+                self._drop_cols = present
+                X = X.drop(columns=present)
 
         if problem_type == "regression":
             model = HyperboxRegressor(
@@ -67,16 +76,23 @@ class HyperboxSystemModel(ExternalSystemModel):
         model.fit(X, y, groups=groups)
         self._model = model
 
+    def _prepare_predict_X(self, X: pd.DataFrame) -> pd.DataFrame:
+        if not self._drop_cols:
+            return X
+        drop = [col for col in self._drop_cols if col in X.columns]
+        return X.drop(columns=drop) if drop else X
+
     def _predict(self, X: pd.DataFrame) -> pd.Series:
         import pandas as pd
 
-        return pd.Series(self._model.predict(X), index=X.index)
+        return pd.Series(self._model.predict(self._prepare_predict_X(X)), index=X.index)
 
     def _predict_proba(self, X: pd.DataFrame) -> pd.DataFrame:
         import pandas as pd
 
-        proba = self._model.predict_proba(X)
+        proba = self._model.predict_proba(self._prepare_predict_X(X))
         return pd.DataFrame(proba, index=X.index, columns=self._model.classes_)
 
     def cleanup(self) -> None:
         self._model = None
+        self._drop_cols = []
