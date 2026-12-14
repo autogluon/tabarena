@@ -3,19 +3,17 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "69a207964cac9d69",
+   "fingerprint": "78934ee5336e5e1f",
    "frozen": {
     "configs": {
      "count": 2,
-     "sha256": "e6fd785c295e50ef518bc365dee76d8cca851822a9ef2afb0f59b014dfdcb958"
+     "sha256": "dee36ace772e1ed71145ee73f01e32ff75f471341ab8aa67fb7efebb93796fe5"
     },
-    "default_config": {
-     "random_state": 42
-    },
+    "default_config": {},
     "kind": "model",
     "pipeline": {
      "calibration": {
@@ -173,8 +171,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-14",
+   "note": "seed 42 pinned in the class, not in the config",
    "version": "1"
   }
  ]
