@@ -74,11 +74,26 @@ class Failure:
         return self.record.item.method_version or "0"
 
 
-def failures(store: RunStore, batch: WorkBatch | None = None, *, max_attempts: int = MAX_ATTEMPTS) -> list[Failure]:
-    """The planned items of a run that failed for good, with their records."""
+def failures(
+    store: RunStore,
+    batch: WorkBatch | None = None,
+    *,
+    max_attempts: int = MAX_ATTEMPTS,
+    with_pending: bool = False,
+) -> list[Failure]:
+    """The planned items of a run that failed for good, with their records.
+
+    Args:
+        store: The run store.
+        batch: The run's batch; read from the store when ``None``.
+        max_attempts: The attempts an item with a retried cause has.
+        with_pending: Also the failed items that run again in their own run (a retried cause, a fallback step
+            or a rerun someone asked for). A rerun store needs them: the workers of the run refuse code other
+            than the one it was planned with, so after a fix those items run only in the rerun.
+    """
     found = []
     for state in store.scan((batch or store.batch()).items):
-        if state.status != "failed" or runs_again(state, max_attempts):
+        if state.status != "failed" or (not with_pending and runs_again(state, max_attempts)):
             continue
         record = store.record(state.item)
         if record is not None and record.failure is not None:
@@ -179,7 +194,9 @@ def rerun_batch(
     attempt after its latest one in ``store`` and in the ``earlier`` reruns of that run, so the item folders of
     the run and of its reruns pack into one upload (``tabarena.store pack --items <run> --items <rerun>``), in
     which the last attempt governs. An item of an ``affected`` entry that an earlier rerun finished is not
-    planned again: its failure is fixed and its record is there.
+    planned again: its failure is fixed and its record is there. A failed item that would run again in ``store``
+    (a fallback step, a retried cause) counts too, as the attempt that follows: plan a rerun once the workers
+    of the run are gone, since they refuse the fixed code.
 
     Args:
         store: The run whose failures were triaged.
@@ -210,7 +227,7 @@ def rerun_batch(
         )
     today = None if replanned is None else {(item.method, base_key(item)): item for item in replanned.items}
     methods, keys = set(), set()
-    for failure in failures(store, batch):
+    for failure in failures(store, batch, with_pending=True):
         entry = _decision(Path(folder), failure)
         if not (is_decided(entry) and str(entry["status"]).startswith("fixed_in_version_")):
             continue
