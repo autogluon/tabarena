@@ -319,6 +319,7 @@ class Recorder:
             seed_replicate=item.seed_replicate,
             attempt=item.attempt,
             study=item.study_name,
+            fallback=item.fallback,
         )
 
     def _settings_dict(self) -> dict:

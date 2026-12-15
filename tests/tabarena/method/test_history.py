@@ -255,7 +255,11 @@ def test_settings_that_only_say_how_a_run_is_carried_out_are_no_new_version(tmp_
         parallel_folds=False,
     )
     assert stale("VersionedToy", tmp_path) is None
-    assert set(frozen("VersionedToy")["settings"]) == set(COMPUTATION)
+    # a method without fallback steps freezes what it froze before they existed
+    assert set(frozen("VersionedToy")["settings"]) == set(COMPUTATION) - {"fallbacks"}
+    _register(fallbacks=({"folds": 2},))
+    assert frozen("VersionedToy")["settings"]["fallbacks"] == [{"folds": 2}]
+    assert stale("VersionedToy", tmp_path) is not None, "a fallback step is a new version"
     # a new setting is sorted into one of the two before it can be forgotten
     stated = {field.name for field in dataclasses.fields(MethodSettings)}
     assert stated == {*COMPUTATION, *OPERATIONAL, "pipeline"}

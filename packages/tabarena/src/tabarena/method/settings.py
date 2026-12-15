@@ -55,6 +55,9 @@ except ImportError:  # an AutoGluon without ModelSpec: the same type, defined he
             return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
 
 
+RESOURCE_CAUSES = ("oom_host", "oom_gpu", "hard_kill_timeout", "predict_timeout", "graceful_time_limit")
+"""The exit causes of an attempt that ran out of memory or of time: the next attempt takes the method's next
+fallback step (:attr:`MethodSettings.fallbacks`)."""
 PIPE_PREFIX = "pipe."
 CONFIG_ELEMENTS = ("calibration", "decision")
 """The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps."""
@@ -94,6 +97,12 @@ class MethodSettings(ModelSpec):
     """Whether the fitted state grows with the train rows: ``rows`` for a model that keeps them or grows a node
     per row (a forest, nearest neighbours, a model that predicts from its train rows in context)."""
     pipeline: Pipeline = DEFAULT_PIPELINE
+    fallbacks: tuple[dict, ...] = ()
+    """Less compute, in steps: config changes an attempt runs with after the attempt before it failed on memory or
+    on time (:data:`RESOURCE_CAUSES`). Every item runs the method as it is first; the attempt after such a failure
+    takes the next step, so a reduction only reaches the items that failed without it. A step is a whole set of
+    config keys (a context cap, fewer columns), and a later step states what it keeps of an earlier one. A model
+    class states them as ``fallbacks``."""
 
     def over_limits(self, *, rows: int, features: int, classes: int | None) -> list[str]:
         """The size limits a fit of this size breaks, as ``name: value > limit`` texts."""
@@ -154,8 +163,20 @@ AUTOGLUON_MODELS: dict[str, dict[str, Any]] = {
 """The benchmark-only settings of the model classes AutoGluon owns, by ``ag_key``. A TabArena wrapper states its own."""
 
 
+UNREAD_AUTOGLUON_LIMITS = ("max_features",)
+"""Limits an AutoGluon model class states that the benchmark does not take over. A column limit there is stock
+AutoGluon's or an earlier guess, not measured on the benchmark, and it would only skip wide tasks. A method that
+fails on many columns states its own cap in its settings."""
+
+
 def _autogluon_facts(model_cls: type) -> dict[str, Any]:
-    """The facts of an AutoGluon model class, read where the class states them."""
+    """The facts of an AutoGluon model class, read where the class states them, without :data:`UNREAD_AUTOGLUON_LIMITS`."""
+    facts = _stated_autogluon_facts(model_cls)
+    return {**facts, **dict.fromkeys(set(UNREAD_AUTOGLUON_LIMITS) & set(facts))}
+
+
+def _stated_autogluon_facts(model_cls: type) -> dict[str, Any]:
+    """The facts of an AutoGluon model class as it states them."""
     if hasattr(model_cls, "get_ag_spec"):
         return model_cls.get_ag_spec().to_dict()
     bag = dict(model_cls._get_default_ag_args_ensemble()) if hasattr(model_cls, "_get_default_ag_args_ensemble") else {}
@@ -239,6 +260,9 @@ def class_settings(method_cls: type) -> MethodSettings:
     pipeline = declared_pipeline(method_cls)
     if pipeline is not None:
         extra["pipeline"] = pipeline
+    fallbacks = _stated(method_cls, "fallbacks")
+    if fallbacks:
+        extra["fallbacks"] = tuple(dict(step) for step in fallbacks)
     return MethodSettings(**{k: v for k, v in {**facts, **extra}.items() if k in known})
 
 
@@ -270,6 +294,19 @@ def _pipe_params(pipeline: Pipeline, pipe: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"pipe.{key}: {type(target).__name__} has no parameter {field_name!r}.")
         out[f"{path}.{field_name}" if field_name else path] = value
     return out
+
+
+def fallback_config(settings: MethodSettings, config: dict[str, Any], level: int) -> dict[str, Any]:
+    """The config an attempt at fallback ``level`` runs: the config itself at 0, with the step ``level`` on top.
+
+    Raises:
+        ValueError: The method has fewer steps than ``level``.
+    """
+    if level == 0:
+        return dict(config)
+    if not 0 < level <= len(settings.fallbacks):
+        raise ValueError(f"Fallback step {level} of a method with {len(settings.fallbacks)} steps.")
+    return {**config, **settings.fallbacks[level - 1]}
 
 
 def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: dict | None = None) -> MethodSettings:

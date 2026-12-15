@@ -95,6 +95,28 @@ def test_types_makes_booleans_and_drops_constant_and_copied_columns():
     assert out.X["pair"].dtype == "int8" and (out.X["pair"] == (X["pair"] == "yes")).all()
 
 
+def test_types_hands_numeric_columns_on_in_numpy_dtypes():
+    n = 6
+    X = pd.DataFrame(
+        {
+            "count": pd.array([1, 5, None, 3, 2, 8], dtype="Int64"),
+            "length": pd.array([4, 9, 2, 7, 1, 3], dtype="Int64"),
+            "unsigned": np.array([3, 1, 4, 1, 5, 9], dtype="uint32"),
+            "huge": np.array([2**64 - 1, 0, 1, 2, 3, 4], dtype="uint64"),
+            "share": pd.array([0.5, None, 0.25, 1.0, 0.0, 0.75], dtype="Float32"),
+            "num": np.arange(n, dtype="float32"),
+        }
+    )
+    out = FeatureSteps((("types", Types()),)).fit_transform(toy_data(X))[1].X
+    assert out["count"].dtype == "float64" and np.isnan(out["count"].iloc[2])
+    assert out["count"].drop(index=out.index[2]).tolist() == [1, 5, 3, 2, 8]
+    assert out["length"].dtype == "int64" and out["length"].tolist() == [4, 9, 2, 7, 1, 3]
+    assert out["unsigned"].dtype == "int64" and out["unsigned"].tolist() == [3, 1, 4, 1, 5, 9]
+    assert out["huge"].dtype == "float64"  # out of the range of int64
+    assert out["share"].dtype == "float64" and np.isnan(out["share"].iloc[1])
+    assert out["num"].dtype == "float32"  # a NumPy dtype is kept
+
+
 def test_text_step_equals_skrub_string_encoder_on_cleaned_text():
     skrub = pytest.importorskip("skrub")
     X = pd.DataFrame({"note": _text(400), "tiny": pd.Series(["aa", "ab", None, "ba"] * 100, dtype="string")})

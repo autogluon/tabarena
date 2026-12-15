@@ -71,6 +71,7 @@ COMPUTATION = (
     "remote",
     "weights",
     "state_growth",
+    "fallbacks",
 )
 """The settings that say what a method computes, next to its pipeline: a version freezes these."""
 OPERATIONAL = (
@@ -231,7 +232,10 @@ def frozen(name: str) -> dict:
     settings = settings_of(entry.cls, default)
     return {
         "kind": entry.board_kind,
-        "settings": _plain({name: getattr(settings, name) for name in COMPUTATION}),
+        # a method without fallback steps freezes what it froze before they existed
+        "settings": _plain(
+            {name: getattr(settings, name) for name in COMPUTATION if name != "fallbacks" or settings.fallbacks}
+        ),
         "pipeline": _plain(settings.pipeline.refs()),
         "default_config": _plain(default),
         "configs": _config_list(entry),

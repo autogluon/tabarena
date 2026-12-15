@@ -116,6 +116,7 @@ def run_item(
                     record.size_rules.append(SAMPLE_BOUND)
             with record.timed("read"):
                 train = split.train(rows)
+                release_read_memory()
             with record.timed("fit", limit=record.left("fit")):
                 with record.timed("features", limit=budget.limit("features")):
                     steps, train = pipe.features.fit_transform(train, cache=record.cache)
@@ -127,6 +128,7 @@ def run_item(
                     post = pipe.fit_post(fitted.validation, train, seed=seeds.data)
             with record.timed("read_test"):
                 test = split.test(test_rows)
+                release_read_memory()
             with record.timed("prepare_predict", limit=budget.setup_s):
                 fitted.prepare_predict()
             with record.timed("predict", limit=budget.predict_s):
@@ -140,6 +142,18 @@ def run_item(
         if on_error == "raise" or not isinstance(error, Exception):
             raise
         return failed
+
+
+def release_read_memory() -> None:
+    """Hand the memory Arrow freed after a read back to the host.
+
+    Data Foundry reads a split through Arrow, whose memory pool keeps the buffers of the parquet read once the
+    frame is built: on a task of a million rows a frame of 4 GB left the process at 92 GB, and a fit then ran out
+    of the host's memory with most of it held by the pool. Nothing Arrow still holds is released.
+    """
+    import pyarrow as pa
+
+    pa.default_memory_pool().release_unused()
 
 
 def _checked(validation, train) -> None:
@@ -676,6 +690,7 @@ def record_failure(
             seed_replicate=item.seed_replicate,
             attempt=item.attempt,
             study=item.study_name,
+            fallback=item.fallback,
         ),
         method=MethodRef(model_type=item.method),
         pipeline={},

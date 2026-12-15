@@ -38,6 +38,9 @@ class FitContext:
     metric: MetricSpec | None
     """The task metric's name and parameters. The scorer itself is ``train.scorer``."""
     left: Callable[[], float] = field(default=_no_limit, repr=False, compare=False)
+    predict_s: float | None = None
+    """The time limit of the item's prediction of its test rows; ``None`` without one. A model whose prediction
+    costs grow with what it keeps from the fit (an in-context model) sizes its fit for it."""
     note: Callable[..., None] | None = field(default=None, repr=False, compare=False)
     """Tells the heartbeat about progress (``ctx.note(children_done=3)``); ``None`` outside a run."""
 
@@ -65,6 +68,7 @@ class FitContext:
             metric=metric if metric is not None else (None if recorder.task is None else recorder.task.info.metric),
             left=lambda: recorder.left("fit"),
             note=recorder.note,
+            predict_s=item.budget.predict_s,
         )
 
     @classmethod

@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "33e2dac228712f82",
+   "fingerprint": "72624715a0a85cda",
    "frozen": {
     "configs": {
      "count": 2,
@@ -139,7 +139,7 @@
      "fits_at_predict": false,
      "max_cells": null,
      "max_classes": 10,
-     "max_features": 50000,
+     "max_features": null,
      "max_rows": 1000000,
      "problem_types": [
       "binary",
@@ -182,8 +182,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-15",
+   "note": "The settings as TabArena-v0.2 starts with them. No column limit is taken over from AutoGluon (max_features).",
    "version": "1"
   }
  ]

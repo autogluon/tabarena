@@ -30,7 +30,7 @@ import yaml
 
 from tabarena.run import WorkBatch, WorkItem, code_sha, lock_hash
 from tabflow.store import base_key
-from tabflow.worker import MAX_ATTEMPTS, runs_again
+from tabflow.worker import MAX_ATTEMPTS, next_try, runs_again
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -234,7 +234,7 @@ def rerun_batch(
         at = (state.item.method, base_key(state.item))
         if at[0] not in methods and (at not in keys or at in finished):
             continue
-        item = state.item.retry() if state.status != "missing" else state.item
+        item = next_try(state) if state.status != "missing" else state.item
         if today is not None:
             if at not in today:
                 raise ValueError(f"The plan to rerun from lacks {at[0]} on {at[1]}: plan the items of the run again.")

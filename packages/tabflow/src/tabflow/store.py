@@ -23,7 +23,7 @@ import re
 import tempfile
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -260,5 +260,6 @@ class RunStore:
             if record is not None and record.failure is not None:
                 failure = record.failure
                 asked = RERUN_FILE in names
+                item = replace(item, fallback=record.item.fallback)  # the step the attempt ran
                 return ItemState(item, "failed", failure.exit_cause, failure.signature, rerun=asked, since=since)
         return ItemState(item, self.status(item), since=since)

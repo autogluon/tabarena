@@ -42,3 +42,26 @@ def test_a_model_class_states_pipeline_elements_as_data_and_its_settings_hold_th
 
     with pytest.raises(ValueError, match="Both states `settings` and `pipeline_elements`"):
         class_settings(Both)
+
+
+def test_a_column_limit_of_autogluon_is_not_taken_over_and_one_the_method_states_is():
+    class Stock:
+        ag_key, ag_name = "STOCK", "Stock"
+
+        def __init__(self, problem_type: str):
+            pass
+
+        def _get_default_auxiliary_params(self) -> dict:
+            return {"max_rows": 10_000, "max_features": 500, "max_classes": 10}
+
+        def _get_tags(self) -> dict:
+            return {}
+
+    stock = class_settings(Stock)
+    assert stock.max_features is None, "a column limit of AutoGluon would only skip the wide tasks"
+    assert (stock.max_rows, stock.max_classes) == (10_000, 10)
+
+    class Measured:
+        settings = MethodSettings(key="MEASURED", max_features=2_000)
+
+    assert class_settings(Measured).max_features == 2_000

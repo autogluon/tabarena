@@ -270,7 +270,9 @@ class Types(FeatureStep):
     """Two-valued columns become 0/1; constant columns and copies of an earlier column are dropped.
 
     A missing value counts as a value, as in AutoGluon's type step. A column of dtype ``category`` keeps its
-    dtype and levels unless ``categories`` is set.
+    dtype and levels unless ``categories`` is set. The other numeric columns reach the model in a NumPy dtype
+    (:func:`numpy_numeric`): a pandas nullable integer, float or boolean column and an unsigned integer one
+    break models that read the frame as it is (``pandas.NA`` in scikit-learn, ``uint32`` in torch).
     """
 
     categories: bool = False
@@ -297,9 +299,39 @@ class Types(FeatureStep):
 
     def transform(self, X: pd.DataFrame, state: dict) -> pd.DataFrame:
         out = X[state["keep"]]
+        recast = {c: numpy_numeric(out[c]) for c in out if c not in state["booleans"] and _recast(out[c].dtype)}
         if state["booleans"]:
-            out = out.assign(**{c: _as_boolean(X[c], v) for c, v in state["booleans"].items()})
-        return out
+            recast.update({c: _as_boolean(X[c], v) for c, v in state["booleans"].items()})
+        return out.assign(**recast) if recast else out
+
+
+def _recast(dtype: Any) -> bool:
+    """Whether a column of this dtype is numeric in a dtype that :func:`numpy_numeric` changes."""
+    if isinstance(dtype, pd.CategoricalDtype) or not (
+        pd.api.types.is_numeric_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
+    ):
+        return False
+    return isinstance(dtype, pd.api.extensions.ExtensionDtype) or dtype.kind == "u"
+
+
+def numpy_numeric(column: pd.Series) -> pd.Series:
+    """A numeric column in a NumPy dtype with the same values.
+
+    A column with a missing value becomes ``float64`` with NaN; one without keeps its kind: a signed integer
+    becomes ``int64``, an unsigned one ``int64`` unless a value is out of its range (then ``float64``), a float
+    one ``float64`` and a boolean one ``bool``.
+    """
+    dtype = column.dtype
+    if column.isna().any():
+        values = column.to_numpy(dtype="float64", na_value=np.nan)
+    elif pd.api.types.is_bool_dtype(dtype):
+        values = column.to_numpy(dtype="bool")
+    elif pd.api.types.is_integer_dtype(dtype):
+        fits = dtype.kind != "u" or len(column) == 0 or int(column.max()) <= np.iinfo(np.int64).max
+        values = column.to_numpy(dtype="int64" if fits else "float64")
+    else:
+        values = column.to_numpy(dtype="float64")
+    return pd.Series(values, index=column.index, name=column.name)
 
 
 def _true_value(values: Any) -> Any:

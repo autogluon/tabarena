@@ -66,6 +66,9 @@ class WorkItem:
     test_sample: dict | None = None
     """The test rows a study's item predicts and scores, as :meth:`tabarena.run.SampledTest.to_dict` gives them;
     ``None`` for the whole test side, which is what the board predicts."""
+    fallback: int = 0
+    """The fallback step of the method the attempt runs (:attr:`tabarena.method.MethodSettings.fallbacks`): 0 for the
+    method as it is, which every item runs first."""
 
     def __post_init__(self) -> None:
         """A study name can be a segment of a key, and a sample of the test side is of a study and its first seeds."""
@@ -99,6 +102,10 @@ class WorkItem:
     def retry(self) -> WorkItem:
         """The same item as its next attempt."""
         return dataclasses.replace(self, attempt=self.attempt + 1)
+
+    def fall_back(self) -> WorkItem:
+        """The same item as its next attempt, at the method's next fallback step."""
+        return dataclasses.replace(self, attempt=self.attempt + 1, fallback=self.fallback + 1)
 
 
 @dataclass(frozen=True)

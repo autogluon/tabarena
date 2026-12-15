@@ -70,6 +70,8 @@ class ItemKey(_Model):
     attempt: int = 0
     study: str = ""
     """The study the item ran under, by name; empty for an item of the board."""
+    fallback: int = 0
+    """The fallback step of the method the attempt ran; 0 for the method as it is."""
 
 
 class MethodRef(_Model):

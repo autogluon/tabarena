@@ -94,7 +94,7 @@ def test_an_item_runs_and_its_record_states_what_happened(tmp_path, problem):
     train = split.train()
     assert record.item.model_dump() == {
         "method": "ToySystem", "method_version": "", "config": 0, "dataset": "toy", "fit_key": task.fit_key,
-        "repeat": 0, "fold": 1, "seed_replicate": 0, "attempt": 0, "study": "",
+        "repeat": 0, "fold": 1, "seed_replicate": 0, "attempt": 0, "study": "", "fallback": 0,
     }  # fmt: skip
     assert record.seeds == Seeds.derive(task.seed, 0, 1, 0)
     assert record.pipeline == ToySystem.settings.pipeline.refs()
@@ -183,6 +183,21 @@ def test_access_order(tmp_path, monkeypatch):
     assert run_item(toy_item(task), env=toy_env(tmp_path)).status == "ok"
     assert calls == ["warmup", "train_index", "train", "fit", "test", "score"]
     assert ToySystem.warmed_for == [task.info.problem_type]  # the warm-up is told which kind of task follows
+
+
+def test_the_memory_arrow_freed_is_released_after_each_read(tmp_path, monkeypatch):
+    task = toy_task(tmp_path)
+    calls: list[str] = ToySystem.calls
+    real = item_module.open_split
+
+    def spied(item, env=None):
+        opened, split = real(item, env)
+        return opened, SpySplit(split, calls)
+
+    monkeypatch.setattr(item_module, "open_split", spied)
+    monkeypatch.setattr(item_module, "release_read_memory", lambda: calls.append("release"))
+    assert run_item(toy_item(task), env=toy_env(tmp_path)).status == "ok"
+    assert calls == ["warmup", "train_index", "train", "release", "fit", "test", "release", "score"]
 
 
 def test_a_method_that_raises_leaves_a_failure_record(tmp_path):

@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 import psutil
 
 from tabarena.method import preload
+from tabarena.method.registry import fallback_steps
+from tabarena.method.settings import RESOURCE_CAUSES
 from tabarena.run import Machine, code_sha, code_shas, lock_hash
 from tabflow.launcher import NodeNotCleanError, fork_in_own_session, gpu_processes, launch, start_in_own_session
 from tabflow.store import MACHINES, ItemState, RunStore
@@ -52,13 +54,32 @@ SLURM_PREEMPTED_MESSAGE = (
 
 
 def runs_again(state: ItemState, max_attempts: int = MAX_ATTEMPTS) -> bool:
-    """Whether a failed attempt is followed by another one: a cause in :data:`RETRIED`, or a rerun someone asked for.
+    """Whether a failed attempt is followed by another one: a cause in :data:`RETRIED`, a fallback step, or a rerun
+    someone asked for.
 
     A cause in :data:`RETRIED` counts as long as the item has attempts left, counted from the attempt it was
-    planned as or from the one a person asked for (:attr:`ItemState.since`). A rerun that a person asked for
-    (``tabflow rerun``) counts whatever the cause and the attempts before it.
+    planned as or from the one a person asked for (:attr:`ItemState.since`). An attempt that ran out of memory or
+    of time (:data:`~tabarena.method.settings.RESOURCE_CAUSES`) is followed by one at the method's next fallback
+    step while the method has one (:func:`falls_back`). A rerun that a person asked for (``tabflow rerun``) counts
+    whatever the cause and the attempts before it.
     """
-    return state.rerun or (state.cause in RETRIED and state.item.attempt - state.since + 1 < max_attempts)
+    return (
+        state.rerun
+        or falls_back(state)
+        or (state.cause in RETRIED and state.item.attempt - state.since + 1 < max_attempts)
+    )
+
+
+def falls_back(state: ItemState) -> bool:
+    """Whether the next attempt of a failed one takes the method's next fallback step: the attempt ran out of
+    memory or of time, and the method states a step after the one the attempt ran.
+    """
+    return state.cause in RESOURCE_CAUSES and state.item.fallback < fallback_steps(state.item.method)
+
+
+def next_try(state: ItemState) -> WorkItem:
+    """The attempt after a failed one: at the next fallback step after a failure on memory or time, else the same."""
+    return state.item.fall_back() if falls_back(state) else state.item.retry()
 
 
 class EnvironmentMismatchError(RuntimeError):
@@ -364,8 +385,9 @@ class Queue:
             cause = record.failure.exit_cause
         elif state.status != "failed":
             return None
-        if runs_again(dataclasses.replace(state, item=item, cause=cause), self.max_attempts):
-            return item.retry()
+        failed = dataclasses.replace(state, item=item, cause=cause)
+        if runs_again(failed, self.max_attempts):
+            return next_try(failed)
         return None
 
     def claim_in(self, group: Sequence[WorkItem]) -> WorkItem | None:

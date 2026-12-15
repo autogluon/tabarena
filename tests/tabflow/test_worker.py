@@ -231,6 +231,32 @@ def test_only_failures_the_method_had_no_part_in_run_again_and_not_forever(flow)
     assert result.left == 0.0
 
 
+def test_an_attempt_out_of_memory_or_time_runs_again_at_the_next_fallback_step(flow):
+    oom, slow, raised, plain = (
+        flow.item(method="FallbackToy"),
+        flow.item(method="FallbackToy", fold=1),
+        flow.item(5, method="FallbackToy"),
+        flow.item(),
+    )
+    batch = flow.batch(oom, slow, raised, plain)
+    _failed(flow, oom, "oom_gpu")
+    _failed(flow, slow, "predict_timeout")
+    _failed(flow, slow.fall_back(), "oom_host")  # the last step failed too
+    _failed(flow, raised, "exception")
+    _failed(flow, plain, "oom_gpu")  # a method without steps
+
+    assert _work(flow, Queue(flow.store, batch, owner="here")) == 0
+
+    record = flow.store.record(oom.fall_back())
+    assert record.status == "ok" and record.item.fallback == 1 and record.item.attempt == 1
+    assert record.method.settings["fallbacks"] == [{"step": "smaller"}], "the record states the step it ran"
+    assert flow.store.status(slow.fall_back().fall_back()) == "missing", "no step after the last one"
+    assert flow.store.status(raised.retry()) == "missing", "an exception is no reason to take less compute"
+    assert flow.store.status(plain.retry()) == "missing"
+    result = progress(flow.store, batch)
+    assert dict(result.counts["FallbackToy"]) == {"done": 1, "failed": 2}
+
+
 def test_a_failure_someone_asked_to_run_again_runs_once_more_whatever_its_cause(flow):
     killed, raised, lost = flow.item(), flow.item(5), flow.item(fold=1)
     batch = flow.batch(killed, raised, lost)

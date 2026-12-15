@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from tabarena.method.settings import MethodSettings, largest_fit_rows, settings_of, split_config
+from tabarena.method.settings import (
+    MethodSettings,
+    class_settings,
+    fallback_config,
+    largest_fit_rows,
+    settings_of,
+    split_config,
+)
 from tabarena.method.system import SystemMethod
 
 if TYPE_CHECKING:
@@ -130,11 +138,16 @@ class Runner(Protocol):
         ...
 
 
-def build(name: str, config: int = 0, study: dict | None = None, runner: Runner | None = None) -> Method:
-    """The method ``name`` with the config at position ``config``, its settings resolved."""
+def build(
+    name: str, config: int = 0, study: dict | None = None, runner: Runner | None = None, *, fallback: int = 0
+) -> Method:
+    """The method ``name`` with the config at position ``config`` at its fallback step ``fallback``, its settings
+    resolved.
+    """
     entry = method_entry(name)
-    hyperparameters, _ = split_config(entry.config(config))
-    settings = settings_of(entry.cls, entry.config(config), study)
+    full = fallback_config(class_settings(entry.cls), entry.config(config), fallback)
+    hyperparameters, _ = split_config(full)
+    settings = settings_of(entry.cls, full, study)
     if entry.kind == "system":
         method: Method = entry.cls(hyperparameters, settings=settings)
     else:
@@ -157,7 +170,13 @@ def preload(methods: Sequence[str]) -> None:
 
 def build_method(item: Any, runner: Runner | None = None) -> Method:
     """The method of a work item."""
-    return build(item.method, item.config, item.study, runner)
+    return build(item.method, item.config, item.study, runner, fallback=item.fallback)
+
+
+@functools.cache
+def fallback_steps(name: str) -> int:
+    """How many fallback steps the method ``name`` states."""
+    return len(class_settings(method_entry(name).cls).fallbacks)
 
 
 def explain_item(item: Any) -> str:
