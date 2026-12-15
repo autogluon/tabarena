@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import (
+    ALPHA,
     BEYONDARENA_POLICY,
     FIRST_RUN,
     FIRST_TRIAL,
@@ -14,8 +17,13 @@ from tabarena.contexts.tabarena_v0pt2 import (
     TRIAL_HARDWARE,
     Hardware,
     RunSettings,
+    TabArenaV0pt2Alpha,
+    TabArenaV0pt2Config,
+    TabArenaV0pt2Context,
 )
+from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.method import MethodEntry, register_method
+from tabarena.pipeline import DEFAULT_FEATURES, NoValidation
 from tabarena.run import BudgetPolicy
 from tests.tabarena.run.helpers import ToySystem
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
@@ -89,3 +97,92 @@ def test_a_run_plans_its_roster_with_its_config_counts_and_prints_one_launch_per
     assert len(lines) == 2
     assert all("--cpus 16 --memory-gb 64" in line and "--require-features" in line for line in lines)
     assert lines[0].endswith("# 27 items") and "--method Generated" in lines[0]
+
+
+ALPHA_ROSTER = [
+    "Causilo-1.5",
+    "Kumo-Tabular",
+    "Kumo-Tabular-Medium",
+    "TabPFN-3.5",
+    "Seldon",
+    "LimiX-2-1016",
+    "Causilo",
+    "Kumo-Tabular-Small",
+    "TabPFN-3.5-Fast",
+    "Seldon-Mini",
+    "LightPFN-2",
+    "RealMLP",
+    "XGBoost",
+    "Linear",
+]
+
+
+def test_the_alpha_config_states_the_run_the_first_trial_was_planned_as():
+    """The values the first trial was defined with in code, before the config held them."""
+    before = RunSettings(
+        name="first-trial",
+        release="TabArena-v0.2-dev-hub@2026.12.0-rc8",
+        roster=dict.fromkeys(ALPHA_ROSTER, 1),
+        subset="pilot",
+        policy=BudgetPolicy(
+            a=0.0,
+            b=1.0,
+            fit_min_s=4 * 3600,
+            fit_max_s=4 * 3600,
+            system_multiple=2.0,
+            large_above_cells=4_000_000,
+            features=DEFAULT_FEATURES,
+        ),
+        pipeline={"validation": NoValidation(), "calibration": None, "decision": None},
+        hardware={
+            ("cpu", "default"): Hardware(cpus=16, memory_gb=64, instance_type="t2d-standard-16"),
+            ("cpu", "large"): Hardware(cpus=32, memory_gb=128, instance_type="t2d-standard-32"),
+            ("gpu", "default"): Hardware(cpus=16, memory_gb=64, gpus=1, accelerator="RTXPRO6000"),
+            ("gpu", "large"): Hardware(cpus=16, memory_gb=128, gpus=1, accelerator="RTXPRO6000"),
+        },
+        certify_tiers=("fast", "large"),
+        evaluation=EvaluationSettings(reference=("XGBoost (default)",)),
+    )
+    assert FIRST_TRIAL is ALPHA and ALPHA.study == "first-trial"
+    # the prediction had the fit's limit of 4 hours; the config states the 4 hours themselves
+    assert ALPHA.policy == dataclasses.replace(before.policy, predict=4 * 3600.0)
+    assert ALPHA.replace(policy=before.policy) == before
+    assert before.replace(name="first-run", subset="full", policy=ALPHA.policy) == FIRST_RUN
+
+
+def test_the_board_config_holds_the_arenas_rules():
+    assert TabArenaV0pt2Config.policy() == POLICY
+    assert BudgetPolicy(a=5.0, b=0.5, large_above_cells=4_000_000, features=DEFAULT_FEATURES) == POLICY
+    assert dict(TabArenaV0pt2Config.hardware) == HARDWARE
+    context = TabArenaV0pt2Context()
+    assert (context.release, context.policy, context.n_configs) == (TabArenaV0pt2Config.release, POLICY, 25)
+    assert context.certify_tiers == ("fast",)
+
+
+def test_a_run_with_other_choices_is_a_subclass_and_plans_under_them(tmp_path, monkeypatch):
+    register_toys()
+    release(tmp_path, monkeypatch)
+
+    class Shorter(TabArenaV0pt2Alpha):
+        name = "shorter"
+        release = RELEASE
+        subset = "full"
+        roster = {"ToySystem": 1}
+        fit_min_s = fit_max_s = 600.0
+        predict_s = 300.0
+        system_multiple = 1.0
+        pipeline = {"calibration": None}
+
+    run = Shorter.settings()
+    batch = run.plan(Shorter.context(certificates=tmp_path / "certificates"), uncertified="a test")
+    assert {(item.budget.fit_s, item.budget.predict_s) for item in batch.items} == {(600.0, 300.0)}
+    assert {item.study_name for item in batch.items} == {"shorter"}
+    assert all(item.study == {"calibration": None} for item in batch.items)
+    assert run.hardware == TRIAL_HARDWARE, "what a subclass does not override is the alpha run's"
+
+    class ShorterArena(TabArenaV0pt2Context):
+        config = Shorter
+
+    arena = ShorterArena()
+    assert (arena.release, arena.policy, arena.certify_tiers) == (RELEASE, Shorter.policy(), ("fast", "large"))
+    assert isinstance(arena.of_study("smoke"), ShorterArena)

@@ -1,7 +1,8 @@
 """The runs of TabArena-v0.2: everything one run of the board decides, in one object.
 
-The arena's rules (budget policy, config count, subsets, pipeline defaults) live in their own modules and hold for
-every run. A :class:`RunSettings` names the choices of one run on top of them: the release, the methods and their
+Every parameter of a run and its value is stated in :mod:`tabarena.contexts.tabarena_v0pt2.config`: the board in
+:class:`TabArenaV0pt2Config`, a run with other choices as a subclass of it, whose ``settings()`` are a
+:class:`RunSettings`. A :class:`RunSettings` names the choices of one run on top of the arena's rules: the release, the methods and their
 config counts, the subset, the machines of each track and tier, and how the run is evaluated. It plans the run
 with the arena's context, so a run cannot depart from the arena without becoming a study.
 
@@ -16,12 +17,19 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
-from tabarena.contexts.tabarena_v0pt2.context import FEATURE_CACHE, TabArenaV0pt2Context
+from tabarena.contexts.tabarena_v0pt2.config import (
+    FEATURE_CACHE,
+    Hardware,
+    TabArenaV0pt2Alpha,
+    TabArenaV0pt2AlphaFull,
+    TabArenaV0pt2Config,
+    Track,
+)
+from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
-from tabarena.pipeline import NoValidation
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE
 
 if TYPE_CHECKING:
@@ -29,51 +37,8 @@ if TYPE_CHECKING:
 
     from tabarena.run import BudgetPolicy, WorkBatch
 
-Track = Literal["cpu", "gpu"]
-
-
-@dataclass(frozen=True)
-class Hardware:
-    """The machine of one track and tier, as a launch asks the backend for it.
-
-    Args:
-        cpus: Virtual CPUs, as the backend counts them: on most machine types 16 are 8 physical cores, which a
-            method is given.
-        memory_gb: Memory of the machine.
-        gpus: GPUs of the machine.
-        accelerator: The GPU, with ``gpus``; a SkyPilot name such as ``L4``.
-        instance_type: A machine type the launch pins in place of the minimums of ``cpus`` and ``memory_gb``,
-            such as one with a physical core per virtual CPU (``t2d-standard-16``). ``cpus`` and ``memory_gb``
-            then describe it.
-    """
-
-    cpus: int
-    memory_gb: int
-    gpus: int = 0
-    accelerator: str | None = None
-    instance_type: str | None = None
-
-    def __post_init__(self) -> None:
-        if (self.gpus > 0) != (self.accelerator is not None):
-            raise ValueError("A machine with GPUs names its accelerator, and one without names none.")
-
-    def launch_flags(self) -> str:
-        """The options of ``tabflow launch`` that ask for this machine."""
-        if self.instance_type is not None:
-            flags = f"--instance-type {self.instance_type}"
-        else:
-            flags = f"--cpus {self.cpus} --memory-gb {self.memory_gb}"
-        return flags + (f" --gpus {self.gpus} --accelerator {self.accelerator}" if self.gpus else "")
-
-
-HARDWARE: dict[tuple[Track, str], Hardware] = {
-    ("cpu", DEFAULT_MACHINE): Hardware(cpus=16, memory_gb=64),
-    ("cpu", LARGE_MACHINE): Hardware(cpus=16, memory_gb=128),
-    ("gpu", DEFAULT_MACHINE): Hardware(cpus=16, memory_gb=64, gpus=1, accelerator="L4"),
-    ("gpu", LARGE_MACHINE): Hardware(cpus=16, memory_gb=128, gpus=1, accelerator="RTXPRO6000"),
-}
-"""The machines of the pilot. Every tier keeps 8 physical cores, so the seconds of a method compare across tiers;
-the large tier has more memory, and on the GPU track the card with 96 GB in place of 24 GB."""
+HARDWARE: dict[tuple[Track, str], Hardware] = dict(TabArenaV0pt2Config.hardware)
+"""The machines of the board (:attr:`TabArenaV0pt2Config.hardware`)."""
 
 
 @dataclass(frozen=True)
@@ -207,60 +172,21 @@ class RunSettings:
         return lines
 
 
-BEYONDARENA_POLICY = dataclasses.replace(
-    POLICY, a=0.0, b=1.0, fit_min_s=4 * 3600, fit_max_s=4 * 3600, system_multiple=2.0
-)
-"""BeyondArena's limits: 4 hours for every fit of a model and 8 for a system, whatever the size of the task;
-prediction gets the fit's."""
+BEYONDARENA_POLICY = TabArenaV0pt2Alpha.policy()
+"""BeyondArena's limits, as the alpha run states them: 4 hours for every fit of a model and 8 for a system, whatever
+the size of the task, and 4 hours for the prediction."""
 
-TRIAL_HARDWARE: dict[tuple[Track, str], Hardware] = {
-    ("cpu", DEFAULT_MACHINE): Hardware(cpus=16, memory_gb=64, instance_type="t2d-standard-16"),
-    ("cpu", LARGE_MACHINE): Hardware(cpus=32, memory_gb=128, instance_type="t2d-standard-32"),
-    ("gpu", DEFAULT_MACHINE): Hardware(cpus=16, memory_gb=64, gpus=1, accelerator="RTXPRO6000"),
-    ("gpu", LARGE_MACHINE): Hardware(cpus=16, memory_gb=128, gpus=1, accelerator="RTXPRO6000"),
-}
-"""CPU items on machine types with one physical core per virtual CPU (16 cores and 64 GB, 32 cores and 128 GB on
-the large tier); every GPU item on an RTX PRO 6000 (96 GB), whose host has 24 physical cores."""
+TRIAL_HARDWARE: dict[tuple[Track, str], Hardware] = dict(TabArenaV0pt2Alpha.hardware)
+"""The machines of the alpha run (:attr:`TabArenaV0pt2Alpha.hardware`)."""
 
-FIRST_TRIAL = RunSettings(
-    name="first-trial",
-    release="TabArena-v0.2-dev-hub@2026.12.0-rc7",
-    roster=dict.fromkeys(
-        [
-            "Causilo-1.5",
-            "Kumo-Tabular",
-            "Kumo-Tabular-Medium",
-            "TabPFN-3.5",
-            "Seldon",
-            "LimiX-2-1016",
-            "Causilo",
-            "Kumo-Tabular-Small",
-            "TabPFN-3.5-Fast",
-            "Seldon-Mini",
-            "LightPFN-2",
-            "RealMLP",
-            "XGBoost",
-            "Linear",
-        ],
-        1,
-    ),
-    subset="pilot",
-    policy=BEYONDARENA_POLICY,
-    pipeline={"validation": NoValidation(), "calibration": None, "decision": None},
-    hardware=TRIAL_HARDWARE,
-    certify_tiers=("fast", "large"),
-    evaluation=EvaluationSettings(reference=("XGBoost (default)",)),
-)
-"""The first trial of TabArena-v0.2: the first split of every task of rc7 (189), the default config of each method.
+ALPHA = TabArenaV0pt2Alpha.settings()
+"""The alpha run of TabArena-v0.2, the current one (:class:`TabArenaV0pt2Alpha`), planned as the study
+``first-trial``."""
+FIRST_TRIAL = ALPHA
+"""The alpha run under the name of its study."""
 
-The roster is the ten best foundation models on the BeyondArena board, LightPFN-2 from its Pareto front, and the
-default RealMLP, XGBoost and Linear. Every method fits once on all sampled rows (no inner validation, so no
-calibration or decision rule either) under BeyondArena's limit of 4 hours a fit. Both depart from the arena's
-rules, so the trial is a study named ``first-trial``. XGBoost (default) is the reference at Elo 1000.
-"""
-
-FIRST_RUN = FIRST_TRIAL.replace(name="first-run", subset="full")
-"""The first full run: the trial's settings on every split of rc7."""
+FIRST_RUN = TabArenaV0pt2AlphaFull.settings()
+"""The alpha run's settings on every split of the release (:class:`TabArenaV0pt2AlphaFull`)."""
 
 RUNS: dict[str, RunSettings] = {run.name: run for run in (FIRST_TRIAL, FIRST_RUN)}
 """The runs of the board by name."""

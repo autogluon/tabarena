@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from tabarena.contexts.tabarena_v0pt2.budget import N_CONFIGS, POLICY
+from tabarena.contexts.tabarena_v0pt2.config import FEATURE_CACHE, TabArenaV0pt2Config
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 
 if TYPE_CHECKING:
@@ -20,13 +20,7 @@ if TYPE_CHECKING:
     from tabarena.run import BudgetPolicy, SampledTest, WorkBatch
     from tabarena.store import ResultStore
 
-FEATURE_CACHE = "TabArena/TabArena-v0.2-features"
-"""The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
-
-It holds the outputs of the costly feature steps for the board and for the studies the arena names
-(``tabflow prepare --features``, ``tabflow features --publish``, or ``TABARENA_FEATURE_CACHE``). A release holds
-no entry: the cache grows with every study and step version, and it can be deleted and built again.
-"""
+__all__ = ["FEATURE_CACHE", "CertificateError", "TabArenaV0pt2Context"]
 
 
 class CertificateError(RuntimeError):
@@ -36,34 +30,46 @@ class CertificateError(RuntimeError):
 class TabArenaV0pt2Context:
     """TabArena-v0.2 on one Data Foundry release.
 
+    The defaults come from :attr:`config`, the board's :class:`TabArenaV0pt2Config`. A subclass that names another
+    config is the arena under it::
+
+        class AlphaArena(TabArenaV0pt2Context):
+            config = TabArenaV0pt2Alpha
+
     Args:
-        release: The release, as ``name@version``.
+        release: The release, as ``name@version``; the config's when ``None``.
         store: Where the release is read from; Data Foundry's default when ``None``.
-        policy: How budgets follow from a task.
+        policy: How budgets follow from a task; the config's when ``None``.
         n_configs: The configs of a method that every split runs, counted from the default: one number for all
-            methods, or one per method. A method that a mapping does not name runs its default config.
+            methods, or one per method. A method that a mapping does not name runs its default config. The
+            config's count when ``None``.
         subsets: The subsets of the arena by name.
         certificates: The folder certificates are read from; certify's default when ``None``.
-        certify_tiers: The tiers whose gates a method has to have passed to be planned.
+        certify_tiers: The tiers whose gates a method has to have passed to be planned; the config's when ``None``.
     """
 
     name = "TabArena-v0.2"
+    config: type[TabArenaV0pt2Config] = TabArenaV0pt2Config
+    """Every parameter of a run of the arena (:mod:`tabarena.contexts.tabarena_v0pt2.config`)."""
 
     def __init__(
         self,
-        release: str,
+        release: str | None = None,
         *,
         store: str | Path | None = None,
-        policy: BudgetPolicy = POLICY,
-        n_configs: int | Mapping[str, int] = N_CONFIGS,
+        policy: BudgetPolicy | None = None,
+        n_configs: int | Mapping[str, int] | None = None,
         subsets: Mapping[str, Subset] = SUBSETS,
         certificates: str | Path | None = None,
-        certify_tiers: Sequence[str] = ("fast",),
+        certify_tiers: Sequence[str] | None = None,
     ):
-        self.release, self.store = release, store
-        self.policy, self.n_configs = policy, n_configs
+        config = self.config
+        self.release, self.store = release or config.release, store
+        self.policy = config.policy() if policy is None else policy
+        self.n_configs = config.n_configs if n_configs is None else n_configs
         self.subsets = dict(subsets)
-        self.certificates, self.certify_tiers = certificates, tuple(certify_tiers)
+        self.certificates = certificates
+        self.certify_tiers = tuple(config.certify_tiers if certify_tiers is None else certify_tiers)
         self._specs: dict[str, TaskSpec] | None = None
         self._builds: dict[str, dict[str, str]] = {}
 
@@ -154,7 +160,7 @@ class TabArenaV0pt2Context:
             raise KeyError(f"{self.name} names no study {name!r}; it names {sorted(STUDY_PLANS)}.")
         found = STUDY_PLANS[name]
         counts = n_configs if n_configs is not None else found.configs
-        return TabArenaV0pt2Context(
+        return type(self)(
             self.release,
             store=self.store,
             policy=found.budget or self.policy,
