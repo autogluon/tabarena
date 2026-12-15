@@ -544,3 +544,11 @@ def test_prefetch_names_its_patterns_to_a_hub_repository(tmp_path, monkeypatch):
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", missing)
     assert cache.prefetch(patterns) == []  # a repository that does not exist holds no entry
+
+
+def test_smiles_step_encodes_rows_without_a_molecule_to_missing_values():
+    """A cache entry that misses only the rows without a SMILES string asks the step for them alone."""
+    pytest.importorskip("rdkit")
+    step = SmilesDescriptors()
+    out = step.transform(pd.DataFrame({"mol": pd.Series([None, "not a molecule"], dtype="string")}))
+    assert out.shape == (2, 217 + 166 + 1024) and out.isna().all().all()
