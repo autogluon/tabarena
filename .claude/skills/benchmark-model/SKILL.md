@@ -469,6 +469,38 @@ smoke run of TabArena-v0.2 is the example of what not to do: 39 failed items wer
 triage as `unfixable` by Claude, and two foundation models stood on top of a board with a third of
 their cells imputed. Every one of those failures had a fix:
 
+A fix belongs to the method, not to the run. It goes into the model's wrapper, its config or the settings
+its class states (`pipeline_elements`, a `MethodSettings` limit), is frozen as a version of the method
+(`python -P -m tabarena.method.history freeze <Method> --note ...`, with `--code-change` for a wrapper fix),
+recertified, and the items rerun from the triage (`status: fixed_in_version_N`, `rerun: affected`). A cap
+that the plan sets for single items (a study element or a limit on the failed items only) is no fix: the
+result would describe how the run was set up and not what the method is, and the next run of the method
+fails the same way. On a timeout or out of memory, reduce the compute so the model still gives its best,
+and take the least reduction that fits, measured on the failed shape.
+
+Every item first runs the model as it is, on all its rows and columns. A reduction is a fallback step the
+model class states (`fallbacks`, a tuple of config changes, least reduction first): an attempt that failed
+on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in the workers and in a triage
+rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
+cell cap, a context size), so it leaves every table below that shape as it was.
+
+A limit is one rule for every dataset, never a change for the datasets that failed. Before the rerun of a
+new step is planned, list the items that passed without it and lie above the shape where the step engages
+(the shapes of the failed and the passed items, against the step's caps). Each such item either runs again
+with the step, or the step is made general enough that it does not change them, and the maintainer decides
+which, case by case. Report that list with the fix; leave the decision to the maintainer.
+Which reduction suits which failure:
+
+- out of memory at predict: predict the test rows in batches, or fix the wrapper's own batch estimate.
+  Neither touches the train rows, so the model is unchanged; prefer it to a subsample.
+- out of memory or time in fit on many rows: subsample the rows (the model's own cap as a fallback step, or
+  the benchmark's sampler below), engaged only above the shape that failed.
+- out of memory on many columns: a column cap in that model only. No model states `max_features` (or
+  `max_cells`) unless it failed without one. A limit only skips tasks, and the limits taken over from
+  stock AutoGluon or from earlier declarations were not measured for this benchmark.
+- a crash on a dtype (`pandas.NA` in scikit-learn, `uint32` in torch): a general rule in the feature steps
+  (`Types` hands numeric columns on in NumPy dtypes), never a cast for one dataset.
+
 | Failure | Fix |
 |---|---|
 | killed at the time limit on the large tasks | the model stops early enough inside its budget, or it subsamples with the benchmark's sampler (`StratifiedSubsample` as the method's `sampler`, which a model class states in `pipeline_elements`, with `above_classes` when only the tasks with many classes are too large; a smoke run subsamples every task) |
