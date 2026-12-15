@@ -1,0 +1,189 @@
+{
+ "derived_from": {
+  "method": "EXAONE-Tabular-1.5",
+  "version": "1"
+ },
+ "method": "EXAONE-Tabular-1.5-Fast",
+ "versions": [
+  {
+   "environment": {
+    "autogluon.core": "1.6.4b20261204",
+    "autogluon.tabular": "1.6.4b20261204",
+    "numpy": "2.5.5"
+   },
+   "fingerprint": "fe82c928cf29d862",
+   "frozen": {
+    "configs": {
+     "count": 2,
+     "sha256": "8cff79af732af0bccb9f163e701c32df77ca8938006c72cab051f03501b311c6"
+    },
+    "default_config": {
+     "adaptive_ensemble": false,
+     "ag.refit_hyperparameters": {
+      "adaptive_ensemble": false,
+      "keep_context": true,
+      "n_members": 1
+     },
+     "column_cap": 500,
+     "keep_context": false,
+     "n_members": 1
+    },
+    "kind": "model",
+    "pipeline": {
+     "calibration": {
+      "id": "temperature",
+      "params": {
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "decision": {
+      "id": "threshold",
+      "params": {
+       "grid": 99,
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "features": {
+      "id": "feature_steps",
+      "params": {
+       "steps": [
+        [
+         "types",
+         {
+          "id": "types",
+          "params": {
+           "categories": false
+          },
+          "version": 1
+         }
+        ],
+        [
+         "text",
+         {
+          "id": "text_tfidf",
+          "params": {
+           "n_components": 32,
+           "ngram_range": [
+            3,
+            4
+           ]
+          },
+          "version": 1
+         }
+        ],
+        [
+         "datetime",
+         {
+          "id": "datetime_parts",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "smiles",
+         {
+          "id": "smiles_descriptors",
+          "params": {
+           "blocks": [
+            "rdkit2d",
+            "maccs",
+            "ecfp4"
+           ],
+           "ecfp_size": 1024
+          },
+          "version": 1
+         }
+        ],
+        [
+         "spectrum",
+         {
+          "id": "spectrum_basic",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "group_context",
+         {
+          "id": "group_context",
+          "params": {
+           "n_top": 50
+          },
+          "version": 1
+         }
+        ]
+       ]
+      },
+      "version": 1
+     },
+     "final": {
+      "id": "auto_final",
+      "params": {},
+      "version": 1
+     },
+     "sampler": {
+      "id": "container_sample",
+      "params": {},
+      "version": 1
+     },
+     "validation": {
+      "id": "default_validation",
+      "params": {
+       "folds": 8,
+       "gap": false,
+       "keep_entities_apart": true,
+       "rare": "drop",
+       "rare_min_rows": 2,
+       "stop_fraction": null,
+       "temporal": "blocked"
+      },
+      "version": 1
+     },
+     "weighting": {
+      "id": "pass_or_resample",
+      "params": {},
+      "version": 1
+     }
+    },
+    "settings": {
+     "can_refit_full": true,
+     "fit_metric": "task",
+     "fits_at_predict": false,
+     "max_cells": null,
+     "max_classes": null,
+     "max_features": null,
+     "max_rows": null,
+     "problem_types": [
+      "binary",
+      "multiclass",
+      "regression"
+     ],
+     "refit_folds": true,
+     "remote": false,
+     "seed_param": "random_state",
+     "seed_per_child": false,
+     "state_growth": "none",
+     "uses_sample_weight": false,
+     "weights": [
+      {
+       "commit": "cc9242c2aaec27ebe0aea5cf6016260bd4e976a3",
+       "files": [
+        "v1.5/exaone-tabular-classifier-v1.5_fast.safetensors",
+        "v1.5/exaone-tabular-regressor-v1.5_fast.safetensors"
+       ],
+       "folder_env": "",
+       "refs": [],
+       "repo": "LG-AI-Research/EXAONE-Tabular",
+       "repo_type": "model"
+      }
+     ]
+    }
+   },
+   "frozen_on": "2026-12-16",
+   "note": "One robust-scaled member for folds and refit.",
+   "version": "1"
+  }
+ ]
+}

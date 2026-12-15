@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from tabarena.models.chimeraboost.model import ChimeraBoostModel
     from tabarena.models.ctboost.model import CTBoostModel
     from tabarena.models.exaone_tabular.model import EXAONETabularModel
+    from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15FastModel, EXAONETabularV15Model
     from tabarena.models.firepfn.model import FirePFNModel
     from tabarena.models.ftfm.model import FTFMModel
     from tabarena.models.iltm.model import ILTMModel
@@ -76,6 +77,8 @@ _LAZY_CLASSES: dict[str, str] = {
     "ChimeraBoostModel": "tabarena.models.chimeraboost.model",
     "CTBoostModel": "tabarena.models.ctboost.model",
     "EXAONETabularModel": "tabarena.models.exaone_tabular.model",
+    "EXAONETabularV15Model": "tabarena.models.exaone_tabular.model_v15",
+    "EXAONETabularV15FastModel": "tabarena.models.exaone_tabular.model_v15",
     "FirePFNModel": "tabarena.models.firepfn.model",
     "FTFMModel": "tabarena.models.ftfm.model",
     "ILTMModel": "tabarena.models.iltm.model",
