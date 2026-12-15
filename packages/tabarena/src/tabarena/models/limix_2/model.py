@@ -46,8 +46,36 @@ LIMIX2_MAX_CELLS = 10_000_000
 LIMIX2_MAX_COLS = 500
 LIMIX2_MAX_ROWS = 30_000
 #: Query rows per forward pass once a cap engaged; the library's default scores the whole query set first and
-#: only halves the batch after a CUDA out-of-memory error.
+#: only halves the batch after a CUDA out-of-memory error. With ``plan_predict`` it is the smallest batch: every
+#: forward pass recomputes the training table, so a narrow table takes larger batches, up to ``LIMIX2_MAX_TEST_BATCH_SIZE``
+#: and as long as the training plus query rows of one pass stay within ``LIMIX2_FORWARD_CELLS`` cells. The
+#: batch does not change a prediction: query rows do not attend to each other, and every pass is seeded alike.
 LIMIX2_TEST_BATCH_SIZE = 4096
+LIMIX2_MAX_TEST_BATCH_SIZE = 65_536
+#: 34k x 112 (the 30k-row table of consumer_complaints_1m and a batch of 4096) ran on the 96 GB RTX PRO 6000;
+#: 34k x 246 (amex_non_iid_1m) needed one smaller-batch retry.
+LIMIX2_FORWARD_CELLS = 4_000_000
+#: With ``plan_predict`` (the fallback steps of ``LimiX2Model``), once a cap engaged and the run states a predict
+#: limit (``predict_limit_s``), a fit is also sized for its predict: the query rows it may get scored within
+#: ``predict_share`` (default ``LIMIX2_PREDICT_SHARE``) of that limit. The cost model below
+#: matched the measured predict times within 15%; a quarter of the limit is left for that error and for the
+#: preprocessing of the members, which it leaves out. The query rows of a fit are taken as half its training rows
+#: (the share of an outer split of v0.2), at most ``LIMIX2_QUERY_ROWS``; the rows actually given at predict never
+#: change the fit. Over that time, the members are cut first (to ``LIMIX2_MIN_ESTIMATORS``), then the training rows
+#: (to ``LIMIX2_MIN_ROWS``), then the columns. Without a limit (outside a run) a fit only takes the larger batches.
+LIMIX2_PREDICT_SHARE = 0.75
+LIMIX2_QUERY_ROWS = 500_000
+LIMIX2_MIN_ESTIMATORS = 8
+LIMIX2_MIN_ROWS = 10_000
+#: The predict seconds of the 32 packaged members with a batch of 4096, per query row x training row x
+#: (columns + offset), fitted on the first TabArena-v0.2 trial (RTX PRO 6000, 9 capped tasks within 15%):
+#: e.g. 500k query rows on 30k x 17 took 9.3k s (binary), on 30k x 24 an estimated 23k s (regression).
+LIMIX2_PREDICT_COST = {"Classification": (18.5e-9, 17), "Regression": (22.9e-9, 44)}
+#: Query rows per call of the predictor once a cap engaged. A regression member keeps its bucket logits of
+#: every query row until all members ran (about 10 kB a row: 500k rows of 32 members held 157 GB of host
+#: memory), so the wrapper hands the query rows over in parts of about this size, each a whole number of
+#: forward batches.
+LIMIX2_QUERY_CHUNK_ROWS = 100_000
 
 _INSTALL_HINT = "LimiX-2 needs the LimiX inference package, installed without its dependency tree: see the docstring."
 #: Per-row state a ``LimiXPredictor.predict`` leaves on the regression decoder (a copy of the training table).
@@ -157,6 +185,69 @@ def _drop_query_state(predictor) -> None:
             setattr(predictor, attr, None)
 
 
+def limix2_test_batch(n_rows: int, n_cols: int) -> int:
+    """The query rows of one forward pass over ``n_rows`` x ``n_cols`` stored training rows (see the constants)."""
+    room = LIMIX2_FORWARD_CELLS // max(int(n_cols), 1) - int(n_rows)
+    return int(min(LIMIX2_MAX_TEST_BATCH_SIZE, max(LIMIX2_TEST_BATCH_SIZE, room)))
+
+
+def limix2_predict_seconds(n_query: int, n_rows: int, n_cols: int, *, members: int, task_type: str) -> float:
+    """The predict seconds :data:`LIMIX2_PREDICT_COST` gives for ``n_query`` query rows, at the batch of the table.
+
+    A larger batch recomputes the training rows less often: the cost of a batch of 4096 is scaled by the training
+    plus query rows a query row's pass carries, ``(n_rows + batch) / batch``.
+    """
+    per, offset = LIMIX2_PREDICT_COST[task_type]
+    batch = limix2_test_batch(n_rows, n_cols)
+    at_4096 = (n_rows + LIMIX2_TEST_BATCH_SIZE) / LIMIX2_TEST_BATCH_SIZE
+    scale = (n_rows + batch) / batch / at_4096
+    return per * n_query * n_rows * (n_cols + offset) * scale * members / 32
+
+
+def limix2_predict_plan(
+    n_train: int,
+    n_rows: int,
+    n_cols: int,
+    *,
+    members: int,
+    task_type: str,
+    limit_s: float,
+    share: float = LIMIX2_PREDICT_SHARE,
+    keep_members: bool = False,
+) -> tuple[int, int, int]:
+    """Members, training rows and columns that score the query rows of a fit in ``share`` of ``limit_s``.
+
+    ``n_train`` is the training rows the fit was given, ``n_rows`` x ``n_cols`` the stored table after the caps.
+    Members are cut first (not with ``keep_members``, for members a config states), then rows, then columns, each
+    no lower than its floor; the plan is the table as it is when it is within the time already.
+    """
+    n_query = min(LIMIX2_QUERY_ROWS, max(1, n_train // 2))
+
+    def seconds(m: int, r: int, c: int) -> float:
+        return limix2_predict_seconds(n_query, r, c, members=m, task_type=task_type)
+
+    target = share * limit_s
+    if seconds(members, n_rows, n_cols) <= target:
+        return members, n_rows, n_cols
+    floor_members = members if keep_members else min(members, LIMIX2_MIN_ESTIMATORS)
+    m = max(floor_members, min(members, int(members * target / seconds(members, n_rows, n_cols))))
+    r = n_rows
+    if seconds(m, r, n_cols) > target:
+        floor_rows = min(n_rows, LIMIX2_MIN_ROWS)
+        while r > floor_rows and seconds(m, r, n_cols) > target:
+            r = max(floor_rows, int(r * 0.95))
+    c = n_cols
+    while c > 1 and seconds(m, r, c) > target:
+        c = max(1, int(c * 0.95))
+    return m, r, c
+
+
+def limix2_query_chunks(n_query: int, batch: int) -> list[slice]:
+    """The parts of ``n_query`` query rows a capped fit scores per predictor call (:data:`LIMIX2_QUERY_CHUNK_ROWS`)."""
+    size = max(batch, LIMIX2_QUERY_CHUNK_ROWS // batch * batch)
+    return [slice(start, min(start + size, n_query)) for start in range(0, n_query, size)]
+
+
 def _predict_proba_limix2(predictor, X_train, y_train, X_test, *, task_type: str) -> np.ndarray:
     """One in-context forward pass, factored out of ``LimiX2Model._predict_proba`` so both the
     plain and ECOC-wrapped paths share it.
@@ -247,6 +338,13 @@ class LimiX2Model(AbstractTorchModel):
     AutoGluon's fold scheduler gave up. The ``max_cells``, ``max_cols`` and ``max_rows`` hyperparameters
     override the defaults (``max_cells=None`` disables the caps).
 
+    With ``plan_predict=True`` such a fit is also sized for the predict limit of its run: every forward pass
+    recomputes the stored table, and on 1M-row tasks with 500k query rows 32 members took 6 to 20 h. A narrow
+    table then takes larger batches, and over ``predict_share`` of the limit the members, the rows and the
+    columns are cut in that order (:func:`limix2_predict_plan`); the query rows go to the predictor in parts,
+    so a regression's per-member bucket logits fit in host memory. The sizing is a reduction, so only the
+    fallback steps turn it on (``fallbacks``, the attempts after one that failed on memory or time).
+
     LimiX-2 is Stable AI's 400M-parameter tabular foundation model, a Contextual Mechanism Network
     pretrained with context-conditional masked modeling on synthetic data from structural causal
     models. Prediction is in context: the fit stores the training table, and every predict passes it
@@ -292,6 +390,14 @@ class LimiX2Model(AbstractTorchModel):
         "model.v2_0.loading",
         "huggingface_hub",
     )
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``). The first
+    #: sizes the predict for 75% of the limit: the five tasks that timed out in the first trial then plan
+    #: 3.1k to 10.4k s of a 14.4k s limit. The second leaves half the limit, for a cost model off by more
+    #: than its 15% or a slower card.
+    fallbacks: ClassVar[tuple[dict, ...]] = (
+        {"plan_predict": True},
+        {"plan_predict": True, "predict_share": 0.5},
+    )
     gpu_strongly_recommended = True  # in-context inference over the training table is far slower on a CPU
 
     _supported_problem_types = ["binary", "multiclass", "regression"]
@@ -324,6 +430,7 @@ class LimiX2Model(AbstractTorchModel):
         self._X_train: pd.DataFrame | None = None
         self._y_train: np.ndarray | None = None
         self._keep_cols: list | None = None  # the columns kept by the column cap, applied to the query rows too
+        self._query_batch: int | None = None  # the forward batch of a capped fit; its query rows go over in parts
         self._use_many_class = False  # True when ManyClassClassifier (ECOC) is active
 
     def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
@@ -385,6 +492,8 @@ class LimiX2Model(AbstractTorchModel):
         max_cells = hps.pop("max_cells", LIMIX2_MAX_CELLS)
         max_cols = hps.pop("max_cols", LIMIX2_MAX_COLS)
         max_rows = hps.pop("max_rows", LIMIX2_MAX_ROWS)
+        plan_predict = hps.pop("plan_predict", False)
+        predict_share = hps.pop("predict_share", LIMIX2_PREDICT_SHARE)
         classification = self.problem_type in [BINARY, MULTICLASS]
         n_rows, n_cols = self._X_train.shape
         if max_cells is not None and n_rows * n_cols > max_cells:
@@ -396,6 +505,27 @@ class LimiX2Model(AbstractTorchModel):
             n_keep = rows_within_budget(n_rows, self._X_train.shape[1], max_cells)
             if max_rows is not None:
                 n_keep = min(n_keep, max_rows)
+            members = len(inference_config["pipelines"])
+            plan_members, plan_rows, plan_cols = members, n_keep, self._X_train.shape[1]
+            # the run class of a TabArena run sets it before the fit (tabarena.method.autogluon.predict_limit_s);
+            # read as an attribute, so the model imports nothing of the run
+            limit_s = getattr(self, "predict_limit_s", None)
+            if plan_predict and limit_s is not None:
+                plan_members, plan_rows, plan_cols = limix2_predict_plan(
+                    n_rows,
+                    n_keep,
+                    self._X_train.shape[1],
+                    members=members,
+                    task_type="Classification" if classification else "Regression",
+                    limit_s=limit_s,
+                    share=predict_share,
+                    keep_members=n_estimators is not None,  # stated members are kept
+                )
+            if plan_cols < self._X_train.shape[1]:
+                kept = univariate_top_columns(self._X_train, self._y_train, plan_cols, classification=classification)
+                self._keep_cols = kept if self._keep_cols is None else [c for c in self._keep_cols if c in kept]
+                self._X_train = self._X_train[self._keep_cols]
+            n_keep = min(n_keep, plan_rows)
             if n_keep < n_rows:
                 keep = stratified_row_subsample(
                     self._y_train,
@@ -405,13 +535,20 @@ class LimiX2Model(AbstractTorchModel):
                 )
                 self._X_train = self._X_train.iloc[keep]
                 self._y_train = self._y_train[keep]
+            if plan_members < members:
+                inference_config = {**inference_config, "pipelines": inference_config["pipelines"][:plan_members]}
             hps.setdefault("test_batch_mode", "fixed")
-            hps.setdefault("test_batch_size", LIMIX2_TEST_BATCH_SIZE)
+            if plan_predict:
+                hps.setdefault("test_batch_size", limix2_test_batch(*self._X_train.shape))
+                self._query_batch = hps["test_batch_size"]
+            else:
+                hps.setdefault("test_batch_size", LIMIX2_TEST_BATCH_SIZE)
             logger.log(
                 20,
                 f"\tLimiX-2: training table {n_rows} x {n_cols} exceeds {max_cells} cells, cut to "
                 f"{self._X_train.shape[0]} x {self._X_train.shape[1]} (at most {max_rows} rows, {max_cols} "
-                f"columns); query rows scored in batches of {hps['test_batch_size']}.",
+                f"columns) with {plan_members} of {members} members; query rows scored in batches of "
+                f"{hps['test_batch_size']}.",
             )
         self._use_many_class = (
             self.problem_type in [BINARY, MULTICLASS]
@@ -475,7 +612,14 @@ class LimiX2Model(AbstractTorchModel):
             return self._convert_proba_to_unified_form(self.model.predict_proba(X_test))
 
         task_type = "Classification" if self.problem_type in [BINARY, MULTICLASS] else "Regression"
-        preds = _predict_proba_limix2(self.model, self._X_train, self._y_train, X_test, task_type=task_type)
+        batch = getattr(self, "_query_batch", None)
+        parts = limix2_query_chunks(len(X_test), batch) if batch else [slice(None)]
+        preds = np.concatenate(
+            [
+                _predict_proba_limix2(self.model, self._X_train, self._y_train, X_test.iloc[part], task_type=task_type)
+                for part in parts
+            ]
+        )
         return self._convert_proba_to_unified_form(preds)
 
     def _ag_params(self) -> set[str]:

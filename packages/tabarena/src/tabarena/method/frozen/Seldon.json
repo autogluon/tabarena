@@ -169,8 +169,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-15",
+   "note": "The settings as TabArena-v0.2 starts with them. Code: unsigned category values reach the library as int64, and error-correcting codes run one code task at a time on large contexts.",
    "version": "1"
   }
  ]

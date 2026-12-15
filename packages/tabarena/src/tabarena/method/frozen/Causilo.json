@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "78934ee5336e5e1f",
+   "fingerprint": "672990184c46e1f7",
    "frozen": {
     "configs": {
      "count": 2,
@@ -135,6 +135,16 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "max_cells": 1500000000,
+       "max_cols": 140000
+      },
+      {
+       "max_cells": 750000000,
+       "max_cols": 70000
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -171,8 +181,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-14",
-   "note": "seed 42 pinned in the class, not in the config",
+   "frozen_on": "2026-12-15",
+   "note": "seed 42 pinned in the class, not in the config Fallback steps: 140k columns and 1.5B cells, then 70k columns and 750M cells.",
    "version": "1"
   }
  ]

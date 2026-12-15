@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "93d6bd842c196609",
+   "fingerprint": "152d7a2ac5a3d876",
    "frozen": {
     "configs": {
      "count": 2,
@@ -135,6 +135,16 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "max_cells": 3000000000,
+       "max_cols": 15000
+      },
+      {
+       "max_cells": 1500000000,
+       "max_cols": 7500
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -171,8 +181,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-15",
+   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: 15k columns and 3B cells, then 7.5k columns and 1.5B cells.",
    "version": "1"
   }
  ]

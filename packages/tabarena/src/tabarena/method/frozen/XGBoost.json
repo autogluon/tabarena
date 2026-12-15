@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "c862a56487fe764b",
+   "fingerprint": "1dbd3c8f302d8b8e",
    "frozen": {
     "configs": {
      "count": 25,
@@ -135,6 +135,14 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "max_cols": 50000
+      },
+      {
+       "max_cols": 25000
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -156,8 +164,8 @@
      "weights": []
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-15",
+   "note": "The settings as TabArena-v0.2 starts with them. A wrapper of AutoGluon's XGBoost that fits the same natively. Fallback steps: 50k, then 25k columns by univariate F-score.",
    "version": "1"
   }
  ]

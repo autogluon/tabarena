@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
@@ -9,6 +10,8 @@ from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorch
 
 if TYPE_CHECKING:
     import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 _TARGET = "__target__"
 #: Smallest query pass the out-of-memory fallback in ``_predict_values`` splits down to.
@@ -38,6 +41,59 @@ def to_signed_integers(X: pd.DataFrame) -> pd.DataFrame:
             fits = dtype.itemsize < 8 or X[column].max() <= np.iinfo(np.int64).max
             casts[column] = "int64" if fits else "float64"
     return X.astype(casts) if casts else X
+
+
+#: The weight of a cell of a context that every member shares, against one drawn per member. The library's
+#: preprocessing peaks at about 27 bytes per member cell for drawn contexts (the stacked float32 copy, the float64
+#: chain and the gathered options of its ``Choice`` stage) and at about 20 for a shared one, whose input is an
+#: expanded view.
+_SHARED_CELL_WEIGHT = 0.75
+#: The fewest context rows per member the cell cap leaves.
+_MIN_CONTEXT_ROWS = 1024
+#: A categorical column with more levels than this gets a count column in the library's recipe
+#: (``AddCategoryCounts(min_cardinality=50)``).
+_COUNT_COLUMN_LEVELS = 50
+
+
+def context_columns(X: pd.DataFrame, stypes: dict) -> int:
+    """The columns of a context as the library's recipe preprocesses them: the features and the count columns."""
+    import sdm
+
+    counted = sum(
+        1
+        for column, stype in stypes.items()
+        if stype == sdm.Stype.categorical and X[column].nunique(dropna=True) > _COUNT_COLUMN_LEVELS
+    )
+    return X.shape[1] + counted
+
+
+def context_cells(n_rows: int, n_columns: int, num_estimators: int, max_context_size: int | None) -> float:
+    """The cells of the members' contexts the cap counts: members x rows x columns, a shared context at 0.75."""
+    rows = n_rows if max_context_size is None else min(n_rows, max_context_size)
+    weight = _SHARED_CELL_WEIGHT if rows == n_rows else 1.0
+    return num_estimators * rows * n_columns * weight
+
+
+def context_rows_within(
+    n_rows: int,
+    n_columns: int,
+    num_estimators: int,
+    max_context_size: int | None,
+    max_context_cells: float | None,
+) -> int | None:
+    """The ``max_context_size`` a fit runs with: the stated one, lowered where the contexts exceed the cell cap.
+
+    ``n_columns`` counts the columns as :func:`context_columns` does. Above ``max_context_cells``
+    (:func:`context_cells`) each member gets its own context of fewer rows, at least ``_MIN_CONTEXT_ROWS``, drawn
+    as above ``max_context_size`` (:func:`context_subsample_index`), so the members together still read every row.
+    """
+    if max_context_cells is None:
+        return max_context_size
+    if context_cells(n_rows, n_columns, num_estimators, max_context_size) <= max_context_cells:
+        return max_context_size
+    rows = n_rows if max_context_size is None else min(n_rows, max_context_size)
+    cap = int(max_context_cells // (num_estimators * max(n_columns, 1)))
+    return max(_MIN_CONTEXT_ROWS, min(cap, rows - 1))
 
 
 def context_subsample_index(n_rows: int, num_estimators: int, max_context_size: int | None, seed: int | None):
@@ -84,7 +140,12 @@ class KumoTabularModel(AbstractTorchModel):
     float64. ``estimator_batch_size`` and ``ag.max_batch_size`` default to conservative memory-based
     estimates; positive integer overrides fix either size. These estimates are not an OOM guarantee:
     fitting stores the ensemble's KV cache in host memory. Above ``max_context_size`` training rows
-    (default 200,000), each member uses its own random context subsample. Prediction retries CUDA
+    (default 200,000), each member uses its own random context subsample. ``max_context_cells`` lowers
+    ``max_context_size`` where the members' contexts hold more cells (:func:`context_cells`): the library
+    preprocesses all members' contexts at once in float64 before ``estimator_batch_size`` batches them, which
+    peaks at about 27 bytes per cell for contexts drawn per member and about 20 for a shared one, and smaller
+    query passes do not reduce it. A fit runs without that cap; the cap is the method's fallback for an attempt
+    after one that ran out of memory or time (``fallbacks``). Prediction retries CUDA
     out-of-memory errors with smaller query passes; the allocator uses expandable segments.
 
     With ``cache_context=False``, ``fit`` keeps only the context rows and every predict call runs the
@@ -138,6 +199,19 @@ class KumoTabularModel(AbstractTorchModel):
     #: The library's default for the large model; NVIDIA's adapter uses 8 for the smaller two.
     default_num_estimators: ClassVar[int] = 16
     default_max_context_size: ClassVar[int] = 200_000
+    #: No cap: a first attempt fits as the library does on all rows.
+    default_max_context_cells: ClassVar[float | None] = None
+    #: The configs of the attempts after one that ran out of memory or time, the least reduction first. The caps were
+    #: calibrated on the outcomes of the 96 GB RTX PRO 6000: the largest context that passed held 3.18e9 cells (large
+    #: model, 16 members x 200k x 995, maps_router_eta_1m), a shared one of 3.83e9 cells (2.87e9 counted) passed
+    #: (gse40279_methylation_age), and the smallest that ran out of memory held 3.80e9 cells (medium model, 8 x 200k
+    #: x 2,377, numerai_v5_2_1m). The first step keeps every context that fitted and cuts every one that did not;
+    #: the second halves it, for the device memory the cells do not count (the query and its preprocessing, the
+    #: fitted contexts, the weights and the forward pass).
+    fallbacks: ClassVar[tuple[dict, ...]] = (
+        {"max_context_cells": 3.3e9},
+        {"max_context_cells": 1.6e9},
+    )
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         """Fit preprocessing and cache the context, or keep only the context rows (``cache_context=False``).
@@ -174,10 +248,24 @@ class KumoTabularModel(AbstractTorchModel):
                 ),
             )
         params = self._get_model_params()
+        n_columns = context_columns(X, self._stypes)
+        self._max_context_size = context_rows_within(
+            n_rows=len(X),
+            n_columns=n_columns,
+            num_estimators=params["num_estimators"],
+            max_context_size=params["max_context_size"],
+            max_context_cells=params["max_context_cells"],
+        )
+        if self._max_context_size != params["max_context_size"]:
+            logger.log(
+                20,
+                f"\tKumo-Tabular: {params['num_estimators']} contexts of {len(X)} x {n_columns} exceed "
+                f"{params['max_context_cells']:.3g} cells; each member reads {self._max_context_size} rows.",
+            )
         context_index = context_subsample_index(
             n_rows=len(X),
             num_estimators=params["num_estimators"],
-            max_context_size=params["max_context_size"],
+            max_context_size=self._max_context_size,
             seed=self.random_seed,
         )
         num_estimators = params["num_estimators"]
@@ -352,6 +440,7 @@ class KumoTabularModel(AbstractTorchModel):
         self._set_default_param_value("num_estimators", self.default_num_estimators)
         self._set_default_param_value("estimator_batch_size", None)
         self._set_default_param_value("max_context_size", self.default_max_context_size)
+        self._set_default_param_value("max_context_cells", self.default_max_context_cells)
         self._set_default_param_value("cache_context", True)
 
     def get_device(self) -> str:

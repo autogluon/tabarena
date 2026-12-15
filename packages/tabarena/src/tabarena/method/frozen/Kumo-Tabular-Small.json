@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "c0889b0126bcd9dd",
+   "fingerprint": "32c05d39ea15c5ff",
    "frozen": {
     "configs": {
      "count": 2,
@@ -140,6 +140,14 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "max_context_cells": 3300000000.0
+      },
+      {
+       "max_context_cells": 1600000000.0
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -175,8 +183,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-13",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-15",
+   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the context capped at 3.3e9, then 1.6e9, cells (members \u00d7 rows \u00d7 columns, a shared context counted at 0.75), each member drawing its own rows.",
    "version": "1"
   }
  ]

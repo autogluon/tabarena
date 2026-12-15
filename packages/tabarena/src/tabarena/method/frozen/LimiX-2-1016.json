@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "52a2393092309bcf",
+   "fingerprint": "ed348425404ac490",
    "frozen": {
     "configs": {
      "count": 2,
@@ -135,6 +135,15 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "plan_predict": true
+      },
+      {
+       "plan_predict": true,
+       "predict_share": 0.5
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -168,8 +177,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-15",
+   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the fit sized to predict within 75%, then 50%, of the item's predict limit.",
    "version": "1"
   }
  ]
