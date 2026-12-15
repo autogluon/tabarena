@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
@@ -48,6 +49,17 @@ def to_signed_integers(X: pd.DataFrame) -> pd.DataFrame:
 #: chain and the gathered options of its ``Choice`` stage) and at about 20 for a shared one, whose input is an
 #: expanded view.
 _SHARED_CELL_WEIGHT = 0.75
+#: The fallback steps that cap the context, the least reduction first (``KumoTabularModel.fallbacks``).
+_CAP_STEPS: tuple[dict, ...] = (
+    {"max_context_cells": 3.3e9, "max_cache_bytes": 64e9},
+    {"max_context_cells": 1.6e9, "max_cache_bytes": 32e9},
+)
+#: The fallback step that fits without a KV cache, the model fitted on all rows included: no row is dropped and the
+#: predictions match the cached ones up to rounding, but the prediction encodes the whole context again.
+_UNCACHED_STEP: dict = {"cache_context": False, "ag.refit_hyperparameters": {"cache_context": False}}
+#: The classes of the library's classification head; above them ``ECOC`` runs code tasks.
+_ECOC_MAX_CLASSES = 10
+_FLOAT16_BYTES = 2
 #: The fewest context rows per member the cell cap leaves.
 _MIN_CONTEXT_ROWS = 1024
 #: A categorical column with more levels than this gets a count column in the library's recipe
@@ -67,6 +79,41 @@ def context_columns(X: pd.DataFrame, stypes: dict) -> int:
     return X.shape[1] + counted
 
 
+def ecoc_tasks(num_classes: int | None) -> int:
+    """The code tasks the library's ``ECOC`` runs a context as: one up to its 10 classes, as ``sdm.models.ECOC``."""
+    if not num_classes or num_classes <= _ECOC_MAX_CLASSES:
+        return 1
+    return max(
+        math.ceil(num_classes / (_ECOC_MAX_CLASSES - 1)), 4 * math.ceil(math.log(num_classes, _ECOC_MAX_CLASSES))
+    )
+
+
+def cache_bytes_of(network, n_columns: int) -> tuple[int, int]:
+    """The bytes of the fitted KV cache per context row and per member, for one code task in float16.
+
+    Per row, each layer of the in-context block keeps a key and a value of its ``kv_heads`` heads. Per member, the
+    column blocks keep their inducing points per column (the library's recipe counts at most 500 columns). Both
+    match the caches fits keep on the CPU in float32 (2,000 rows and 76 columns, 10 and 11 classes, each size) at
+    twice these float16 bytes.
+    """
+    icl = network.icl_block
+    attn = icl.layers[0].attn
+    heads = icl.kv_heads or attn.num_key_value_heads
+    per_row = _FLOAT16_BYTES * 2 * heads * attn.head_dim * len(icl.layers)
+    row = network.row_embedding
+    inducing = sum(block.inducing_points.size(0) for block in row.col_blocks)
+    per_member = _FLOAT16_BYTES * min(2 * n_columns, 500) * inducing * row.channels
+    return per_row, per_member
+
+
+def cache_bytes(
+    n_rows: int, num_estimators: int, max_context_size: int | None, tasks: int, per_row: int, per_member: int
+) -> float:
+    """The bytes of the KV cache a cached fit keeps in host memory: members x code tasks x (rows x row bytes + member)."""
+    rows = n_rows if max_context_size is None else min(n_rows, max_context_size)
+    return num_estimators * tasks * (rows * per_row + per_member)
+
+
 def context_cells(n_rows: int, n_columns: int, num_estimators: int, max_context_size: int | None) -> float:
     """The cells of the members' contexts the cap counts: members x rows x columns, a shared context at 0.75."""
     rows = n_rows if max_context_size is None else min(n_rows, max_context_size)
@@ -80,20 +127,28 @@ def context_rows_within(
     num_estimators: int,
     max_context_size: int | None,
     max_context_cells: float | None,
+    max_cache_bytes: float | None = None,
+    cache: tuple[int, int, int] = (1, 0, 0),
 ) -> int | None:
-    """The ``max_context_size`` a fit runs with: the stated one, lowered where the contexts exceed the cell cap.
+    """The ``max_context_size`` a fit runs with: the stated one, lowered where the contexts exceed a cap.
 
     ``n_columns`` counts the columns as :func:`context_columns` does. Above ``max_context_cells``
-    (:func:`context_cells`) each member gets its own context of fewer rows, at least ``_MIN_CONTEXT_ROWS``, drawn
-    as above ``max_context_size`` (:func:`context_subsample_index`), so the members together still read every row.
+    (:func:`context_cells`) or ``max_cache_bytes`` (:func:`cache_bytes`, with ``cache`` the code tasks, the row
+    and the member bytes) each member gets its own context of fewer rows, at least ``_MIN_CONTEXT_ROWS``, drawn as
+    above ``max_context_size`` (:func:`context_subsample_index`), so the members together still read every row.
     """
-    if max_context_cells is None:
-        return max_context_size
-    if context_cells(n_rows, n_columns, num_estimators, max_context_size) <= max_context_cells:
-        return max_context_size
     rows = n_rows if max_context_size is None else min(n_rows, max_context_size)
-    cap = int(max_context_cells // (num_estimators * max(n_columns, 1)))
-    return max(_MIN_CONTEXT_ROWS, min(cap, rows - 1))
+    caps = []
+    if max_context_cells is not None and context_cells(n_rows, n_columns, num_estimators, max_context_size) > (
+        max_context_cells
+    ):
+        caps.append(int(max_context_cells // (num_estimators * max(n_columns, 1))))
+    tasks, per_row, per_member = cache
+    if max_cache_bytes is not None and cache_bytes(n_rows, num_estimators, max_context_size, *cache) > max_cache_bytes:
+        caps.append(int((max_cache_bytes / (num_estimators * tasks) - per_member) // max(per_row, 1)))
+    if not caps:
+        return max_context_size
+    return max(_MIN_CONTEXT_ROWS, min(*caps, rows - 1))
 
 
 def context_subsample_index(n_rows: int, num_estimators: int, max_context_size: int | None, seed: int | None):
@@ -144,8 +199,11 @@ class KumoTabularModel(AbstractTorchModel):
     ``max_context_size`` where the members' contexts hold more cells (:func:`context_cells`): the library
     preprocesses all members' contexts at once in float64 before ``estimator_batch_size`` batches them, which
     peaks at about 27 bytes per cell for contexts drawn per member and about 20 for a shared one, and smaller
-    query passes do not reduce it. A fit runs without that cap; the cap is the method's fallback for an attempt
-    after one that ran out of memory or time (``fallbacks``). Prediction retries CUDA
+    query passes do not reduce it. ``max_cache_bytes`` lowers it where the KV cache a cached fit keeps in host
+    memory would hold more bytes (:func:`cache_bytes`): every member keeps the keys and values of its context rows
+    in every layer, once per code task, and above 10 classes ``ECOC`` runs 8 or more code tasks, so on
+    force_2020 (11 classes, 200k rows per member) the cache needs 165 to 330 GB. A fit runs without these caps; they
+    are the method's fallback for an attempt after one that ran out of memory or time (``fallbacks``). Prediction retries CUDA
     out-of-memory errors with smaller query passes; the allocator uses expandable segments.
 
     With ``cache_context=False``, ``fit`` keeps only the context rows and every predict call runs the
@@ -207,11 +265,13 @@ class KumoTabularModel(AbstractTorchModel):
     #: (gse40279_methylation_age), and the smallest that ran out of memory held 3.80e9 cells (medium model, 8 x 200k
     #: x 2,377, numerai_v5_2_1m). The first step keeps every context that fitted and cuts every one that did not;
     #: the second halves it, for the device memory the cells do not count (the query and its preprocessing, the
-    #: fitted contexts, the weights and the forward pass).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
-        {"max_context_cells": 3.3e9},
-        {"max_context_cells": 1.6e9},
-    )
+    #: fitted contexts, the weights and the forward pass). The cache caps bound the host memory of the KV cache
+    #: (:func:`cache_bytes`) on the 128 GB machines of the large tier; the largest caches native fits kept were
+    #: about 51 GB (large model, micro_mass, 20 classes) and 46 GB (maps_router_eta_1m), and force_2020 (11 classes) ran out of the host's memory at
+    #: 165 GB (medium) to 330 GB (large) counted, at every step of the cell cap. The medium and small models first
+    #: try a fit without the cache (``_UNCACHED_STEP``); the large one does not, since its prediction without the
+    #: cache ran out of the 4 h predict limit on force_2020 (each query pass encodes the context of 8 code tasks).
+    fallbacks: ClassVar[tuple[dict, ...]] = _CAP_STEPS
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         """Fit preprocessing and cache the context, or keep only the context rows (``cache_context=False``).
@@ -249,18 +309,24 @@ class KumoTabularModel(AbstractTorchModel):
             )
         params = self._get_model_params()
         n_columns = context_columns(X, self._stypes)
+        tasks = ecoc_tasks(None if task == "regression" else self.num_classes)
+        cache = (tasks, *cache_bytes_of(network, n_columns))
         self._max_context_size = context_rows_within(
             n_rows=len(X),
             n_columns=n_columns,
             num_estimators=params["num_estimators"],
             max_context_size=params["max_context_size"],
             max_context_cells=params["max_context_cells"],
+            max_cache_bytes=params["max_cache_bytes"],
+            cache=cache,
         )
         if self._max_context_size != params["max_context_size"]:
+            counted = cache_bytes(len(X), params["num_estimators"], params["max_context_size"], *cache)
             logger.log(
                 20,
-                f"\tKumo-Tabular: {params['num_estimators']} contexts of {len(X)} x {n_columns} exceed "
-                f"{params['max_context_cells']:.3g} cells; each member reads {self._max_context_size} rows.",
+                f"\tKumo-Tabular: {params['num_estimators']} contexts of {len(X)} x {n_columns} ({tasks} code tasks, "
+                f"{counted / 1e9:.1f} GB of cache) exceed {params['max_context_cells']} cells or "
+                f"{params['max_cache_bytes']} bytes; each member reads {self._max_context_size} rows.",
             )
         context_index = context_subsample_index(
             n_rows=len(X),
@@ -441,6 +507,7 @@ class KumoTabularModel(AbstractTorchModel):
         self._set_default_param_value("estimator_batch_size", None)
         self._set_default_param_value("max_context_size", self.default_max_context_size)
         self._set_default_param_value("max_context_cells", self.default_max_context_cells)
+        self._set_default_param_value("max_cache_bytes", None)
         self._set_default_param_value("cache_context", True)
 
     def get_device(self) -> str:
@@ -498,6 +565,9 @@ class KumoTabularMediumModel(KumoTabularModel):
     ag_name = "TA-Kumo-Tabular-Medium"
     size = "medium"
     default_num_estimators = 8
+    #: A fit without the KV cache first: it passed force_2020 (11 classes) on a 96 GB card, where the cache
+    #: needs about 165 GB of host memory.
+    fallbacks: ClassVar[tuple[dict, ...]] = (_UNCACHED_STEP, *_CAP_STEPS)
 
 
 class KumoTabularSmallModel(KumoTabularModel):
@@ -515,3 +585,6 @@ class KumoTabularSmallModel(KumoTabularModel):
     ag_name = "TA-Kumo-Tabular-Small"
     size = "small"
     default_num_estimators = 8
+    #: A fit without the KV cache first: it passed force_2020 (11 classes) on a 96 GB card, where the cache
+    #: needs about 315 GB of host memory.
+    fallbacks: ClassVar[tuple[dict, ...]] = (_UNCACHED_STEP, *_CAP_STEPS)

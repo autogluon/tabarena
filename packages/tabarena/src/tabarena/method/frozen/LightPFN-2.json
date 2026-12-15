@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "626e4a0de284d3d6",
+   "fingerprint": "2c63d58f3a9878f3",
    "frozen": {
     "configs": {
      "count": 2,
@@ -140,6 +140,15 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "host_contexts": true
+      },
+      {
+       "host_contexts": true,
+       "max_context": 200000
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -175,7 +184,7 @@
     }
    },
    "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the encoded contexts in host memory, then also at most 200,000 context rows.",
    "version": "1"
   }
  ]

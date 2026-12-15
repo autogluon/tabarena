@@ -61,7 +61,9 @@ def test_a_first_attempt_has_no_cap_and_each_fallback_step_sets_one():
         assert cls.default_max_context_cells is None
         settings = class_settings(cls)
         assert fallback_config(settings, {"cache_context": False}, 0) == {"cache_context": False}
-        steps = [fallback_config(settings, {"cache_context": False}, level)["max_context_cells"] for level in (1, 2)]
+        first = 1 if cls is KumoTabularModel else 2  # the medium and small models first fit without the cache
+        levels = (first, first + 1)
+        steps = [fallback_config(settings, {"cache_context": False}, level)["max_context_cells"] for level in levels]
         assert steps == [3.3e9, 1.6e9]
     # numerai_v5_2_1m on the medium model: all 200k rows per member at attempt 0, fewer at each step after it.
     rows = [context_rows_within(1_000_000, 2_377, 8, 200_000, cap) for cap in (None, 3.3e9, 1.6e9)]
