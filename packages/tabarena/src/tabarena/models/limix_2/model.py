@@ -55,8 +55,8 @@ LIMIX2_MAX_TEST_BATCH_SIZE = 65_536
 #: 34k x 112 (the 30k-row table of consumer_complaints_1m and a batch of 4096) ran on the 96 GB RTX PRO 6000;
 #: 34k x 246 (amex_non_iid_1m) needed one smaller-batch retry.
 LIMIX2_FORWARD_CELLS = 4_000_000
-#: With ``plan_predict`` (the fallback steps of ``LimiX2Model``), once a cap engaged and the run states a predict
-#: limit (``predict_limit_s``), a fit is also sized for its predict: the query rows it may get scored within
+#: With ``plan_predict`` (the fallback steps of ``LimiX2Model``), when the run states a predict limit
+#: (``predict_limit_s``), a fit is sized for its predict, whether or not a cap engaged: the query rows it may get scored within
 #: ``predict_share`` (default ``LIMIX2_PREDICT_SHARE``) of that limit. The cost model below
 #: matched the measured predict times within 15%; a quarter of the limit is left for that error and for the
 #: preprocessing of the members, which it leaves out. The query rows of a fit are taken as half its training rows
@@ -338,9 +338,10 @@ class LimiX2Model(AbstractTorchModel):
     AutoGluon's fold scheduler gave up. The ``max_cells``, ``max_cols`` and ``max_rows`` hyperparameters
     override the defaults (``max_cells=None`` disables the caps).
 
-    With ``plan_predict=True`` such a fit is also sized for the predict limit of its run: every forward pass
-    recomputes the stored table, and on 1M-row tasks with 500k query rows 32 members took 6 to 20 h. A narrow
-    table then takes larger batches, and over ``predict_share`` of the limit the members, the rows and the
+    With ``plan_predict=True`` every fit is sized for the predict limit of its run, under the cell cap too: every
+    forward pass recomputes the stored table, and on 1M-row tasks with 500k query rows 32 members took 6 to 20 h
+    (bcsc_risk_estimation, 672k x 12 and so under the cap, an estimated 121k s). A narrow table then takes larger
+    batches, and over ``predict_share`` of the limit the members, the rows and the
     columns are cut in that order (:func:`limix2_predict_plan`); the query rows go to the predictor in parts,
     so a regression's per-member bucket logits fit in host memory. The sizing is a reduction, so only the
     fallback steps turn it on (``fallbacks``, the attempts after one that failed on memory or time).
@@ -496,21 +497,28 @@ class LimiX2Model(AbstractTorchModel):
         predict_share = hps.pop("predict_share", LIMIX2_PREDICT_SHARE)
         classification = self.problem_type in [BINARY, MULTICLASS]
         n_rows, n_cols = self._X_train.shape
-        if max_cells is not None and n_rows * n_cols > max_cells:
-            if max_cols is not None and n_cols > max_cols:
-                self._keep_cols = univariate_top_columns(
-                    self._X_train, self._y_train, max_cols, classification=classification
-                )
-                self._X_train = self._X_train[self._keep_cols]
-            n_keep = rows_within_budget(n_rows, self._X_train.shape[1], max_cells)
-            if max_rows is not None:
-                n_keep = min(n_keep, max_rows)
+        over_cap = max_cells is not None and n_rows * n_cols > max_cells
+        # the run class of a TabArena run sets it before the fit (tabarena.method.autogluon.predict_limit_s);
+        # read as an attribute, so the model imports nothing of the run
+        limit_s = getattr(self, "predict_limit_s", None)
+        # The predict plan sizes every table once a fallback step turns it on, also one under the cell cap: a
+        # narrow table with many rows (bcsc_risk_estimation, 672k x 12) carries all its rows into every forward
+        # pass and was estimated at 121k s of predict.
+        planned = plan_predict and limit_s is not None
+        if over_cap or planned:
+            n_keep = n_rows
+            if over_cap:
+                if max_cols is not None and n_cols > max_cols:
+                    self._keep_cols = univariate_top_columns(
+                        self._X_train, self._y_train, max_cols, classification=classification
+                    )
+                    self._X_train = self._X_train[self._keep_cols]
+                n_keep = rows_within_budget(n_rows, self._X_train.shape[1], max_cells)
+                if max_rows is not None:
+                    n_keep = min(n_keep, max_rows)
             members = len(inference_config["pipelines"])
             plan_members, plan_rows, plan_cols = members, n_keep, self._X_train.shape[1]
-            # the run class of a TabArena run sets it before the fit (tabarena.method.autogluon.predict_limit_s);
-            # read as an attribute, so the model imports nothing of the run
-            limit_s = getattr(self, "predict_limit_s", None)
-            if plan_predict and limit_s is not None:
+            if planned:
                 plan_members, plan_rows, plan_cols = limix2_predict_plan(
                     n_rows,
                     n_keep,
@@ -543,12 +551,14 @@ class LimiX2Model(AbstractTorchModel):
                 self._query_batch = hps["test_batch_size"]
             else:
                 hps.setdefault("test_batch_size", LIMIX2_TEST_BATCH_SIZE)
+            reason = (
+                f"exceeds {max_cells} cells" if over_cap else f"is sized for {predict_share:.0%} of the predict limit"
+            )
             logger.log(
                 20,
-                f"\tLimiX-2: training table {n_rows} x {n_cols} exceeds {max_cells} cells, cut to "
-                f"{self._X_train.shape[0]} x {self._X_train.shape[1]} (at most {max_rows} rows, {max_cols} "
-                f"columns) with {plan_members} of {members} members; query rows scored in batches of "
-                f"{hps['test_batch_size']}.",
+                f"\tLimiX-2: training table {n_rows} x {n_cols} {reason}, cut to "
+                f"{self._X_train.shape[0]} x {self._X_train.shape[1]} with {plan_members} of {members} members; "
+                f"query rows scored in batches of {hps['test_batch_size']}.",
             )
         self._use_many_class = (
             self.problem_type in [BINARY, MULTICLASS]

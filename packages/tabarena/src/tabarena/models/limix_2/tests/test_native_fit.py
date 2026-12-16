@@ -23,9 +23,9 @@ def stub_fit(monkeypatch):
     monkeypatch.setattr(limix_model.LimiX2Model, "_resolve_fit_device", lambda self, num_gpus: "cpu")
     monkeypatch.setattr(limix_model.LimiX2Model, "predict_limit_s", 600, raising=False)
 
-    def fit(tmp_path, **hyperparameters):
+    def fit(tmp_path, shape=(40_000, 300), **hyperparameters):
         rng = np.random.default_rng(0)
-        X = pd.DataFrame(rng.normal(size=(40_000, 300)).astype("float32"), columns=[f"c{i}" for i in range(300)])
+        X = pd.DataFrame(rng.normal(size=shape).astype("float32"), columns=[f"c{i}" for i in range(shape[1])])
         y = pd.Series(X["c3"].to_numpy() + rng.normal(size=len(X)))
         model = limix_model.LimiX2Model(
             path=str(tmp_path), name="m", problem_type="regression", hyperparameters=hyperparameters
@@ -55,3 +55,24 @@ def test_the_first_fallback_step_sizes_the_predict(tmp_path, stub_fit):
     assert members < 32
     assert built["hps"]["test_batch_size"] == model._query_batch == limix2_test_batch(rows, cols)
     assert limix2_predict_seconds(20_000, rows, cols, members=members, task_type="Regression") <= 0.75 * 600
+
+
+def test_a_native_fit_under_the_cell_cap_is_untouched(tmp_path, stub_fit):
+    model, built = stub_fit(tmp_path, shape=(120_000, 12))
+    assert model._X_train.shape == (120_000, 12)
+    assert len(built["inference_config"]["pipelines"]) == 32
+    assert "test_batch_size" not in built["hps"]  # the library's own query batching
+    assert model._query_batch is None
+
+
+def test_a_fallback_step_sizes_a_table_under_the_cell_cap(tmp_path, stub_fit):
+    """A narrow table with many rows carries every row into each forward pass: the plan sizes it too."""
+    from tabarena.models.limix_2.model import LIMIX2_FORWARD_CELLS, limix2_predict_seconds, limix2_test_batch
+
+    model, built = stub_fit(tmp_path, shape=(120_000, 12), plan_predict=True)
+    members = len(built["inference_config"]["pipelines"])
+    rows, cols = model._X_train.shape
+    assert members < 32
+    assert built["hps"]["test_batch_size"] == model._query_batch == limix2_test_batch(rows, cols)
+    assert (rows + model._query_batch) * cols <= LIMIX2_FORWARD_CELLS
+    assert limix2_predict_seconds(60_000, rows, cols, members=members, task_type="Regression") <= 0.75 * 600
