@@ -27,7 +27,7 @@ import warnings
 
 import numpy as np
 from autogluon.common.utils.resource_utils import ResourceManager
-from autogluon.core.constants import MULTICLASS, REGRESSION
+from autogluon.core.constants import BINARY, MULTICLASS, REGRESSION
 from autogluon.core.utils.exceptions import NotEnoughMemoryError, TimeLimitExceeded
 from autogluon.tabular.models import RFModel as _AutoGluonRFModel
 from joblib import effective_n_jobs
@@ -119,6 +119,9 @@ class ForestFixes:
 
         max_memory_usage_ratio = self.params_aux["max_memory_usage_ratio"]
         params = self._get_model_params()
+        classification_criterion = params.pop("classification_criterion", None)
+        if classification_criterion is not None and self.problem_type in (BINARY, MULTICLASS):
+            params.setdefault("criterion", classification_criterion)
         if "n_jobs" not in params:
             params["n_jobs"] = num_cpus
         n_estimators_final = params["n_estimators"]

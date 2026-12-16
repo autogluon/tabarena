@@ -3,15 +3,15 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4.dev0",
-    "autogluon.tabular": "1.6.4.dev0",
+    "autogluon.core": "1.6.4b20261215",
+    "autogluon.tabular": "1.6.4b20261215",
     "numpy": "2.5.5"
    },
-   "fingerprint": "a5e77b50650cd3f2",
+   "fingerprint": "6815e85cf4f5d245",
    "frozen": {
     "configs": {
      "count": 25,
-     "sha256": "b1a32dc12a3b2cbc5f4266955b8fb1b21932205221889f2169cd94e7d8d1489f"
+     "sha256": "bc57f5404a68a7ae11257f6c398330ecc065ffce19cb121d1da8837f496cb7a3"
     },
     "default_config": {},
     "kind": "model",
@@ -156,8 +156,8 @@
      "weights": []
     }
    },
-   "frozen_on": "2026-12-12",
-   "note": "The settings as TabArena-v0.2 starts with them. Before the release: TabArena's forest class: the fit keeps to its time limit on every problem type; out-of-bag predictions from the forest's threads, without a copy of wide data per tree",
+   "frozen_on": "2026-12-16",
+   "note": "The settings as TabArena-v0.2 starts with them. Before the release: TabArena's forest class: the fit keeps to its time limit on every problem type; out-of-bag predictions from the forest's threads, without a copy of wide data per tree. Sample gini or entropy for classification and preserve the regression search settings.",
    "version": "1"
   }
  ]

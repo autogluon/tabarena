@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import numpy as np
+
 from tabarena.models.extra_trees.model import XTModel
 from tabarena.models.utils import convert_numpy_dtypes
 from tabarena.utils.config_utils import CustomAGConfigGenerator
@@ -36,7 +38,9 @@ def generate_configs_xt(num_random_configs=200):
         configs = [configs]
     configs = [dict(config) for config in configs]
     configs = [convert_numpy_dtypes(config) for config in configs]
+    criterion_rng = np.random.default_rng(1234)
     for config in configs:
+        config["classification_criterion"] = str(criterion_rng.choice(("gini", "entropy")))
         if not config["bootstrap"] and "max_samples" in config:
             del config["max_samples"]  # can't be used in this case
         config["ag_args_ensemble"] = {"use_child_oof": False}
