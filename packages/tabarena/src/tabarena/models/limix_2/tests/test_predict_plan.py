@@ -91,8 +91,12 @@ def test_the_predict_sizing_is_a_fallback_step():
 
     assert build("LimiX-2-1016", 0).hyperparameters == {}  # native: the caps alone, batches of 4096
     assert fallback_steps("LimiX-2-1016") == 2
-    assert build("LimiX-2-1016", 0, fallback=1).hyperparameters == {"plan_predict": True}
-    assert build("LimiX-2-1016", 0, fallback=2).hyperparameters == {"plan_predict": True, "predict_share": 0.5}
+    assert build("LimiX-2-1016", 0, fallback=1).hyperparameters == {"plan_predict": True, "max_members": 16}
+    assert build("LimiX-2-1016", 0, fallback=2).hyperparameters == {
+        "plan_predict": True,
+        "predict_share": 0.5,
+        "max_members": 8,
+    }
 
 
 def test_a_smaller_share_cuts_more():

@@ -62,7 +62,9 @@ LIMIX2_FORWARD_CELLS = 4_000_000
 #: preprocessing of the members, which it leaves out. The query rows of a fit are taken as half its training rows
 #: (the share of an outer split of v0.2), at most ``LIMIX2_QUERY_ROWS``; the rows actually given at predict never
 #: change the fit. Over that time, the members are cut first (to ``LIMIX2_MIN_ESTIMATORS``), then the training rows
-#: (to ``LIMIX2_MIN_ROWS``), then the columns. Above 10 classes the output coding predicts the whole table once per
+#: (to ``LIMIX2_MIN_ROWS``), then the columns. The cost model was fitted at about 30k training rows and holds
+#: there; above them a pass's activations stop fitting the card and LimiX's autobatch retries every layer, so
+#: the steps keep at most ``LIMIX2_MAX_ROWS`` training rows on every table. Above 10 classes the output coding predicts the whole table once per
 #: sub-estimator (8 at 11 classes), and the plan counts every one of them. Without a limit (outside a run) a fit
 #: only takes the larger batches.
 LIMIX2_PREDICT_SHARE = 0.75
@@ -408,13 +410,13 @@ class LimiX2Model(AbstractTorchModel):
         "model.v2_0.loading",
         "huggingface_hub",
     )
-    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``). The first
-    #: sizes the predict for 75% of the limit: the five tasks that timed out in the first trial then plan
-    #: 3.1k to 10.4k s of a 14.4k s limit. The second leaves half the limit, for a cost model off by more
-    #: than its 15% or a slower card.
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``). Both keep
+    #: at most ``LIMIX2_MAX_ROWS`` training rows on every table, where the cost model holds. The first keeps at
+    #: most 16 of the 32 members and sizes the predict for 75% of the limit; the second keeps at most 8 and
+    #: leaves half the limit, for a table the cost model misses (a wide one that fills the card) or a slower card.
     fallbacks: ClassVar[tuple[dict, ...]] = (
-        {"plan_predict": True},
-        {"plan_predict": True, "predict_share": 0.5},
+        {"plan_predict": True, "max_members": 16},
+        {"plan_predict": True, "predict_share": 0.5, "max_members": 8},
     )
     gpu_strongly_recommended = True  # in-context inference over the training table is far slower on a CPU
 
@@ -512,15 +514,18 @@ class LimiX2Model(AbstractTorchModel):
         max_rows = hps.pop("max_rows", LIMIX2_MAX_ROWS)
         plan_predict = hps.pop("plan_predict", False)
         predict_share = hps.pop("predict_share", LIMIX2_PREDICT_SHARE)
+        max_members = hps.pop("max_members", None)
         classification = self.problem_type in [BINARY, MULTICLASS]
         n_rows, n_cols = self._X_train.shape
         over_cap = max_cells is not None and n_rows * n_cols > max_cells
         # the run class of a TabArena run sets it before the fit (tabarena.method.autogluon.predict_limit_s);
         # read as an attribute, so the model imports nothing of the run
         limit_s = getattr(self, "predict_limit_s", None)
-        # The predict plan sizes every table once a fallback step turns it on, also one under the cell cap: a
-        # narrow table with many rows (bcsc_risk_estimation, 672k x 12) carries all its rows into every forward
-        # pass and was estimated at 121k s of predict.
+        # The predict plan sizes every table once a fallback step turns it on, also one under the cell cap, and
+        # keeps at most ``max_rows`` training rows there too: the cost model holds up to about 30k training rows
+        # (force_2020 at 23k within 1%), while above them the activations of a pass stop fitting the card and
+        # LimiX's autobatch splits and retries every layer (fremtpl2 at 425k rows ran 14 times its estimate,
+        # bcsc_risk_estimation at 328k rows 3 times).
         planned = plan_predict and limit_s is not None
         if over_cap or planned:
             n_keep = n_rows
@@ -531,9 +536,14 @@ class LimiX2Model(AbstractTorchModel):
                     )
                     self._X_train = self._X_train[self._keep_cols]
                 n_keep = rows_within_budget(n_rows, self._X_train.shape[1], max_cells)
-                if max_rows is not None:
-                    n_keep = min(n_keep, max_rows)
+            if max_rows is not None:
+                n_keep = min(n_keep, max_rows)
             members = len(inference_config["pipelines"])
+            if planned and max_members is not None and max_members < members:
+                # a step after a failed attempt keeps at most these members, whatever the cost model says: on a
+                # wide table that filled the card (open_soil_spectral_library, 20k x 500) it was off by over 2x
+                inference_config = {**inference_config, "pipelines": inference_config["pipelines"][:max_members]}
+                members = max_members
             plan_members, plan_rows, plan_cols = members, n_keep, self._X_train.shape[1]
             if planned:
                 plan_members, plan_rows, plan_cols = limix2_predict_plan(

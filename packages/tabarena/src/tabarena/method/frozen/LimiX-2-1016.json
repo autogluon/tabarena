@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "ed348425404ac490",
+   "fingerprint": "3aaa2cce16b33b83",
    "frozen": {
     "configs": {
      "count": 2,
@@ -137,9 +137,11 @@
      "can_refit_full": true,
      "fallbacks": [
       {
+       "max_members": 16,
        "plan_predict": true
       },
       {
+       "max_members": 8,
        "plan_predict": true,
        "predict_share": 0.5
       }
@@ -178,7 +180,7 @@
     }
    },
    "frozen_on": "2026-12-15",
-   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the fit sized to predict within 75%, then 50%, of the item's predict limit, a table under the cell cap included and every sub-estimator of the output coding above 10 classes counted.",
+   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: at most 30k training rows on every table and at most 16, then 8, of the 32 members, the fit sized to predict within 75%, then 50%, of the item's predict limit, every sub-estimator of the output coding above 10 classes counted.",
    "version": "1"
   }
  ]

@@ -66,13 +66,29 @@ def test_a_native_fit_under_the_cell_cap_is_untouched(tmp_path, stub_fit):
 
 
 def test_a_fallback_step_sizes_a_table_under_the_cell_cap(tmp_path, stub_fit):
-    """A narrow table with many rows carries every row into each forward pass: the plan sizes it too."""
-    from tabarena.models.limix_2.model import LIMIX2_FORWARD_CELLS, limix2_predict_seconds, limix2_test_batch
+    """A narrow table with many rows carries every row into each forward pass: the plan sizes it too, within the
+    training-row ceiling the cost model holds under.
+    """
+    from tabarena.models.limix_2.model import (
+        LIMIX2_FORWARD_CELLS,
+        LIMIX2_MAX_ROWS,
+        limix2_predict_seconds,
+        limix2_test_batch,
+    )
 
     model, built = stub_fit(tmp_path, shape=(120_000, 12), plan_predict=True)
     members = len(built["inference_config"]["pipelines"])
     rows, cols = model._X_train.shape
-    assert members < 32
+    assert (rows, cols) == (LIMIX2_MAX_ROWS, 12)
     assert built["hps"]["test_batch_size"] == model._query_batch == limix2_test_batch(rows, cols)
     assert (rows + model._query_batch) * cols <= LIMIX2_FORWARD_CELLS
     assert limix2_predict_seconds(60_000, rows, cols, members=members, task_type="Regression") <= 0.75 * 600
+
+
+def test_a_fallback_step_keeps_at_most_its_members(tmp_path, stub_fit):
+    """The member cap holds whatever the cost model says: a wide table that filled the card was off by over 2x."""
+    model, built = stub_fit(tmp_path, shape=(5_000, 20), plan_predict=True, max_members=16)
+    assert len(built["inference_config"]["pipelines"]) == 16
+    assert model._X_train.shape == (5_000, 20)
+    model, built = stub_fit(tmp_path, max_members=16)  # a native fit takes no step
+    assert len(built["inference_config"]["pipelines"]) == 32
