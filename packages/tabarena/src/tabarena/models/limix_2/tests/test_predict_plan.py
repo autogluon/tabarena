@@ -101,3 +101,26 @@ def test_a_smaller_share_cuts_more():
     tight = limix2_predict_plan(*args, members=32, task_type="Regression", limit_s=LIMIT, share=0.5)
     assert tight[0] <= wide[0] and tight[1] <= wide[1] and tight != wide
     assert limix2_predict_seconds(500_000, *tight[1:], members=tight[0], task_type="Regression") <= 0.5 * LIMIT
+
+
+def test_the_output_coding_counts_its_sub_estimators():
+    pytest.importorskip("tabpfn_extensions")
+    from tabarena.models.limix_2.model import limix2_ecoc_passes
+
+    assert limix2_ecoc_passes(None, 10) == limix2_ecoc_passes(10, 10) == 1
+    assert limix2_ecoc_passes(11, 10) == 8  # force_2020
+
+
+def test_a_plan_counts_every_prediction_of_the_output_coding():
+    """force_2020 (11 classes, 30k x 76 after the caps): one prediction fits the time, its 8 sub-estimators do not."""
+    from tabarena.models.limix_2.model import limix2_predict_plan, limix2_predict_seconds
+
+    one = limix2_predict_plan(973_462, 30_000, 76, members=32, task_type="Classification", limit_s=14_400)
+    assert one == (32, 30_000, 76)
+    members, rows, cols = limix2_predict_plan(
+        973_462, 30_000, 76, members=32, task_type="Classification", limit_s=14_400, passes=8
+    )
+    assert (members, cols) == (8, 76)
+    assert rows < 30_000
+    seconds = limix2_predict_seconds(486_731, rows, cols, members=members, task_type="Classification", passes=8)
+    assert seconds <= 0.75 * 14_400

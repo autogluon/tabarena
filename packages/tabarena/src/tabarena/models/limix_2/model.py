@@ -62,7 +62,9 @@ LIMIX2_FORWARD_CELLS = 4_000_000
 #: preprocessing of the members, which it leaves out. The query rows of a fit are taken as half its training rows
 #: (the share of an outer split of v0.2), at most ``LIMIX2_QUERY_ROWS``; the rows actually given at predict never
 #: change the fit. Over that time, the members are cut first (to ``LIMIX2_MIN_ESTIMATORS``), then the training rows
-#: (to ``LIMIX2_MIN_ROWS``), then the columns. Without a limit (outside a run) a fit only takes the larger batches.
+#: (to ``LIMIX2_MIN_ROWS``), then the columns. Above 10 classes the output coding predicts the whole table once per
+#: sub-estimator (8 at 11 classes), and the plan counts every one of them. Without a limit (outside a run) a fit
+#: only takes the larger batches.
 LIMIX2_PREDICT_SHARE = 0.75
 LIMIX2_QUERY_ROWS = 500_000
 LIMIX2_MIN_ESTIMATORS = 8
@@ -191,17 +193,30 @@ def limix2_test_batch(n_rows: int, n_cols: int) -> int:
     return int(min(LIMIX2_MAX_TEST_BATCH_SIZE, max(LIMIX2_TEST_BATCH_SIZE, room)))
 
 
-def limix2_predict_seconds(n_query: int, n_rows: int, n_cols: int, *, members: int, task_type: str) -> float:
+def limix2_predict_seconds(
+    n_query: int, n_rows: int, n_cols: int, *, members: int, task_type: str, passes: int = 1
+) -> float:
     """The predict seconds :data:`LIMIX2_PREDICT_COST` gives for ``n_query`` query rows, at the batch of the table.
 
     A larger batch recomputes the training rows less often: the cost of a batch of 4096 is scaled by the training
-    plus query rows a query row's pass carries, ``(n_rows + batch) / batch``.
+    plus query rows a query row's pass carries, ``(n_rows + batch) / batch``. ``passes`` counts the predictions of
+    the whole table: the sub-estimators of the output coding above 10 classes (:func:`limix2_ecoc_passes`).
     """
     per, offset = LIMIX2_PREDICT_COST[task_type]
     batch = limix2_test_batch(n_rows, n_cols)
     at_4096 = (n_rows + LIMIX2_TEST_BATCH_SIZE) / LIMIX2_TEST_BATCH_SIZE
     scale = (n_rows + batch) / batch / at_4096
-    return per * n_query * n_rows * (n_cols + offset) * scale * members / 32
+    return per * n_query * n_rows * (n_cols + offset) * scale * members / 32 * passes
+
+
+def limix2_ecoc_passes(n_classes: int | None, threshold: int) -> int:
+    """The sub-estimators ``ManyClassClassifier`` fits above ``threshold`` classes, each a whole LimiX prediction;
+    1 at or below it. force_2020 (11 classes) runs 8.
+    """
+    if n_classes is None or n_classes <= threshold:
+        return 1
+    many_class = import_many_class_classifier()
+    return int(many_class(estimator=None, alphabet_size=threshold)._get_n_estimators(n_classes, threshold))
 
 
 def limix2_predict_plan(
@@ -214,17 +229,19 @@ def limix2_predict_plan(
     limit_s: float,
     share: float = LIMIX2_PREDICT_SHARE,
     keep_members: bool = False,
+    passes: int = 1,
 ) -> tuple[int, int, int]:
     """Members, training rows and columns that score the query rows of a fit in ``share`` of ``limit_s``.
 
     ``n_train`` is the training rows the fit was given, ``n_rows`` x ``n_cols`` the stored table after the caps.
     Members are cut first (not with ``keep_members``, for members a config states), then rows, then columns, each
-    no lower than its floor; the plan is the table as it is when it is within the time already.
+    no lower than its floor; the plan is the table as it is when it is within the time already. ``passes`` is the
+    predictions of the table per predict (:func:`limix2_ecoc_passes`).
     """
     n_query = min(LIMIX2_QUERY_ROWS, max(1, n_train // 2))
 
     def seconds(m: int, r: int, c: int) -> float:
-        return limix2_predict_seconds(n_query, r, c, members=m, task_type=task_type)
+        return limix2_predict_seconds(n_query, r, c, members=m, task_type=task_type, passes=passes)
 
     target = share * limit_s
     if seconds(members, n_rows, n_cols) <= target:
@@ -528,6 +545,7 @@ class LimiX2Model(AbstractTorchModel):
                     limit_s=limit_s,
                     share=predict_share,
                     keep_members=n_estimators is not None,  # stated members are kept
+                    passes=limix2_ecoc_passes(self.num_classes, many_class_threshold) if classification else 1,
                 )
             if plan_cols < self._X_train.shape[1]:
                 kept = univariate_top_columns(self._X_train, self._y_train, plan_cols, classification=classification)

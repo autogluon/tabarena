@@ -178,7 +178,7 @@
     }
    },
    "frozen_on": "2026-12-15",
-   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the fit sized to predict within 75%, then 50%, of the item's predict limit, a table under the cell cap included.",
+   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the fit sized to predict within 75%, then 50%, of the item's predict limit, a table under the cell cap included and every sub-estimator of the output coding above 10 classes counted.",
    "version": "1"
   }
  ]
