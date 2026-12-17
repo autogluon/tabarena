@@ -93,6 +93,10 @@ class MethodSettings(ModelSpec):
     """The Hub repositories the method reads, each at a commit. A run with a mirror reads these and nothing else
     from the Hub (:mod:`tabarena.method.weights`). A model class states them as ``hub_weights``: a tuple of
     :class:`HubWeights` or of dicts with their fields."""
+    needs_validation: bool = False
+    """Whether the fit splits its own validation rows off the training rows when it gets none, as a random hold-out
+    for early stopping does. Such a split ignores the task's groups and time, so the method never runs under
+    ``NoValidation``: its settings refuse that pipeline. A model class states it as ``needs_validation = True``."""
     state_growth: Literal["none", "rows"] = "none"
     """Whether the fitted state grows with the train rows: ``rows`` for a model that keeps them or grows a node
     per row (a forest, nearest neighbours, a model that predicts from its train rows in context)."""
@@ -140,6 +144,7 @@ AUTOGLUON_MODELS: dict[str, dict[str, Any]] = {
     "FASTAI": {"warmup_modules": ("fastai.tabular.all",), "cheap_hyperparameters": {"epochs": 2}},
     "EBM": {
         "uses_sample_weight": True,
+        "needs_validation": True,  # without bags interpret early-stops on a random 15% of the training rows
         "warmup_modules": ("interpret.glassbox",),
         "cheap_hyperparameters": {"max_rounds": 20},
     },
@@ -260,6 +265,8 @@ def class_settings(method_cls: type) -> MethodSettings:
     pipeline = declared_pipeline(method_cls)
     if pipeline is not None:
         extra["pipeline"] = pipeline
+    if _stated(method_cls, "needs_validation"):
+        extra["needs_validation"] = True
     fallbacks = _stated(method_cls, "fallbacks")
     if fallbacks:
         extra["fallbacks"] = tuple(dict(step) for step in fallbacks)
@@ -333,6 +340,12 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
         if unknown:
             raise ValueError(f"A study replaces pipeline elements; {unknown} are none.")
         pipeline = pipeline.with_params(dict(study))
+    if settings.needs_validation and type(pipeline.validation).__name__ == "NoValidation":
+        raise ValueError(
+            f"{method_cls.__name__} splits its own validation rows off the training rows when it gets none, which "
+            "ignores the task's groups and time (`needs_validation`): run it with a validation element, such as "
+            "DefaultValidation."
+        )
     return dataclasses.replace(settings, pipeline=pipeline)
 
 

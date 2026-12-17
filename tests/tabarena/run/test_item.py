@@ -543,7 +543,7 @@ def test_a_launch_looks_for_the_group_context_behind_the_type_step(tmp_path):
     columns, fresh = DEFAULT_FEATURES.first_reads(task.info)["group_context"]
     assert columns and not fresh, "the type step reads every column of the group context before it"
     batch = WorkBatch(items=(toy_item(task, method="DefaultSteps"),), release="none", lock_hash="", code_sha="")
-    assert features_lacking(batch, mirror) == ["group_context@1 for toy (1 split)"]
+    assert features_lacking(batch, mirror) == ["group_context@3 for toy (1 split)"]
     required = {"mirror": mirror, "feature_cache_mode": "require"}
     record = run_item(batch.items[0], env=RunEnv(out=tmp_path / "before", **required))
     assert record.status == "failed" and record.failure.stage == "features"
@@ -572,7 +572,7 @@ def test_a_launch_asks_for_the_entry_of_the_rows_the_sampler_draws(tmp_path):
     fewer = toy_item(task, method="DefaultStepsRows", study=sampled)
     batches = [WorkBatch(items=(item,), release="none", lock_hash="", code_sha="") for item in (whole, fewer)]
     assert len(build_features(batches[0], mirror)) == 1
-    lacking = ["group_context@1 for toy (1 split, rows of stratified_subsample@1)"]
+    lacking = ["group_context@3 for toy (1 split, rows of stratified_subsample@1)"]
     assert [features_lacking(batch, mirror) for batch in batches] == [[], lacking]
     required = {"mirror": mirror, "feature_cache_mode": "require"}
     record = run_item(fewer, env=RunEnv(out=tmp_path / "before", **required))
@@ -586,7 +586,7 @@ def test_a_launch_asks_for_the_entry_of_the_rows_the_sampler_draws(tmp_path):
     # a split hands a fit its rows in ascending position: rows in another order name the same entry
     backwards = toy_item(task, method="DefaultStepsRows", study={"sampler": dataclasses.asdict(ref_of(Backwards()))})
     batch = WorkBatch(items=(backwards,), release="none", lock_hash="", code_sha="")
-    assert features_lacking(batch, mirror) == ["group_context@1 for toy (1 split, rows of test_sampler_backwards@1)"]
+    assert features_lacking(batch, mirror) == ["group_context@3 for toy (1 split, rows of test_sampler_backwards@1)"]
     assert len(build_features(batch, mirror)) == 1 and features_lacking(batch, mirror) == []
     record = run_item(backwards, env=RunEnv(out=tmp_path / "backwards", **required))
     assert record.status == "ok" and record.timing.feature_cache["group_context"] == "hit", record.failure
@@ -595,7 +595,7 @@ def test_a_launch_asks_for_the_entry_of_the_rows_the_sampler_draws(tmp_path):
     alone = toy_item(task, method="DefaultStepsRows", study=rule)
     batch = WorkBatch(items=(alone,), release="none", lock_hash="", code_sha="")
     assert features_lacking(batch, mirror) == []
-    assert features_lacking(batch, tmp_path / "nobody_built") == ["group_context@1 for toy (1 split)"]
+    assert features_lacking(batch, tmp_path / "nobody_built") == ["group_context@3 for toy (1 split)"]
     # a sampler that raises is named with its method and task
     failing = toy_item(task, method="DefaultStepsRows", study={"sampler": dataclasses.asdict(ref_of(FailingSampler()))})
     batch = WorkBatch(items=(failing,), release="none", lock_hash="", code_sha="")
@@ -670,7 +670,7 @@ def test_a_split_on_which_the_type_step_drops_the_columns_of_the_group_context_g
     items = tuple(toy_item(task, method="DefaultStepsConstant", fold=fold) for fold in (0, 1))
     batch = WorkBatch(items=items, release="none", lock_hash="", code_sha="")
     assert features_lacking(batch, mirror) == [
-        "group_context@1 for toy (2 splits)",
+        "group_context@3 for toy (2 splits)",
         "text_tfidf@1 for toy (2 splits)",
     ]
     written = build_features(batch, mirror)
@@ -1021,7 +1021,7 @@ def test_an_item_is_explained_in_words_before_it_runs(tmp_path):
     lines = text.splitlines()
     assert lines[0] == "ToySystem c0 on toy r0 f1 (system)"
     assert "  budget: fit 3,600 s, predict 1,800 s, setup 900 s" in lines
-    assert any(line.startswith("  validation: default_validation@1 {'folds': 8,") for line in lines)
+    assert any(line.startswith("  validation: default_validation@2 {'folds': 8,") for line in lines)
     # 400 train rows, of which seven of eight folds are one fit
     assert lines[-1] == "  largest single fit: 350 rows x 3 features; limits broken: none"
     unlimited = explain_item(toy_item(task, budget=Budget(fit_s=60.0, predict_s=None)))

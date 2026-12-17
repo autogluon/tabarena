@@ -87,9 +87,11 @@ OPERATIONAL = (
     "cheap_hyperparameters",
     "fork_certified",
     "concurrency",
+    "needs_validation",
 )
 """Settings that name the method or say how a run is carried out: a version does not freeze them. Several are
-facts AutoGluon states about a model class, which move with AutoGluon and change no result."""
+facts AutoGluon states about a model class, which move with AutoGluon and change no result. ``needs_validation``
+only refuses a pipeline without validation."""
 CONFIGS = 25
 """The configs from the default on whose hash a version freezes: as many as an arena runs per method."""
 VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")

@@ -302,9 +302,13 @@ def test_group_context_aggregates_all_rows_of_a_group_and_no_other_group():
     by = train.X.assign(g=train.groups, t=time).sort_values("t", kind="stable").groupby("g")
     assert np.allclose(out.X["a_mean"], by["a"].transform("mean").reindex(out.X.index), equal_nan=True)
     assert np.allclose(out.X["b_std"], by["b"].transform("std").reindex(out.X.index), equal_nan=True)
-    assert np.allclose(out.X["a_last"], by["a"].transform("last").reindex(out.X.index), equal_nan=True)
+    # the last value is the newest one, and among rows of one time the largest
+    frame = train.X.assign(g=train.groups, t=time, c_text=train.X["c"].astype("string"))
+    newest_a = frame.sort_values(["t", "a"], kind="stable").groupby("g")["a"].transform("last")
+    newest_c = frame.sort_values(["t", "c_text"], kind="stable").groupby("g")["c_text"].transform("last")
+    assert np.allclose(out.X["a_last"], newest_a.reindex(out.X.index), equal_nan=True)
     assert (out.X["c_nunique"] == by["c"].transform("nunique").reindex(out.X.index)).all()
-    assert (out.X["c_last"].astype(str) == by["c"].transform("last").reindex(out.X.index).astype(str)).all()
+    assert (out.X["c_last"].astype(str) == newest_c.reindex(out.X.index).astype(str)).all()
     # the rows of one group give the same output without the other groups
     rows = np.flatnonzero(train.groups.to_numpy() < 10)
     alone = fitted.transform(as_test(rows_of(train, rows))).X
@@ -574,3 +578,27 @@ def test_smiles_step_encodes_rows_without_a_molecule_to_missing_values():
     step = SmilesDescriptors()
     out = step.transform(pd.DataFrame({"mol": pd.Series([None, "not a molecule"], dtype="string")}))
     assert out.shape == (2, 217 + 166 + 1024) and out.isna().all().all()
+
+
+@pytest.mark.parametrize("past", [True, False])
+def test_no_group_aggregate_moves_with_the_order_of_rows_that_share_a_time(past):
+    from tabarena.pipeline.elements.features import NUMERIC_AGGREGATES, OTHER_AGGREGATES, TIME_KEY, UNIT_KEY, _aggregate
+
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(
+        {
+            UNIT_KEY: rng.integers(0, 5, 200),
+            TIME_KEY: rng.integers(0, 10, 200),  # about four rows of a unit share each time
+            "a": rng.normal(size=200),
+            "c": pd.Categorical(rng.choice(list("xyz"), 200)),
+        }
+    )
+    shuffled = X.iloc[rng.permutation(len(X))]
+    for col, aggregates in (("a", NUMERIC_AGGREGATES), ("c", OTHER_AGGREGATES)):
+        for aggregate in aggregates:
+            one = _aggregate(X, col, aggregate, past=past)
+            two = _aggregate(shuffled, col, aggregate, past=past).reindex(X.index)
+            if pd.api.types.is_numeric_dtype(one):
+                np.testing.assert_allclose(one.astype(float), two.astype(float), err_msg=f"{col} {aggregate}")
+            else:
+                assert one.astype(str).equals(two.astype(str)), f"{col} {aggregate}"

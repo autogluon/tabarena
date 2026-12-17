@@ -15,8 +15,17 @@ from tabarena.method import FitContext, MethodEntry, method_entry, register_meth
 from tabarena.pipeline import DEFAULT_PIPELINE, SYSTEM_PIPELINE
 from tabarena.run import Seeds, read_arrays, run_item
 from tabarena.run.machine import ENV_MEMORY, METHOD_MEMORY
+from tabarena.run.row_ids import RowIds
 from tabarena.systems import get_system_registry
-from tabarena.systems._method import DEFAULT_FIT_METRIC, RegisteredSystem, fit_scorer, handed_roles, system_method
+from tabarena.systems._method import (
+    DEFAULT_FIT_METRIC,
+    RegisteredSystem,
+    fit_scorer,
+    handed_folds,
+    handed_roles,
+    system_method,
+)
+from tests.tabarena.pipeline.toy import toy_train
 from tests.tabarena.run.helpers import toy_env, toy_frame, toy_item, toy_task
 
 FIT_ARGUMENTS = (
@@ -52,15 +61,19 @@ class RecordedSystem(ExternalSystemModel):
             columns=list(X.columns), metric=eval_metric.name, group_on=group, time_on=validation_metadata.time_on
         )
         seen.update(strength=self.strength, labels=y.to_numpy().copy(), rows=X.index.to_numpy().copy())
+        seen.update(fold_of=getattr(self, "fold_of", None), info=getattr(self, "task_info", None))
+        seen.update(roles=None if getattr(self, "fit_roles", None) is None else self.fit_roles.copy())
         type(self).seen = seen
-        self._model = _linear(given["problem_type"], self.strength).fit(X.drop(columns=self._no_feature), y)
+        self._model = _linear(given["problem_type"], self.strength).fit(
+            X.drop(columns=self._no_feature, errors="ignore"), y
+        )
         return self
 
     def _predict(self, X):
-        return pd.Series(self._model.predict(X.drop(columns=self._no_feature)), index=X.index)
+        return pd.Series(self._model.predict(X.drop(columns=self._no_feature, errors="ignore")), index=X.index)
 
     def _predict_proba(self, X):
-        proba = self._model.predict_proba(X.drop(columns=self._no_feature))
+        proba = self._model.predict_proba(X.drop(columns=self._no_feature, errors="ignore"))
         frame = pd.DataFrame(proba, index=X.index, columns=self._model.classes_)
         return frame[frame.columns[::-1]]  # another column order than the task's
 
@@ -107,8 +120,12 @@ def test_a_registered_system_runs_as_an_item(tmp_path, problem):
 
     # what the system was handed
     assert seen["columns"] == list(train.X.columns) == ["a", "b", "c"]
-    assert np.array_equal(seen["rows"], train.X.index.to_numpy())
-    assert np.array_equal(seen["labels"], train.y.to_numpy())
+    # the rows come in a random order under ids (tabarena.run.row_ids), each with its own label
+    ids = RowIds.draw(train.X.index, Seeds.derive(task.seed, 0, 0, 0).data)
+    assert sorted(seen["rows"]) == list(range(len(train))) and np.array_equal(seen["rows"], ids.ids)
+    assert np.array_equal(seen["labels"], train.y.loc[ids.names(seen["rows"])].to_numpy())
+    assert seen["fold_of"] is None, "rows that are exchangeable: the system's own folds"
+    assert seen["info"] == task.info and seen["roles"].index.equals(pd.Index(seen["rows"]))
     assert (seen["target_name"], seen["problem_type"], seen["strength"]) == ("y", problem, 2.0)
     assert seen["metric"] == fit_scorer(task.info).name
     assert seen["random_state"] == Seeds.derive(task.seed, 0, 0, 0).model
@@ -135,16 +152,50 @@ def test_a_registered_system_runs_as_an_item(tmp_path, problem):
     assert record.method_reported == {"api_version": "toy-1"}
 
 
-def test_the_group_columns_are_handed_over_by_name(tmp_path):
+class FoldTakingSystem(RecordedSystem):
+    uses_run_folds = True
+
+
+@pytest.mark.parametrize("context", ["none", "all_rows"])
+def test_a_system_gets_the_group_columns_where_a_row_may_read_its_group_and_the_run_folds_on_request(tmp_path, context):
+    register_method(
+        MethodEntry("FoldTakingSystem", system_method(FoldTakingSystem, name="FoldTakingSystem"), ({},)), replace=True
+    )
     rng = np.random.default_rng(0)
     frame = pd.DataFrame({"a": rng.normal(size=240), "g": np.repeat(np.arange(60), 4), "y": np.tile([0, 1, 1, 0], 60)})
-    task = toy_task(tmp_path, frame=frame, group="g")
+    task = toy_task(tmp_path, frame=frame, group="g", group_context=context)
+    ids = RowIds.draw(task.split(0, 0).train().X.index, Seeds.derive(task.seed, 0, 0, 0).data)
+
     record = run_item(toy_item(task, method="RecordedSystem"), env=toy_env(tmp_path), on_error="raise")
     assert record.status == "ok"
     seen = RecordedSystem.seen
-    assert seen["columns"] == ["a", "g"]
+    assert seen["columns"] == (["a"] if context == "none" else ["a", "g"])
     assert seen["group_on"] == "g"
     assert handed_roles(task.info)["group_labels"] == task.info.column_roles.group_labels
+    assert seen["fold_of"] is None, "a system makes its own folds unless it asks for the run's"
+    np.testing.assert_array_equal(seen["roles"]["g"].to_numpy(), frame["g"].to_numpy()[ids.names(seen["rows"])])
+
+    record = run_item(toy_item(task, method="FoldTakingSystem"), env=toy_env(tmp_path / "folds"), on_error="raise")
+    assert record.status == "ok"
+    fold_of = FoldTakingSystem.seen["fold_of"]
+    assert fold_of is not None and set(fold_of.index) == set(FoldTakingSystem.seen["rows"])
+    groups = frame["g"].to_numpy()[ids.names(fold_of.index)]
+    assert fold_of.groupby(groups).nunique().max() == 1, "every group in one fold"
+    assert len(set(fold_of)) > 1
+
+
+def test_the_folds_a_system_gets_are_the_default_folds_of_a_model_config():
+    from tabarena.pipeline import DefaultValidation
+
+    assert handed_folds(toy_train(300), seed=3) is None, "rows that are exchangeable: the system's own folds"
+    train = toy_train(900, time="numeric")
+    fold = handed_folds(train, seed=3)
+    np.testing.assert_array_equal(fold.to_numpy(), DefaultValidation()(train, seed=3).fold_of()[0])
+    by_time = fold.to_numpy()[np.argsort(train.time.to_numpy(), kind="stable")]
+    assert (np.diff(by_time) != 0).sum() == len(np.unique(by_time)) - 1, "blocks in time"
+    grouped = toy_train(600, groups=30)
+    fold = handed_folds(grouped, seed=3)
+    assert fold.groupby(grouped.groups.to_numpy()).nunique().max() == 1
 
 
 def test_the_system_is_cleaned_up_when_the_run_lets_go_of_it(tmp_path, registered):
@@ -286,6 +337,33 @@ def test_the_autogluon_system_runs_as_an_item(tmp_path, problem):
     reported = record.method_reported
     assert reported["preset"] == "medium_quality" and reported["n_models"] == sum(reported["models"].values())
     assert {"LightGBM", "XGBoost", "CatBoost", "WeightedEnsemble"} <= set(reported["models"]), reported
+
+
+@pytest.mark.models
+def test_the_autogluon_system_bags_on_the_folds_of_the_run_on_a_grouped_task(tmp_path, monkeypatch):
+    from autogluon.tabular import TabularPredictor
+
+    from tabarena.run import Budget
+    from tabarena.systems.autogluon.system import FOLD_COLUMN, AutoGluonSystemModel
+
+    given = {}
+    fit = TabularPredictor.fit
+
+    def noting(self, train_data, **kwargs):
+        groups = self._learner.groups
+        given.update(groups=groups, columns=list(train_data.columns), folds=train_data[groups].nunique())
+        return fit(self, train_data, **kwargs)
+
+    monkeypatch.setattr(TabularPredictor, "fit", noting)
+    method = system_method(AutoGluonSystemModel, name="AutoGluon_medium")
+    register_method(MethodEntry("AutoGluon_medium", method, ({"preset": "medium_quality"},)), replace=True)
+    frame = toy_frame(900)
+    frame["g"] = np.arange(len(frame)) % 90
+    task = toy_task(tmp_path, frame=frame, group="g")
+    budget = Budget(fit_s=240.0, predict_s=240.0, setup_s=120.0)
+    record = run_item(toy_item(task, method="AutoGluon_medium", budget=budget), env=toy_env(tmp_path), on_error="raise")
+    assert record.status == "ok" and np.isfinite(record.scores.test_error)
+    assert given["groups"] == FOLD_COLUMN and "g" not in given["columns"] and given["folds"] == 8
 
 
 def test_the_autogluon_system_reports_the_models_it_trained_by_family():

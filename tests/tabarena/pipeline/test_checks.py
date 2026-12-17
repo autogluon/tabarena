@@ -307,7 +307,8 @@ class _BadSplitter:
         folds = [Fold(np.sort(np.concatenate(parts[:i] + parts[i + 1 :])), np.sort(parts[i])) for i in range(4)]
         if self.fault == "overlap":
             folds[0] = Fold(folds[0].fit, np.sort(np.append(folds[0].validate[1:], folds[0].fit[0])))
-        return InnerSplits(tuple(folds), n_folds=4, n_rows=n)
+        blocks = self.fault == "ignores gap" and train.time is not None  # blocks in time, without the gap
+        return InnerSplits(tuple(folds), n_folds=4, n_rows=n, kind="blocked" if blocks else "kfold")
 
 
 @pytest.mark.parametrize(

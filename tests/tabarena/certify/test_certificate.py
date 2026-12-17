@@ -42,7 +42,9 @@ def test_the_fast_tier_of_an_honest_method_passes_and_records_its_properties(hon
         "outbound_calls": "pass",
         "element_suites": "skip",
         "fit_without_validation": "skip",
+        "own_split": "skip",
         "respects_groups": "pass",
+        "label_time": "pass",
     }
     assert certificate.properties() == {
         "fork_safe": True,

@@ -521,7 +521,7 @@ NUMERIC_AGGREGATES = ("mean", "std", "min", "max", "last")
 OTHER_AGGREGATES = ("count", "last", "nunique")
 
 
-@element("group_context", version=2)
+@element("group_context", version=3)
 @dataclass(frozen=True)
 class GroupContext(FeatureStep):
     """Aggregates over the rows of a row's group, as far as the task's grouping context allows.
@@ -530,7 +530,8 @@ class GroupContext(FeatureStep):
     ``past_rows``: the rows of the group up to the row's own time, itself and ties included. Numeric columns
     give mean, standard deviation, minimum, maximum and last value, other columns give count, last value and
     number of distinct values. The last value needs a time that orders the rows of a group: without one it would
-    be whichever row comes last in the call, so it is left out. The ``n_top`` aggregates with the largest variance on the train rows are kept
+    be whichever row comes last in the call, so it is left out. Among rows of one time the largest value is the
+    last, so the order of the rows in the call changes no aggregate. The ``n_top`` aggregates with the largest variance on the train rows are kept
     (no label is read), named ``<column>_<aggregate>``, next to the columns themselves.
     """
 
@@ -549,6 +550,12 @@ class GroupContext(FeatureStep):
         return read + min(self.n_top, len(NUMERIC_AGGREGATES) * read)
 
     def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> dict:
+        if getattr(info.column_roles, "group_time_of", None) == "label":
+            raise ValueError(
+                "The group time of this task dates the label, which is no input at prediction time: a row's group "
+                "rows would be ordered by a time the test rows do not have. The task needs the time a prediction "
+                "is made (grouping.prediction_time), which the task's column roles do not carry yet."
+            )
         past = info.grouping_context == "past_rows"
         if past and X[TIME_KEY].isna().all():
             raise ValueError("The grouping context past_rows needs a time that orders the rows of a group.")
@@ -574,8 +581,12 @@ class GroupContext(FeatureStep):
 
 def _aggregate(X: pd.DataFrame, col: str, aggregate: str, *, past: bool) -> pd.Series:
     """One aggregate of ``col`` over the rows of each row's unit, on the index of ``X``."""
-    order = np.lexsort((np.arange(len(X)), X[TIME_KEY].to_numpy())) if X[TIME_KEY].notna().any() else np.arange(len(X))
-    ordered = X.iloc[order]  # ``last`` is the newest row of the unit
+    if X[TIME_KEY].notna().any():
+        # ``last`` is the newest row of the unit, and among rows of one time the one with the largest value
+        order = np.lexsort((np.arange(len(X)), _value_rank(X[col]), X[TIME_KEY].to_numpy()))
+    else:
+        order = np.arange(len(X))
+    ordered = X.iloc[order]
     by = ordered.groupby(UNIT_KEY, sort=False, observed=True, dropna=False)[col]
     if not past:
         values = by.transform(aggregate)
@@ -584,6 +595,13 @@ def _aggregate(X: pd.DataFrame, col: str, aggregate: str, *, past: bool) -> pd.S
         ties = [ordered[UNIT_KEY], ordered[TIME_KEY]]  # rows of one unit at one time see each other
         values = values.groupby(ties, sort=False, observed=True, dropna=False).transform("last")
     return values.reindex(X.index)
+
+
+def _value_rank(column: pd.Series) -> np.ndarray:
+    """The order of the values of a column, missing values first; text and categories by their text."""
+    numeric = pd.api.types.is_numeric_dtype(column) and not pd.api.types.is_bool_dtype(column)
+    values = column if numeric else column.astype("string")
+    return values.rank(method="dense", na_option="top").to_numpy()
 
 
 def _running(ordered: pd.DataFrame, by: Any, col: str, aggregate: str) -> pd.Series:

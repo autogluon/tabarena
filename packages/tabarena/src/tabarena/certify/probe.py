@@ -24,6 +24,7 @@ from tabarena.method import FitContext, build, method_entry, settings_of
 from tabarena.pipeline import check_validation, hold_to_range
 from tabarena.pipeline.element import ref_of
 from tabarena.run import Budget, RunEnv, RunRecord, Seeds, WorkItem, read_arrays, read_record, run_item
+from tabarena.run.row_ids import RowIds, fit_on_opaque_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -154,6 +155,8 @@ class Direct:
     post: Any
     ctx: FitContext
     seconds: float
+    train_ids: RowIds | None = None
+    """The ids the train rows were handed under; the task scorer's calls in the fit name these."""
 
     def predict(self, rows: np.ndarray | None = None, *, final: bool = False) -> Predictions:
         """The prediction of test rows (positions into the test side; all by default), raw or after the kept
@@ -333,6 +336,7 @@ class Probe:
         rows: Callable[[int], np.ndarray] | None = None,
         scorer_log: Path | None = None,
         seeds: Callable[[Seeds], Seeds] | None = None,
+        pipeline: dict | None = None,
     ) -> Direct:
         """Fit the config on a train side with the steps of a run, and keep the fitted object.
 
@@ -342,11 +346,12 @@ class Probe:
             rows: Given the number of sampled train rows, the positions to fit on; all of them by default.
             scorer_log: A file the task scorer writes its calls to.
             seeds: A change to the seeds the split derives.
+            pipeline: Pipeline elements the fit replaces, by element name, as a run's ``pipeline`` does.
         """
         from tabarena.method.weights import pinned
 
         with pinned(self.own_settings.weights, self._hub()):  # the declared weights, read as an item reads them
-            return self._fit(task, fold=fold, rows=rows, scorer_log=scorer_log, seeds=seeds)
+            return self._fit(task, fold=fold, rows=rows, scorer_log=scorer_log, seeds=seeds, pipeline=pipeline)
 
     def _fit(
         self,
@@ -356,10 +361,12 @@ class Probe:
         rows: Callable[[int], np.ndarray] | None,
         scorer_log: Path | None,
         seeds: Callable[[Seeds], Seeds] | None,
+        pipeline: dict | None = None,
     ) -> Direct:
         started = time.perf_counter()
         split = task.split(0, fold)
-        method = build(self.method, self.config, self.study())
+        study = {**(self.study() or {}), **(pipeline or {})} or None
+        method = build(self.method, self.config, study)
         pipe = method.settings.pipeline
         drawn = Seeds.derive(task.seed, 0, fold, self.config)
         drawn = drawn if seeds is None else seeds(drawn)
@@ -373,8 +380,11 @@ class Probe:
         seen = train
         if scorer_log is not None:  # the method's calls are counted; the post-processing below scores uncounted
             seen = dataclasses.replace(train, scorer=CountingScorer.around(train.scorer, scorer_log))
-        fitted = hold_to_range(method.fit(seen, ctx=ctx), train)
+        # as a run hands them: in a random order under ids (the counting scorer logs the ids)
+        fitted, ids = fit_on_opaque_rows(lambda handed: method.fit(handed, ctx=ctx), seen, drawn.data)
+        fitted = hold_to_range(fitted, train)
         check_validation(fitted.validation, train)
         post = pipe.fit_post(fitted.validation, train, seed=drawn.data)
         fitted.prepare_predict()
-        return Direct(method, train, split.test(), steps, fitted, post, ctx, time.perf_counter() - started)
+        seconds = time.perf_counter() - started
+        return Direct(method, train, split.test(), steps, fitted, post, ctx, seconds, train_ids=ids)

@@ -64,6 +64,8 @@ class AgenticTabMModel(AbstractTorchModel):
     License: MIT
     """
 
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+
     ag_key = "TA-TABM-A"
     ag_name = "TA-TabM-A"
     ag_priority = 75

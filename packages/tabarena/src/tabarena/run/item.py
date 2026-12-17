@@ -49,6 +49,7 @@ from tabarena.run.recorder import (
     read_heartbeat,
     write_json,
 )
+from tabarena.run.row_ids import fit_on_opaque_rows
 from tabarena.run.sampled_test import SampleNotScoredError, sampled_rows
 from tabarena.run.seeds import Seeds
 
@@ -122,7 +123,8 @@ def run_item(
                     steps, train = pipe.features.fit_transform(train, cache=record.cache)
                     record.features(steps)
                 with record.timed("model"):
-                    fitted = hold_to_range(method.fit(train, ctx=ctx), train)
+                    fitted, _ = fit_on_opaque_rows(lambda handed: method.fit(handed, ctx=ctx), train, seeds.data)
+                    fitted = hold_to_range(fitted, train)
                 with record.timed("post", limit=budget.limit("post")):
                     _checked(fitted.validation, train)
                     post = pipe.fit_post(fitted.validation, train, seed=seeds.data)

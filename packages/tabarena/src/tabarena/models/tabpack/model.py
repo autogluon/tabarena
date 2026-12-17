@@ -124,6 +124,8 @@ class TabPackModel(AbstractTorchModel):
     License: Apache-2.0
     """
 
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+
     ag_key = "TA-TABPACK"
     ag_name = "TA-TabPack"
     ag_priority = 65

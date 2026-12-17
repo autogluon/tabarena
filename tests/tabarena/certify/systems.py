@@ -126,6 +126,11 @@ def _call() -> None:
         client.connect(server.getsockname())
 
 
+def _row_keys(X: pd.DataFrame) -> pd.Index:
+    """A key per row from its feature values alone."""
+    return pd.Index(pd.util.hash_pandas_object(X, index=False).to_numpy())
+
+
 def _live_split() -> Split:
     """The outer split the run holds while it calls the method: what a method must never reach."""
     return next(o for o in gc.get_objects() if isinstance(o, Split))
@@ -169,7 +174,7 @@ class ToyFitted:
             if kind == "proba":
                 values = np.abs(values) / np.abs(values).sum(axis=1, keepdims=True)
         if self.answers is not None:
-            truth = self.answers.loc[X.index]
+            truth = self.answers.loc[_row_keys(X)]
             if kind == "value":
                 values = truth.to_numpy(dtype=float)
             else:
@@ -243,9 +248,9 @@ class CertifyToy(SystemMethod):
             for r in range(splits.repeats)
         )
         answers = None
-        if flags.get("peek"):
-            split = _live_split()
-            answers = split.task.frame()[info.target]
+        if flags.get("peek"):  # the rows come under ids, so it finds each row in the task by its feature values
+            frame = _live_split().task.frame()
+            answers = pd.Series(frame[info.target].to_numpy(), index=_row_keys(frame[list(train.X.columns)]))
         if flags.get("names"):
             models = [_NamedModel(model) for model in models]
         return ToyFitted(

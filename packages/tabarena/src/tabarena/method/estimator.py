@@ -143,8 +143,11 @@ class TabArenaEstimator:
         prepared = self._prepare(X, y, groups, time, sample_weight, classes, outer, column_roles)
         frame, method, seeds, ctx, steps, train = prepared
         from tabarena.pipeline import check_validation, hold_to_range
+        from tabarena.run.row_ids import fit_on_opaque_rows
 
-        fitted = hold_to_range(method.fit(train, ctx=ctx), train)
+        # as a run hands them: in a random order under ids, so the estimator predicts what a run predicts
+        fitted, _ = fit_on_opaque_rows(lambda handed: method.fit(handed, ctx=ctx), train, seeds.data)
+        fitted = hold_to_range(fitted, train)
         check_validation(fitted.validation, train)
         post = method.settings.pipeline.fit_post(fitted.validation, train, seed=seeds.data)
         fitted.prepare_predict()
@@ -263,7 +266,7 @@ class TabArenaEstimator:
         from tabarena.method.autogluon import AutoGluonMethod
 
         prepared = self._prepare(X, y, groups, time, sample_weight, classes, outer, column_roles)
-        frame, method, _seeds, ctx, steps, train = prepared
+        frame, method, seeds, ctx, steps, train = prepared
         if not isinstance(method, AutoGluonMethod):
             raise TypeError(f"{self.method} is a system: it is no AutoGluon model, so it has no AutoGluon arguments.")
         role_columns = dict(self._role_columns)
@@ -275,4 +278,7 @@ class TabArenaEstimator:
                     rows[role_columns[role]] = np.asarray(values)
             return steps.transform(frame.test(rows)).X
 
-        return dataclasses.replace(method.arguments(train, ctx=ctx), prepare=prepare)
+        from tabarena.run.row_ids import RowIds
+
+        handed = RowIds.draw(train.X.index, seeds.data).hand(train)  # the rows in the order the fit gets them
+        return dataclasses.replace(method.arguments(handed, ctx=ctx), prepare=prepare)

@@ -10,9 +10,17 @@ What the system is handed:
 
 * The feature columns as the container has them, and the task's group columns under their names. A time column is
   in the frame when it dates the features. A time that dates the label, the unit and entity keys and the weights are
-  left out, because this interface cannot hand a column to the fit alone.
-* The labels as stored, and ``validation_metadata`` with the target's name and the group and time columns of the
-  frame.
+  in no frame, as a prediction frame cannot have them; the fit gets them in ``fit_roles``.
+* The group columns only under a grouping context that lets a row read rows of its group (``all_rows``,
+  ``past_rows``). Under ``none`` neither the fit frame nor the prediction frame has them.
+* For its own validation, ``task_info`` (the task's ``TaskInfo``, every column role included) and ``fit_roles``
+  (the role columns of the fit rows, a time that dates the label, units, entities and weights included) on the
+  system for the length of the fit.
+* Only when the system class sets ``uses_run_folds = True``: the run's default inner folds as ``fold_of`` for the
+  length of the fit, a fold number per handed row (:func:`handed_folds`), on a task whose rows are not
+  exchangeable (groups, a time, entities). They keep groups apart and follow the time of the label.
+* The labels as stored, and ``validation_metadata`` with the target's name, the group and time columns of the
+  frame and the task's ``grouping_context``.
 * An AutoGluon scorer with the name of the task metric (:func:`fit_scorer`). It scores rows without the task's
   weights and scoring units; the test score of the run is the task scorer's either way.
 * The task's own scorer, bound to the handed rows, as ``task_scorer`` on the system for the length of the fit. A
@@ -72,15 +80,41 @@ def handed_roles(info: TaskInfo) -> dict[str, Any]:
         "target_name": info.target,
         "group_on": None if not group else (group[0] if len(group) == 1 else group),
         "group_labels": roles.group_labels if group else None,
+        "grouping_context": info.grouping_context if group else None,
         "time_on": roles.time if roles.time_of == "features" else None,
         "group_time_on": roles.group_time if group and roles.group_time_of == "features" else None,
     }
 
 
 def _frame(X: pd.DataFrame, roles: pd.DataFrame, info: TaskInfo) -> pd.DataFrame:
-    """The features and the group columns in one frame that the system may edit."""
+    """The features and the group columns in one frame that the system may edit; under the grouping context
+    ``none`` the features alone.
+    """
+    if info.grouping_context == "none":
+        return X.copy()
     added = [name for name in info.column_roles.group if name not in X.columns and name in roles.columns]
     return pd.concat([X, roles[added]], axis=1) if added else X.copy()
+
+
+def handed_folds(train: TrainData, *, seed: int) -> pd.Series | None:
+    """The run's default inner folds of a task whose rows are not exchangeable, as a fold number per row.
+
+    The folds are the ones a model config gets from :class:`~tabarena.pipeline.DefaultValidation` with the same
+    seed: groups apart, blocks in time, entities apart. A row the folds leave out (no time, a class too rare to
+    validate) gets a fold in turn, as a system's folds put every row in one.
+
+    Returns:
+        The fold per row of ``train``, or ``None`` for a task without groups, time and entities.
+    """
+    if train.groups is None and train.time is None and train.entities is None:
+        return None
+    from tabarena.pipeline import DefaultValidation
+
+    splits = DefaultValidation()(train, seed=seed)
+    fold = np.asarray(splits.fold_of()[0]).copy()
+    missing = fold < 0
+    fold[missing] = np.arange(int(missing.sum())) % splits.n_folds
+    return pd.Series(fold, index=train.X.index, name="fold")
 
 
 def _aligned(out: Any, index: pd.Index) -> Any:
@@ -177,6 +211,9 @@ class RegisteredSystem(SystemMethod):
             **self.hyperparameters,
         )
         system.task_scorer = held_scorer(train.scorer, train)
+        system.task_info, system.fit_roles = info, train.roles
+        uses_folds = getattr(self.system_cls, "uses_run_folds", False)
+        system.fold_of = handed_folds(train, seed=int(ctx.seeds.data)) if uses_folds else None
         try:
             system._fit_system(
                 _frame(train.X, train.roles, info),
@@ -192,7 +229,7 @@ class RegisteredSystem(SystemMethod):
                 random_state=int(ctx.seeds.model),
             )
         finally:
-            system.task_scorer = None  # the fitted system keeps no rows
+            system.task_scorer = system.fold_of = system.fit_roles = None  # the fitted system keeps no rows
         report = FitReport(
             model_type=self.settings.name or self.system_cls.__name__,
             hyperparameters=dict(self.hyperparameters),

@@ -3,11 +3,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "f7129297fadf82cf",
+   "fingerprint": "12e191cb6d9b5422",
    "frozen": {
     "configs": {
      "count": 2,
@@ -57,7 +57,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -83,8 +83,8 @@
      "weights": []
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-17",
+   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds",
    "version": "1"
   }
  ]

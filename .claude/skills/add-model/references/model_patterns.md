@@ -532,6 +532,18 @@ checks all of this on a toy whose groups carry signal, with the steps of a run:
 changing rows of other groups, its own other rows under `none`, its later rows under `past_rows`, the
 same rows in another order, and the test groups renamed, and fails on a move above 0.01.
 
+Temporal tasks and validation (TabArena-v0.2). The run hands a model its rows in a seeded random order,
+named by ids that carry no order (`tabarena/run/row_ids.py`), so neither the index nor the row order tells
+the time of a row. A time that dates the label is in `train.time` and never in the test rows; certify's
+`label_time` gate fits the model on such a task. The default inner splits of a temporal task are blocks in
+time. A model may validate otherwise, random folds included, through its own validation element: it is its
+choice, and the record states the kind. Most runs give a model no
+validation rows. A library that then holds out a random part of its training rows for early stopping
+ignores the task's groups and time; its wrapper sets the class attribute `needs_validation = True`
+(`# without X_val the fit holds out a random third of the training rows`, as TabM and ModernNCA do), and
+the run refuses a pipeline without validation for it. Certify's `own_split` gate fits a model that does
+not state it under `NoValidation` and fails when the AutoGluon or scikit-learn split helpers are called.
+
 Transductive learning is an interesting direction, and we would like to support it in a separate
 benchmark in the future. TabArena-v0.2 will include tests that check for this behavior, so model
 developers can spot it early.

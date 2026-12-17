@@ -185,9 +185,18 @@ A system receives the group and time columns of a grouped task (`test.groups`, `
 task's grouping context in `test.info.grouping_context`. It may read the rows of a row's own group
 only as that context allows (`none`: no other row; `all_rows`: the group's rows in the same call;
 `past_rows`: the group's rows up to the row's time), never rows of other groups, never the order of the
-rows in the call, and never the group names as a feature; its own validation splits keep a group on one
-side. Certify's fast tier checks this with the `respects_groups` gate (add-model's
-`references/model_patterns.md`, item 6, the paragraph on grouped tasks).
+rows in the call, and never the group names as a feature. Under `none` the frames a registered system
+gets have no group columns at all. Certify's fast tier checks this with the `respects_groups` gate
+(add-model's `references/model_patterns.md`, item 6, the paragraph on grouped tasks).
+
+The run hands every method its rows in a seeded random order, named by ids that carry no order
+(`tabarena/run/row_ids.py`), and maps what comes back to the row positions. A system therefore reads no
+time from the index or the row order. A system validates as it chooses. For that, a registered system gets
+`self.task_info` (every column role) and `self.fit_roles` (the role columns of the fit rows, a time that
+dates the label, units, entities and weights included) for the length of `_fit_system`. A system that
+would rather validate on the run's own inner folds sets `uses_run_folds = True` and then gets
+`self.fold_of`, one fold number per row of `X` on a task with groups, a time or entities. The AutoGluon
+system does, because AutoGluon's `groups` option makes one fold per group.
 
 For a hosted API, add the offline audit (Step 1b) to the verification and paste its request outline
 into the PR.

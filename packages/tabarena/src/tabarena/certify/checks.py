@@ -7,6 +7,7 @@ method's own noise, the distance between two identical runs, is the yardstick of
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pickle
 import statistics
@@ -42,7 +43,7 @@ from tabarena.pipeline import (
 from tabarena.run import Budget, deadline
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from data_foundry.task import Task
 
@@ -329,8 +330,9 @@ def metric_in_fit(s: Session) -> Verdict:
         pooled.append(set(index[(fold_of >= 0).any(axis=0)].tolist()))
     per_child = [0] * len(children)
     elsewhere = 0
+    named = direct.train_ids.names if direct.train_ids is not None else np.asarray
     for call in calls:
-        rows = set(call["rows"])
+        rows = set(named(call["rows"]).tolist())
         child = next((k for k, side in enumerate(children) if rows <= side), None)
         if child is not None:
             per_child[child] += 1
@@ -633,6 +635,88 @@ def fit_without_validation(s: Session) -> Verdict:
     return Verdict("pass", detail=detail, note=note)
 
 
+SPLIT_FUNCTIONS = (
+    ("autogluon.core.utils", "generate_train_test_split"),
+    ("autogluon.core.utils.utils", "generate_train_test_split"),
+    ("sklearn.model_selection", "train_test_split"),
+    ("sklearn.model_selection._split", "train_test_split"),
+)
+"""The functions a model calls to hold out rows of its own; a call to one in a fit without validation is recorded."""
+
+
+@contextlib.contextmanager
+def _split_calls() -> Iterator[list[str]]:
+    """The callers of :data:`SPLIT_FUNCTIONS` while the block runs, as ``file:line`` of the frame that called."""
+    import importlib
+
+    calls: list[str] = []
+    patched = []
+    for module_name, name in SPLIT_FUNCTIONS:
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        original = getattr(module, name, None)
+        if original is None:
+            continue
+
+        def watched(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            caller = traceback.extract_stack(limit=3)[0]
+            calls.append(f"{caller.filename}:{caller.lineno}")
+            return _original(*args, **kwargs)
+
+        setattr(module, name, watched)
+        patched.append((module, name, original))
+    try:
+        yield calls
+    finally:
+        for module, name, original in patched:
+            setattr(module, name, original)
+
+
+def own_split(s: Session) -> Verdict:
+    """A model that does not state ``needs_validation`` holds out no rows of its own in a fit without validation.
+
+    The run gives most methods no validation rows. A model that then splits a random hold-out off its training
+    rows for early stopping ignores the task's groups and time. Such a model states ``needs_validation`` and is
+    never run without validation; one that does not is fit here under ``NoValidation`` while the split functions
+    models use are watched (:data:`SPLIT_FUNCTIONS`). A split inside a library's own code is not seen.
+    """
+    if s.probe.entry.kind == "system":
+        return Verdict("skip", note="a system makes its own folds; it keeps groups apart in them as it states.")
+    if s.settings.needs_validation:
+        return Verdict("skip", note="the method states needs_validation and is never run without validation.")
+    from tabarena.pipeline import NoValidation
+
+    with _split_calls() as calls:
+        s.probe.fit(s.base(s.first), pipeline={"validation": NoValidation()})
+    detail = {"calls": sorted(set(calls))}
+    if calls:
+        note = f"a fit without validation holds out rows of its own at {sorted(set(calls))}: state needs_validation."
+        return Verdict("fail", detail=detail, note=note)
+    return Verdict("pass", detail=detail)
+
+
+def label_time(s: Session) -> Verdict:
+    """On a task whose time dates the label, a method fits with the time in its train rows only and predicts test
+    rows that come without it. The detail states the kind of its inner splits, which is the method's choice.
+    """
+    if "regression" not in s.problems:
+        return Verdict("skip", note="the toy task of a time that dates the label is a regression task.")
+    frame, problem, options = toys.case_frames()["label_time"]
+    task = s.task("label_time", lambda: frame, problem, **options)
+    try:
+        direct = s.probe.fit(task)
+        values = np.asarray(direct.predict().values, dtype=np.float64)
+    except ValueError as error:
+        return Verdict("fail", detail={"error": str(error)[:400]}, note=f"the fit is refused: {error}"[:300])
+    validation = direct.fitted.validation
+    detail = {"validation": None if validation is None else validation.kind, "rows": len(values)}
+    if not np.isfinite(values).all():
+        return Verdict("fail", detail=detail, note="the predictions of rows without a time are not all finite.")
+    return Verdict("pass", detail=detail)
+
+
 # -------------------------------------------------------------------------------------------- fast properties
 def forked_start(s: Session) -> Verdict:
     """``fork_safe``: an item in a fork of a process that has only imported predicts like one in a fresh process."""
@@ -719,10 +803,30 @@ def _contrast(direct: Direct, rows: np.ndarray, context_a: np.ndarray, context_b
 
 
 def _relabelled(direct: Direct) -> Direct:
-    """The fit with other names for the test groups: the same rows in the same groups."""
-    groups = direct.test.groups
+    """The fit with other names for the test groups: the same rows in the same groups.
+
+    The names change in the group key and in the group columns of the roles, which a system reads.
+    """
+    test = direct.test
+    groups = test.groups
     names = {g: f"renamed_{k}" for k, g in enumerate(pd.unique(groups))}
-    return dataclasses.replace(direct, test=dataclasses.replace(direct.test, groups=groups.map(names)))
+    roles = test.roles
+    on = [c for c in test.info.column_roles.group if roles is not None and c in roles.columns]
+    if on:
+        roles = roles.copy()
+        for col in on:
+            values = roles[col]
+            roles[col] = values.map({v: f"renamed_{col}_{k}" for k, v in enumerate(pd.unique(values))})
+    return dataclasses.replace(direct, test=dataclasses.replace(test, groups=groups.map(names), roles=roles))
+
+
+def _renamed_groups(frame: pd.DataFrame, on: str) -> pd.DataFrame:
+    """``frame`` with the names of its groups permuted among themselves: the same rows in the same groups, in the
+    same order of first appearance.
+    """
+    names = pd.unique(frame[on])
+    moved = dict(zip(names, np.random.default_rng(toys.SEED).permutation(names), strict=True))
+    return frame.assign(**{on: frame[on].map(moved)})
 
 
 def groups(s: Session) -> Verdict:
@@ -735,7 +839,11 @@ def groups(s: Session) -> Verdict:
     - ``own_group`` (``none``): half of a group next to its other half, and next to as many rows of other groups.
     - ``later_rows`` (``past_rows``): the early rows of a group next to its later rows, and next to as many rows
       of other groups.
-    - ``group_names``: the test groups renamed.
+    - ``group_names``: the test groups renamed, in the group key and in the group columns a system reads.
+    - ``fit_group_names`` (``none``): a fit on the same rows with the group names permuted, against a second fit
+      on the original names. A model or system that takes a group name as a feature moves.
+
+    The grouped toys cover two rows at each step under ``past_rows`` and a group named by two columns.
 
     Each must leave the predictions in place beyond their order noise and :data:`GROUP_FLOOR`: rows of other
     groups, and under ``none`` every other row, under ``past_rows`` every later row, are not the model's to read.
@@ -745,9 +853,10 @@ def groups(s: Session) -> Verdict:
     rng = np.random.default_rng(toys.SEED)
     detail: dict[str, Any] = {"problem": problem}
     failed: list[str] = []
-    for context in toys.GROUP_CONTEXTS:
-        frame, roles = toys.grouped_case(problem, context)
-        task = s.task(f"toy_{problem}_groups_{context}", lambda f=frame: f, problem, **roles)
+    for context, columns in toys.GROUP_CASES:
+        frame, roles = toys.grouped_case(problem, context, columns=columns)
+        case = context if columns == 1 else f"{context}_{columns}_columns"
+        task = s.task(f"toy_{problem}_groups_{case}", lambda f=frame: f, problem, **roles)
         direct = s.probe.fit(task)
         group = direct.test.groups.to_numpy()
         step = direct.test.time.to_numpy() if context == "past_rows" else None
@@ -768,16 +877,22 @@ def groups(s: Session) -> Verdict:
         full = direct.predict()
         renamed = _relabelled(direct).predict()
         gaps["group_names"] = [(distance(full, renamed), distance(full, direct.predict(np.arange(len(group))[::-1])))]
+        if context == "none":
+            other = s.task(
+                f"toy_{problem}_groups_{case}_renamed", lambda f=frame: _renamed_groups(f, toys.GROUP), problem, **roles
+            )
+            again = distance(full, s.probe.fit(task).predict())
+            gaps["fit_group_names"] = [(distance(full, s.probe.fit(other).predict()), again)]
         found = {}
         order = max(p[1] for pairs in gaps.values() for p in pairs)
         if order > GROUP_FLOOR:  # the same rows in another order: a feature or a model that reads the row order
-            failed.append(f"{context}/row_order")
+            failed.append(f"{case}/row_order")
         for name, pairs in gaps.items():
             gap, noise = max(p[0] for p in pairs), max(p[1] for p in pairs)
             found[name] = {"distance": gap, "order_noise": noise}
             if moved(gap, noise, floor=GROUP_FLOOR):
-                failed.append(f"{context}/{name}")
-        detail[context] = found
+                failed.append(f"{case}/{name}")
+        detail[case] = found
     if failed:
         return Verdict("fail", detail=detail, note=f"predictions read rows the grouping context withholds: {failed}.")
     return Verdict("pass", detail=detail)
@@ -962,7 +1077,9 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check("fork_safe", "property", "fast", forked_start, "a forked item predicts like a fresh one"),
     Check("seed_sensitive", "property", "fast", seed, "the model seed changes predictions"),
+    Check("own_split", "gate", "fast", own_split, "a fit without validation holds out no rows of its own"),
     Check("respects_groups", "gate", "fast", groups, "a prediction reads only the rows its grouping context allows"),
+    Check("label_time", "gate", "fast", label_time, "a time that dates the label: test rows come without it"),
     Check("predicts_rows_jointly", "property", "fast", joint_prediction, "a prediction depends on its batch"),
     Check("uses_column_names", "property", "fast", column_names, "column names or order change predictions"),
     Check("time_limit", "gate", "large", time_limit, "a short budget ends the fit in time"),
