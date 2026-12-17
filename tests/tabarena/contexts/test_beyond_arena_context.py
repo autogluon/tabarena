@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tabarena.contexts import BeyondArenaContext
+from tabarena.contexts.beyondarena.methods import BEYONDARENA_GROUPLAST_SUITE
 
 
 @pytest.fixture(scope="module")
@@ -46,29 +47,10 @@ class TestPresets:
         ctx = BeyondArenaContext()
         method_names = {m.method for m in ctx.method_metadata_collection.method_metadata_lst}
         assert {"LinearModel", "RandomForest", "CatBoost", "TA-TabM", "TA-TabPFN-2.6", "TA-TabPFN-3.5"} <= method_names
-        # The hosted baselines share one suite; the 2026-09-22 foundation-model run, the 2026-09-24 Linear rerun,
-        # the 2026-10-06 Kumo Tabular run, the 2026-10-28 TabM fix, the 2026-11-08 TabPack run, the 2026-11-09 Seldon
-        # run, the 2026-11-12 LimiX-2-1016 run, the 2026-11-19 TabPFN-3.5-Thinking (max) run, the 2026-11-24 TabAbax
-        # run, the 2026-11-26 Causilo 1.5 run, the 2026-11-30 iLTM run and the 2026-12-04 FirePFN run are their own.
+        # The group-feature fix rerun (issue #800) moved every roster method to one suite: its hosted results with the
+        # four affected tasks replaced by the rerun.
         suites = {m.suite for m in ctx.method_metadata_collection.method_metadata_lst}
-        assert suites == {
-            "beyond_iid_benchmark_2026",
-            "beyondarena-2026-09-22",
-            "beyondarena-2026-09-24",
-            "beyondarena-2026-10-06",
-            "beyondarena-2026-10-28",
-            "beyondarena-2026-11-08",
-            "beyondarena-2026-11-09",
-            "beyondarena-2026-11-12",
-            "beyondarena-2026-11-19",
-            "beyondarena-2026-11-24",
-            "beyondarena-2026-11-26",
-            "beyondarena-2026-11-30",
-            "beyondarena-2026-12-01",
-            "beyondarena-2026-12-05",
-            "beyondarena-2026-12-07",
-            "beyondarena-2026-12-08",
-        }
+        assert suites == {BEYONDARENA_GROUPLAST_SUITE}
         assert len(ctx.task_metadata_collection) > 0
 
     def test_only_beyondarena_preset_supported(self):

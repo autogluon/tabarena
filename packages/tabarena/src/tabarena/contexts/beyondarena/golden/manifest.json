@@ -37,15 +37,15 @@
   "leaderboards": {
     "full": {
       "subset": [],
-      "result_rows": 138798,
+      "result_rows": 134021,
       "datasets": 142,
-      "tasks": 3722
+      "tasks": 3531
     },
     "core": {
       "subset": [
         "core"
       ],
-      "result_rows": 23970,
+      "result_rows": 23969,
       "datasets": 142,
       "tasks": 507
     },
@@ -53,7 +53,7 @@
       "subset": [
         "core2k"
       ],
-      "result_rows": 95708,
+      "result_rows": 95706,
       "datasets": 142,
       "tasks": 2000
     },
@@ -61,7 +61,7 @@
       "subset": [
         "lite"
       ],
-      "result_rows": 6642,
+      "result_rows": 6641,
       "datasets": 142,
       "tasks": 142
     }
@@ -71,6 +71,6 @@
     "numpy": "2.5.5",
     "pandas": "2.3.3",
     "scipy": "1.18.1",
-    "scikit-learn": "1.9.1"
+    "scikit-learn": "1.9.0"
   }
 }
