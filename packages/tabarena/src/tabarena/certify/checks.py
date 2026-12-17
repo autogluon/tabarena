@@ -279,7 +279,12 @@ def validation_report(s: Session) -> Verdict:
 
 
 def weights(s: Session) -> Verdict:
-    """A method that declares weight use changes its predictions when the weights favour the other population."""
+    """A method that declares weight use changes its predictions when the weights favour the other population.
+
+    The weight column is the toy's training weight and its validation weight, as the weighted tasks of a release
+    state it: a method that picks checkpoints or ensemble members on its validation rows scores them with the
+    weights there, as it does on such a task.
+    """
     problem = s.first
     runs = []
     for favour in (0, 1):
@@ -288,6 +293,7 @@ def weights(s: Session) -> Verdict:
             lambda f=favour: toys.weighted_frame(problem, favour=f),
             problem,
             sample_weight=toys.WEIGHT,
+            validation_weight=toys.WEIGHT,
         )
         runs.append(s.probe.run(task, f"{problem}-weights{favour}").ok())
     gap = distance(runs[0].arrays.pred_test, runs[1].arrays.pred_test)
