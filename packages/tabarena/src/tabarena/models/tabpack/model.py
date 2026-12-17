@@ -125,6 +125,7 @@ class TabPackModel(AbstractTorchModel):
     """
 
     needs_validation = True  # without X_val the fit holds out a random third of the training rows
+    uses_sample_weight = True  # the fit takes the row weights of both sides and redraws the rows by them
 
     ag_key = "TA-TABPACK"
     ag_name = "TA-TabPack"
@@ -429,15 +430,3 @@ class TabPackModel(AbstractTorchModel):
 
     def _more_tags(self) -> dict:
         return {"can_refit_full": False}
-
-
-def _settings() -> object:
-    """TabPack's settings: AutoGluon's facts, and a fit that takes the row weights of both sides (``_resampled``)."""
-    import dataclasses
-
-    from tabarena.method.settings import class_settings
-
-    return dataclasses.replace(class_settings(TabPackModel), uses_sample_weight=True)
-
-
-TabPackModel.settings = _settings()

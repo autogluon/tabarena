@@ -71,7 +71,8 @@ class MethodSettings(ModelSpec):
     physical_cores_only: bool = True
     seed_param: str | None = "random_state"
     uses_sample_weight: bool = False
-    """Whether the fit takes a sample weight. Without it, the weighting element resamples the rows."""
+    """Whether the fit takes a sample weight. Without it, the weighting element resamples the rows. A model class
+    that takes them although AutoGluon does not know it states ``uses_sample_weight = True``."""
     concurrency: int = 1
     """API methods: calls the provider allows at once."""
     fit_metric: str | None = "task"
@@ -267,6 +268,8 @@ def class_settings(method_cls: type) -> MethodSettings:
         extra["pipeline"] = pipeline
     if _stated(method_cls, "needs_validation"):
         extra["needs_validation"] = True
+    if _stated(method_cls, "uses_sample_weight"):
+        extra["uses_sample_weight"] = True
     fallbacks = _stated(method_cls, "fallbacks")
     if fallbacks:
         extra["fallbacks"] = tuple(dict(step) for step in fallbacks)
