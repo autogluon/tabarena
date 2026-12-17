@@ -15,6 +15,7 @@ tabarena run and this Beyond re-run.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
 from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL
@@ -368,7 +369,8 @@ beyond_lightpfn_2_metadata = lightpfn_2_descriptor.method_metadata(
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-08", "date": "2026-12-08", "verified": True},
 )
 
-beyond_method_metadata_lst: list[MethodMetadata] = [
+# The roster as hosted before the group-feature fix below.
+_beyond_method_metadata_before_grouplast_lst: list[MethodMetadata] = [
     # Systems: TabPFN-3.5-Thinking at effort max, run 2026-11-19 with the 8 h time limit for systems
     # (`beyondarena_tabpfn35thinking_core2k_19112026` in BENCHMARK_LOG.md)
     tabpfn_3_5_thinking_max_metadata,
@@ -416,6 +418,27 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     beyond_lightpfn_2_metadata,
 ]
 
+# -- Group-feature fix rerun, 2026-12-17 (`beyondarena_grouplast_17122026` in BENCHMARK_LOG.md, issue #800) -------
+# The default group features computed `last` without a time column to order a group's rows, so its value depended on
+# the order of the shuffled test rows. Four core2k tasks group their rows without a time column
+# (mice_protein_trisomy_discriminant, musk, micro_mass, pancreatic_cancer_mouse_detection, 49 splits); every roster
+# method ran their core2k splits again with the fix, with the configs of its hosted suite. Per method:
+# `BEYONDARENA_GROUPLAST_RERUN_SUITE` holds the rerun alone (with raw results), `BEYONDARENA_GROUPLAST_SUITE` the
+# hosted suite with every split of the four tasks replaced by the rerun (processed and results tiers, no raw tier).
+BEYONDARENA_GROUPLAST_SUITE = "beyondarena-2026-12-17"
+BEYONDARENA_GROUPLAST_RERUN_SUITE = "beyondarena-2026-12-17-grouplast"
+
+
+def with_grouplast_fix(method_metadata: MethodMetadata, *, rerun_only: bool = False) -> MethodMetadata:
+    """``method_metadata`` with the four tasks of the group-feature fix rerun replaced (or the rerun alone)."""
+    suite = BEYONDARENA_GROUPLAST_RERUN_SUITE if rerun_only else BEYONDARENA_GROUPLAST_SUITE
+    return dataclasses.replace(method_metadata, suite=suite, date="2026-12-17", has_raw=rerun_only)
+
+
+beyond_method_metadata_lst: list[MethodMetadata] = [
+    with_grouplast_fix(m) for m in _beyond_method_metadata_before_grouplast_lst
+]
+
 beyond_method_metadata_collection = MethodMetadataCollection(
     method_metadata_lst=beyond_method_metadata_lst,
 )
@@ -427,6 +450,9 @@ beyond_methods_superseded: list[MethodMetadata] = [
     beyond_tabm_metadata,  # the merged suite beyondarena-2026-10-28 replaced it
     beyond_tabm_2026_10_rerun_metadata,  # the rerun alone (14 datasets, with raw), merged into beyondarena-2026-10-28
     beyond_limix2_metadata,  # the #648 checkpoint, with its leakage warning; LimiX-2-1016 replaced it
+    # The group-feature fix rerun replaced every roster entry: the suites as hosted before it, and the rerun alone.
+    *_beyond_method_metadata_before_grouplast_lst,
+    *(with_grouplast_fix(m, rerun_only=True) for m in _beyond_method_metadata_before_grouplast_lst),
 ]
 
 # The roster plus every superseded variant: all hosted BeyondArena results.

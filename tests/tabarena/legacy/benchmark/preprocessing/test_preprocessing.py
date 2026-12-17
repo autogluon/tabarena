@@ -1790,14 +1790,14 @@ class TestGroupAggregationFeatureGenerator:
         X, y = _make_grouped_df()
         gen = GroupAggregationFeatureGenerator(group_col="gid", n_top_features=100)
         X_out, _ = gen._fit_transform(X.copy(), y)
-        for agg in ("mean", "std", "min", "max", "last"):
+        for agg in ("mean", "std", "min", "max"):
             assert f"num_a_{agg}" in X_out.columns or f"num_b_{agg}" in X_out.columns
 
     def test_categorical_agg_features_created(self):
         X, y = _make_grouped_df()
         gen = GroupAggregationFeatureGenerator(group_col="gid", n_top_features=100)
         X_out, _ = gen._fit_transform(X.copy(), y)
-        for agg in ("count", "last", "nunique"):
+        for agg in ("count", "nunique"):
             assert f"cat_c_{agg}" in X_out.columns
 
     def test_all_possible_aggs_generated_when_budget_large(self):
@@ -1805,11 +1805,30 @@ class TestGroupAggregationFeatureGenerator:
         X, y = _make_grouped_df()
         gen = GroupAggregationFeatureGenerator(group_col="gid", n_top_features=200)
         X_out, _ = gen._fit_transform(X.copy(), y)
-        expected_num = {f"{c}_{a}" for c in ("num_a", "num_b") for a in ("mean", "std", "min", "max", "last")}
-        expected_cat = {f"cat_c_{a}" for a in ("count", "last", "nunique")}
+        expected_num = {f"{c}_{a}" for c in ("num_a", "num_b") for a in ("mean", "std", "min", "max")}
+        expected_cat = {f"cat_c_{a}" for a in ("count", "nunique")}
         expected = expected_num | expected_cat
         agg_cols = set(X_out.columns) - {"num_a", "num_b", "cat_c"}
         assert expected == agg_cols
+
+    def test_no_last_without_group_time_on(self):
+        """Without a time column `last` is never generated: it would depend on the row order."""
+        X, y = _make_grouped_df()
+        gen = GroupAggregationFeatureGenerator(group_col="gid", n_top_features=200)
+        X_out, meta = gen._fit_transform(X.copy(), y)
+        assert not [c for c in X_out.columns if c.endswith("_last")]
+        assert not [c for c in meta[GROUP_INDEX_FEATURES] if c.endswith("_last")]
+
+    def test_transform_independent_of_test_row_order(self):
+        """Shuffling the test rows does not change any row's features (issue #800)."""
+        X = pd.DataFrame({"gid": np.repeat([0, 1, 2], 4), "x": np.arange(12.0)})
+        gen = GroupAggregationFeatureGenerator(group_col="gid", n_top_features=200)
+        gen.fit_transform(X, pd.Series(np.repeat([0, 1, 0], 4)))
+        X_test = X.assign(gid=X["gid"] + 10)
+        expected = gen.transform(X_test)
+        for seed in (0, 1, 2):
+            shuffled = X_test.iloc[np.random.default_rng(seed).permutation(len(X_test))]
+            pd.testing.assert_frame_equal(gen.transform(shuffled).sort_index(), expected)
 
     # ------------------------------------------------------------------
     # Variance-based selection
@@ -1982,8 +2001,8 @@ class TestGroupAggregationFeatureGenerator:
         X, y = _make_grouped_df()
         gen = GroupAggregationFeatureGenerator(group_col="gid", n_top_features=500)
         _, meta = gen._fit_transform(X.copy(), y)
-        # 2 numeric cols × 5 aggs + 1 cat col × 3 aggs = 13
-        assert len(meta[GROUP_INDEX_FEATURES]) == 13
+        # no time column, so no `last`: 2 numeric cols × 4 aggs + 1 cat col × 2 aggs = 10
+        assert len(meta[GROUP_INDEX_FEATURES]) == 10
 
     def test_single_group(self):
         """All rows in one group: agg features are constant (zero variance)."""
@@ -2017,10 +2036,10 @@ class TestGroupAggregationFeatureGenerator:
         # All numeric aggs for num_a and num_b should be present
         for col in ("num_a", "num_b"):
             assert col in gen._num_agg_map
-            assert set(gen._num_agg_map[col]) == {"mean", "std", "min", "max", "last"}
+            assert set(gen._num_agg_map[col]) == {"mean", "std", "min", "max"}
         # All categorical aggs for cat_c
         assert "cat_c" in gen._cat_agg_map
-        assert set(gen._cat_agg_map["cat_c"]) == {"count", "last", "nunique"}
+        assert set(gen._cat_agg_map["cat_c"]) == {"count", "nunique"}
 
 
 def _reference_group_aggregation(
@@ -2037,7 +2056,8 @@ def _reference_group_aggregation(
     time_cols = [gen.group_time_on] if gen.group_time_on and gen.group_time_on in X.columns else []
     variance: dict[str, float] = {}
     agg_frames: dict[str, pd.Series] = {}
-    col_iter = [(c, list(gen._NUM_AGGS)) for c in num_cols] + [(c, list(gen._CAT_AGGS)) for c in cat_cols]
+    num_aggs, cat_aggs = gen._aggregations(X)
+    col_iter = [(c, list(num_aggs)) for c in num_cols] + [(c, list(cat_aggs)) for c in cat_cols]
     for col, aggs in col_iter:
         slice_cols = list(dict.fromkeys(gen.group_col + time_cols + [col]))
         X_col = gen._sort_by_time(X[slice_cols])
@@ -2120,9 +2140,8 @@ class TestGroupAggregationVarianceFromGroupTable:
         """The variance the ranking used to be computed from: every aggregation mapped to every row."""
         group_key = gen._build_group_key(X)
         feature_cols = [c for c in X.columns if c not in gen.group_col]
-        sources = {
-            c: list(gen._NUM_AGGS if pd.api.types.is_numeric_dtype(X[c]) else gen._CAT_AGGS) for c in feature_cols
-        }
+        num_aggs, cat_aggs = gen._aggregations(X)
+        sources = {c: list(num_aggs if pd.api.types.is_numeric_dtype(X[c]) else cat_aggs) for c in feature_cols}
         mapped = gen._aggregate(X, sources).reindex(group_key.to_numpy())
         out = {}
         for feat in mapped.columns:
