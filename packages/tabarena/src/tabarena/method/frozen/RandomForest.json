@@ -7,13 +7,15 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "8af4ab0ecb0c7748",
+   "fingerprint": "238a10095edbde49",
    "frozen": {
     "configs": {
      "count": 25,
-     "sha256": "bac7f02c4a895c9f3c142df1229507fb67f4b7e383c35e67f4746bd47c2a7fed"
+     "sha256": "4dbfd011e5e3747425e8e183b667232971f8b689ce39c733e5941a3b21184140"
     },
-    "default_config": {},
+    "default_config": {
+     "classification_criterion": "entropy"
+    },
     "kind": "model",
     "pipeline": {
      "calibration": {
@@ -158,7 +160,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
+   "note": "classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203)",
    "version": "1"
   }
  ]
