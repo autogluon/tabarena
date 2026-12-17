@@ -227,6 +227,16 @@ def test_a_property_is_false_for_the_plain_toy_and_true_for_the_one_that_has_it(
     assert (other.status, other.value) == ("recorded", True)
 
 
+def test_a_prediction_in_chunks_shows_only_on_the_task_at_size(tmp_path):
+    small = check(tmp_path / "a", "predicts_rows_jointly", fault="chunked")
+    assert (small.status, small.value) == ("recorded", False)  # the toy's test rows fit in one chunk
+    plain = check(tmp_path / "b", "predicts_rows_jointly_at_size")
+    assert (plain.status, plain.value) == ("recorded", False)
+    chunked = check(tmp_path / "c", "predicts_rows_jointly_at_size", fault="chunked")
+    assert (chunked.status, chunked.value) == ("recorded", True)
+    assert chunked.detail["task"] == "at_size_binary" and chunked.detail["distances"]["half"] > 0
+
+
 def test_a_named_element_runs_through_the_suite_of_its_interface(tmp_path):
     assert check(tmp_path / "a", "element_suites").status == "skip"
 

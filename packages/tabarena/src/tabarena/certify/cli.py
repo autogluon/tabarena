@@ -2,9 +2,9 @@
 
 Usage::
 
-    python -P -m tabarena.certify METHOD [--tier fast|large] [--config N] [--only NAME ...] [--out DIR]
-        [--work DIR] [--inner-folds N] [--task NAME --release RELEASE | --task-path DIR]
-        [--fit-budget SECONDS] [--short-budget SECONDS] [--limit-configs N ...] [--json PATH]
+    python -P -m tabarena.certify METHOD [--tier fast|contamination] [--config N] [--only NAME ...] [--out DIR]
+        [--work DIR] [--inner-folds N] [--release RELEASE [--datasets NAME ...]] [--fit-budget SECONDS]
+        [--json PATH]
     python -P -m tabarena.certify METHOD --status [--out DIR]
 
 The first form runs the checks of a tier and writes the certificate. The exit code is 0 when no gate of the tier
@@ -78,17 +78,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, help="The folder certificates are kept in.")
     parser.add_argument("--work", type=Path, help="A folder for tasks, results and logs.")
     parser.add_argument("--inner-folds", type=int, default=3, help="Inner folds of a run; 0 keeps the method's own.")
-    parser.add_argument("--task", help="Large tier: a dataset of --release.")
-    parser.add_argument("--release", help="The release of --task (large tier) or of the contamination tier.")
+    parser.add_argument("--release", help="The release the contamination tier probes.")
     parser.add_argument("--datasets", nargs="+", help="Contamination tier: the tasks of --release to probe.")
-    parser.add_argument("--task-path", type=Path, help="Large tier: a local task folder.")
     parser.add_argument(
         "--fit-budget",
         type=float,
         help="Seconds of fit budget of a run; an hour for a model and two minutes for a system when absent.",
     )
-    parser.add_argument("--short-budget", type=float, default=30.0, help="The fit budget of the time-limit check.")
-    parser.add_argument("--limit-configs", type=int, nargs="+", default=[], help="More configs for the time limit.")
     parser.add_argument("--json", type=Path, help="Also write the certificate to this file.")
     parser.add_argument("--status", action="store_true", help="Print the stored certificates and run nothing.")
     return parser
@@ -112,14 +108,6 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.status:
         return _status(args.method, args.out)
-    large = None
-    if args.task or args.task_path:
-        from data_foundry.task import Task, TaskRef
-
-        if args.task_path:
-            large = Task.open(TaskRef(name=args.task_path.name, path=str(args.task_path)))
-        else:
-            large = Task.load(args.task, release=args.release)
     print(f"certify {args.method} c{args.config}, {args.tier} tier")
     certificate = certify(
         args.method,
@@ -129,10 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         work=args.work,
         out=args.out,
         inner_folds=args.inner_folds or None,
-        large_task=large,
         fit_budget_s=args.fit_budget,
-        short_budget_s=args.short_budget,
-        limit_configs=args.limit_configs,
         release=args.release,
         datasets=args.datasets,
         progress=lambda result: print(_line(result), flush=True),

@@ -1122,3 +1122,7 @@ _default_auxiliary_params_extra = {
 AutoGluon 1.6 also offers `min_features` / `min_cells` / `max_cells`, and reports a constraint
 miss as a skip rather than a failure. Keys are validated, so a typo fails `verify_model`
 instead of being silently ignored.
+
+A declared limit skips every task above it, and certify does not test it. Declare one only for a
+fit that failed without it, and write the failing task and its error next to the limit (the
+benchmark-model skill's failure table). A limit taken over from the authors' docs alone is left out.

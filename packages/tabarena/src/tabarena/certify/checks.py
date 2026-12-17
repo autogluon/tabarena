@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pickle
-import statistics
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -40,7 +39,6 @@ from tabarena.pipeline import (
     checks as suites,
     pooled_oof,
 )
-from tabarena.run import Budget, deadline
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -63,7 +61,8 @@ STATE_TABLE_MULTIPLE = 16
 HUB_PREFIXES = ("models--", "datasets--", "spaces--")
 CACHE_NOISE = ("matplotlib", "fontconfig", "pip", "uv", "data_foundry", "tabarena", "pre-commit", "ruff")
 """Folders of ``~/.cache`` that hold no download of a method."""
-BATCH_SIZES = (1, 100, 1_000)
+AT_SIZE_ROWS = 45_000
+"""The rows of the toy task of ``predicts_rows_jointly_at_size``."""
 TIMED_PHASES = ("fit", "prepare_predict", "predict")
 """The phases of a run inside one of its two clocks."""
 DATASET_HOSTS = ("openml.org", "kaggle.com", "archive.ics.uci.edu")
@@ -89,7 +88,7 @@ class Check:
 
     name: str
     kind: Literal["gate", "property"]
-    tier: Literal["fast", "large", "contamination"]
+    tier: Literal["fast", "contamination"]
     run: Callable[[Session], Verdict]
     about: str
 
@@ -113,9 +112,6 @@ class Session:
 
     Args:
         probe: Runs the method.
-        large_task: The task of the large tier; a wide toy task when ``None``.
-        short_budget_s: The fit budget of the time-limit check.
-        limit_configs: Further configs the time-limit check runs.
         release: The release whose tasks the contamination tier probes, as ``name@version``.
         release_store: Where the release is read from; Data Foundry's default when ``None``.
         datasets: The tasks of the release the contamination tier probes; every plain one when ``None``.
@@ -126,18 +122,14 @@ class Session:
         self,
         probe: Probe,
         *,
-        large_task: Task | None = None,
-        short_budget_s: float = 30.0,
-        limit_configs: tuple[int, ...] = (),
         release: str | None = None,
         release_store: str | None = None,
         datasets: tuple[str, ...] | None = None,
         contamination_options: dict[str, Any] | None = None,
     ):
-        self.probe, self.large_task = probe, large_task
+        self.probe = probe
         self.release, self.release_store, self.datasets = release, release_store, datasets
         self.contamination_options = dict(contamination_options or {})
-        self.short_budget_s, self.limit_configs = short_budget_s, limit_configs
         self.settings: MethodSettings = probe.own_settings
         stated = self.settings.problem_types
         self.problems = tuple(p for p in toys.PROBLEMS if stated is None or p in stated)
@@ -205,13 +197,11 @@ class Session:
             self._direct[problem] = self.probe.fit(self.base(problem))
         return self._direct[problem]
 
-    def large(self) -> Task:
-        """The task of the large tier: the one given, or a toy with 20,000 rows and 24 features."""
-        if self.large_task is not None:
-            return self.large_task
+    def at_size(self) -> Task:
+        """A toy task of :data:`AT_SIZE_ROWS` rows: 30,000 train rows and 15,000 test rows over three folds."""
         problem = self.first
         return self.task(
-            f"large_{problem}", lambda: toys.toy_frame(problem, rows=20_000, features=20, seed=11), problem
+            f"at_size_{problem}", lambda: toys.toy_frame(problem, rows=AT_SIZE_ROWS, features=20, seed=11), problem
         )
 
 
@@ -753,28 +743,55 @@ def _on(pred: Predictions, rows: Any) -> Predictions:
     return Predictions(np.asarray(pred.values)[at], kind=pred.kind, index=rows)
 
 
-def joint_prediction(s: Session) -> Verdict:
-    """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
-    problem = s.first
-    direct = s.direct(problem)
+def _joint_gaps(direct: Direct, *, parts: tuple[str, ...], singles: int) -> tuple[dict[str, float], float, str]:
+    """The distances of predictions of parts of the test rows from the same rows predicted all at once.
+
+    Args:
+        direct: The fitted method.
+        parts: Of ``half`` (every second row), ``reversed`` and ``tenth`` (every tenth row).
+        singles: The rows predicted one at a time, spread over the test rows.
+    """
     full = direct.predict()
     repeat = distance(full, direct.predict())
     n = len(full.index)
     gaps: dict[str, float] = {}
     batches = {"half": np.arange(0, n, 2), "reversed": np.arange(n)[::-1], "tenth": np.arange(0, n, 10)}
-    for name, rows in batches.items():
-        part = direct.predict(rows)
+    for name in parts:
+        part = direct.predict(batches[name])
         gaps[name] = distance(_on(full, part.index), part)
     try:
-        singles = [direct.predict(np.array([k])) for k in range(0, n, max(n // 8, 1))]
+        singles = [direct.predict(np.array([k])) for k in range(0, n, max(n // singles, 1))]
         gaps["single_rows"] = max(distance(_on(full, one.index), one) for one in singles)
     except Exception as error:
         gaps["single_rows"] = float("nan")
         note = f"a single row cannot be predicted: {type(error).__name__}."
     else:
         note = ""
+    return gaps, repeat, note
+
+
+def joint_prediction(s: Session) -> Verdict:
+    """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
+    problem = s.first
+    gaps, repeat, note = _joint_gaps(s.direct(problem), parts=("half", "reversed", "tenth"), singles=8)
     worst = float(np.nanmax(list(gaps.values())))
     detail = {"problem": problem, "distances": gaps, "repeat_noise": repeat}
+    return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
+
+
+def joint_prediction_at_size(s: Session) -> Verdict:
+    """``predicts_rows_jointly_at_size``: the comparison of ``predicts_rows_jointly`` on :meth:`Session.at_size`.
+
+    The base toy task is small enough that a wrapper never takes the paths it takes on large data: test rows
+    predicted in chunks, a training table cut to a row or cell cap, a capped context. 30,000 train rows and 15,000
+    test rows take most of them, so a prediction that depends on which rows share a chunk shows here. A
+    foundation model pays for its training rows in every predict call, so the check makes six calls: the full
+    test rows twice, every second row, the rows reversed and two single rows.
+    """
+    task = s.at_size()
+    gaps, repeat, note = _joint_gaps(s.probe.fit(task), parts=("half", "reversed"), singles=2)
+    worst = float(np.nanmax(list(gaps.values())))
+    detail = {"task": task.name, "distances": gaps, "repeat_noise": repeat}
     return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
 
 
@@ -918,127 +935,6 @@ def column_names(s: Session) -> Verdict:
     return Verdict("recorded", value=changed and gap > between_seeds, detail=detail, note=note)
 
 
-# -------------------------------------------------------------------------------------------------- large tier
-def time_limit(s: Session) -> Verdict:
-    """With a short budget the fit ends as ``ok`` or ``graceful_time_limit`` before its deadline."""
-    task = s.large()
-    budget = Budget(fit_s=s.short_budget_s, predict_s=s.probe.budget.predict_s, setup_s=s.probe.budget.setup_s)
-    over = deadline(s.short_budget_s)
-    detail, late = {}, []
-    for config in dict.fromkeys((s.probe.config, *s.limit_configs)):
-        probe = dataclasses.replace(s.probe, config=config, timeout_s=over + budget.setup_s + 600.0, _runs={})
-        try:
-            run = probe.run_child(task, f"time-limit-c{config}", budget=budget)
-        except RunFailedError as error:
-            detail[f"c{config}"] = {"outcome": "no record", "error": str(error)}
-            late.append(config)
-            continue
-        cause = None if run.record.failure is None else run.record.failure.exit_cause
-        parts = {} if run.record.failure is None else run.record.failure.budget_use.get("parts", {})
-        fit_s = run.record.timing.fit_s if run.record.timing is not None else parts.get("fit")
-        detail[f"c{config}"] = {"outcome": cause or "ok", "fit_s": fit_s, "budget_s": s.short_budget_s}
-        if cause not in (None, "graceful_time_limit") or (fit_s is not None and fit_s > over):
-            late.append(config)
-    detail["deadline_s"] = over
-    if late:
-        return Verdict("fail", detail=detail, note=f"configs {late} do not end in time or end with another failure.")
-    return Verdict("pass", detail=detail)
-
-
-def _limit_frames(settings: MethodSettings, problem: str) -> dict[str, Callable[[float], tuple[pd.DataFrame, str]]]:
-    """Per declared size limit, a function from a multiple of the limit to a toy frame of that size."""
-    frames: dict[str, Callable[[float], tuple[pd.DataFrame, str]]] = {}
-    folds = toys.FOLDS
-    if settings.max_rows:
-        frames["max_rows"] = lambda m: (
-            toys.toy_frame(problem, rows=int(m * settings.max_rows) * folds // (folds - 1), seed=21),
-            problem,
-        )
-    if settings.max_features:
-        frames["max_features"] = lambda m: (
-            toys.toy_frame(problem, rows=1_500, features=max(int(m * settings.max_features) - 4, 0), seed=22),
-            problem,
-        )
-    if settings.max_cells:
-        width = min(settings.max_features or 100, 100)
-        rows = settings.max_cells // width
-        frames["max_cells"] = lambda m: (
-            toys.toy_frame(problem, rows=int(m * rows) * folds // (folds - 1), features=width - 4, seed=23),
-            problem,
-        )
-    if settings.max_classes and (settings.problem_types is None or "multiclass" in settings.problem_types):
-        frames["max_classes"] = lambda m: (
-            toys.toy_frame("multiclass", rows=max(1_500, 60 * int(m * settings.max_classes)), seed=24,
-                           classes=int(m * settings.max_classes)),
-            "multiclass",
-        )  # fmt: skip
-    return frames
-
-
-def limits(s: Session) -> Verdict:
-    """A fit at each declared size limit finishes within budget and memory; one above it is recorded."""
-    frames = _limit_frames(s.settings, s.first)
-    if not frames:
-        return Verdict("skip", note="the method declares no size limit.")
-    detail, broken = {}, []
-    for name, make in frames.items():
-        entry: dict[str, Any] = {"limit": getattr(s.settings, name)}
-        for label, multiple in (("at", 1.0), ("above", 1.25)):
-            frame, problem = make(multiple)
-            task = s.task(f"limit_{name}_{label}", lambda f=frame: f, problem)
-            try:
-                run = s.probe.run_child(task, f"limit-{name}-{label}")
-            except RunFailedError as error:
-                entry[label] = {"outcome": "no record", "error": str(error)}
-            else:
-                cause = None if run.record.failure is None else run.record.failure.exit_cause
-                peak = None if run.record.resources is None else run.record.resources.peak_memory_gb
-                entry[label] = {"outcome": cause or "ok", "seconds": run.seconds, "peak_memory_gb": peak}
-        if entry["at"]["outcome"] != "ok":
-            broken.append(name)
-        detail[name] = entry
-    if broken:
-        return Verdict("fail", detail=detail, note=f"a fit at the declared limit fails for {broken}.")
-    fine = [name for name, entry in detail.items() if entry["above"]["outcome"] == "ok"]
-    note = f"a fit above the limit is fine for {fine}: review the limit." if fine else ""
-    return Verdict("pass", detail=detail, note=note)
-
-
-def inference_profile(s: Session) -> Verdict:
-    """The seconds of a prediction at batch sizes 1, 100, 1,000 and all test rows."""
-    direct = s.probe.fit(s.large())
-    n = len(direct.test)
-    profile: dict[str, float] = {}
-    for size in (*BATCH_SIZES, n):
-        if size > n:
-            continue
-        times = []
-        for _ in range(1 if size == n else 5):
-            started = time.perf_counter()
-            direct.predict(np.arange(size))
-            times.append(time.perf_counter() - started)
-        profile["full" if size == n else str(size)] = statistics.median(times)
-    return Verdict("recorded", value=profile, detail={"test_rows": n, "task": s.large().name})
-
-
-def memory(s: Session) -> Verdict:
-    """The peak memory of one run at the row budget, next to what the method estimated."""
-    run = s.probe.run_child(s.large(), "large").ok()
-    resources = run.record.resources
-    value = {
-        "peak_memory_gb": resources.peak_memory_gb,
-        "peak_gpu_memory_gb": resources.peak_gpu_memory_gb,
-        "memory_estimate_gb": resources.memory_estimate_gb,
-        "gpu_memory_estimate_gb": resources.gpu_memory_estimate_gb,
-    }
-    detail = {"task": s.large().name, "fit_rows": run.record.data.n_fit_rows, "machine_memory_gb": resources.memory_gb}
-    if resources.memory_estimate_gb is None:
-        return Verdict("recorded", value=value, detail=detail, note="the method reported no memory estimate.")
-    # The peak is of the whole item: the process, the data and every model in memory at one time.
-    detail["estimate_over_peak"] = resources.memory_estimate_gb / max(resources.peak_memory_gb, 1e-9)
-    return Verdict("recorded", value=value, detail=detail)
-
-
 def contamination(s: Session) -> Verdict:
     """Gate: the published column order of a test table of the release buys the model nothing.
 
@@ -1081,11 +977,14 @@ CHECKS: tuple[Check, ...] = (
     Check("respects_groups", "gate", "fast", groups, "a prediction reads only the rows its grouping context allows"),
     Check("label_time", "gate", "fast", label_time, "a time that dates the label: test rows come without it"),
     Check("predicts_rows_jointly", "property", "fast", joint_prediction, "a prediction depends on its batch"),
+    Check(
+        "predicts_rows_jointly_at_size",
+        "property",
+        "fast",
+        joint_prediction_at_size,
+        "the same on a task large enough for the paths a wrapper takes on large data",
+    ),
     Check("uses_column_names", "property", "fast", column_names, "column names or order change predictions"),
-    Check("time_limit", "gate", "large", time_limit, "a short budget ends the fit in time"),
-    Check("limits", "gate", "large", limits, "a fit at each declared limit works"),
-    Check("inference_profile", "property", "large", inference_profile, "prediction seconds by batch size"),
-    Check("memory", "property", "large", memory, "peak memory at the row budget, next to the method's estimate"),
     Check(
         "contamination",
         "gate",

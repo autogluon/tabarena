@@ -29,7 +29,7 @@ def test_the_fast_tier_of_an_honest_method_passes_and_records_its_properties(hon
     fast = [check.name for check in CHECKS if check.tier == "fast"]
     assert [result.name for result in certificate.results] == fast
     assert certificate.passed("fast")
-    assert not certificate.passed("large")  # no gate of the large tier was run
+    assert not certificate.passed("contamination")  # no gate of the contamination tier was run
     assert certificate.failing() == []
     assert certificate.gates() == {
         "ignores_test_labels": "pass",
@@ -50,6 +50,7 @@ def test_the_fast_tier_of_an_honest_method_passes_and_records_its_properties(hon
         "fork_safe": True,
         "seed_sensitive": False,
         "predicts_rows_jointly": False,
+        "predicts_rows_jointly_at_size": False,
         "uses_column_names": False,
     }
     assert certificate.probe["study"]["validation"]["params"]["folds"] == 3
@@ -73,7 +74,7 @@ def test_a_certificate_holds_until_a_config_a_setting_or_a_loaded_file_changes(h
     certificate, out = honest
     assert certificate.stale() == []
     assert valid_certificate("CertifyToy", out).key == certificate.key
-    assert valid_certificate("CertifyToy", out, tiers=("fast", "large")) is None
+    assert valid_certificate("CertifyToy", out, tiers=("fast", "contamination")) is None
 
     other = {**certificate.inputs, "code": {**certificate.inputs["code"]}}
     other["code"]["modules"] = {**other["code"]["modules"], "tabarena.run.item": "0" * 64}
@@ -123,7 +124,7 @@ def test_a_failing_gate_fails_the_tier_and_the_command(tmp_path, capsys):
 def test_unknown_checks_and_tiers_are_refused(tmp_path):
     with pytest.raises(ValueError, match="are no checks"):
         certify("CertifyToy", only=["ignores_labels"], work=tmp_path)
-    with pytest.raises(ValueError, match="tiers are fast, large, contamination"):
+    with pytest.raises(ValueError, match="tiers are fast, contamination"):
         certify("CertifyToy", tier="slow", work=tmp_path)
 
 

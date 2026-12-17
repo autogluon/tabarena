@@ -174,7 +174,7 @@ name that is gone.
 | R-CERT-6 | The `pinned_files` gate fails a method that reads a Hub file of a repository or commit it does not declare, or through a branch name of a repository it does not declare. The note names the declaration that is missing. | `tabarena/certify/checks.py::pinned_files` |
 | R-CERT-7 | A certificate lets a method be scheduled only when it holds every gate of the tier and none is failing. A run of some checks (`--only`) writes results and passes no tier. | `tabarena/certify/certificate.py::valid_certificate` |
 | R-CERT-8 | Certify runs on no schedule. `tabflow certify` runs it here or on a machine a backend starts, keeps the certificates in the run store, and `--collect` copies them to where a plan reads them. | `tabflow/cli.py::_certify` |
-| R-CERT-9 | A machine that certifies reads the datasets of a release from a mirror that is sent along: the dataset of the large tier, and for the contamination tier every task of the release with numeric and categorical features only, or the ones `--datasets` names. | `tabflow/cli.py::_mirrored_datasets` |
+| R-CERT-9 | A machine that certifies reads the datasets of a release from a mirror that is sent along: for the contamination tier every task of the release with numeric and categorical features only, or the ones `--datasets` names. | `tabflow/cli.py::_mirrored_datasets` |
 | R-CERT-10 | A probe run of a system has two minutes of fit budget, and one of a model an hour as a cap. A system searches for as long as its budget lasts, and the checks read what a run does, never how good it is. `--fit-budget` gives a system that needs longer more. | `tabarena/certify/probe.py::SYSTEM_FIT_S` |
 
 ### Storage
@@ -253,7 +253,7 @@ Each row is a decision of the design board with the id it has there.
 | D31, Q10 | Temporal validation: blocked folds. The maintainer's note on Q10 (2026-12-07): the default ignores the gap for now, as BeyondArena's folds never had one. Forward windows, keeping the gap and the entity rule are ablations. |
 | D33 | A cached feature step is charged its stored seconds. |
 | D34 | The feature cache is its own Hugging Face dataset repo. |
-| D35, D42 | A certificate is required for the gates, with a recorded override. The large tier and the GPU checks run as a scheduled job on the benchmark's machine types. |
+| D35, D42 | A certificate is required for the gates, with a recorded override. Certify checks validity only (the fast tier, GPU models on the benchmark's card); time limits, memory and prediction speed are enforced and recorded by the run itself. |
 | D36 | R2: bucket lock, two tokens, conditional writes, a delete alert, and a second copy of the small tiers. |
 | D37, D38, D39 | A hash of labels and rows in every record and the arrays once per split. Each repeat's own out-of-fold predictions. A holdout view can be built from a bag's stored arrays later. |
 | D43, D48 | One root seed per dataset, stored by Data Foundry. The refit has its own seed when the bag children vary theirs; a method that keeps one seed for its children keeps it for the refit (`Seeds.final`). |

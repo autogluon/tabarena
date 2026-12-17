@@ -28,7 +28,7 @@ CERTIFY_VERSION = 3
 """Changes when the checks change what they accept, so every certificate is made again."""
 ENV_CERTIFICATES = "TABARENA_CERTIFICATES"
 """The folder certificates are kept in; ``<TabArena cache>/certificates`` when not set."""
-TIERS = ("fast", "large", "contamination")
+TIERS = ("fast", "contamination")
 PASSING = ("pass", "skip")
 """The statuses of a gate that let a method be scheduled."""
 
@@ -128,7 +128,7 @@ class CheckResult(BaseModel):
 
     name: str
     kind: Literal["gate", "property"]
-    tier: Literal["fast", "large", "contamination"]
+    tier: Literal["fast", "contamination"]
     status: Literal["pass", "fail", "skip", "error", "recorded"]
     value: Any = None
     detail: dict[str, Any] = Field(default_factory=dict)
@@ -153,7 +153,7 @@ class Certificate(BaseModel):
     """What the runs showed and no input states: the files a fit fetched with their sha256, the versions an API
     reported, the lock hash and the machine."""
     probe: dict[str, Any] = Field(default_factory=dict)
-    """How the checks ran the method: inner folds, budgets, the task of the large tier."""
+    """How the checks ran the method: inner folds, budgets and the release of the contamination tier."""
     created: str = ""
 
     def tiers(self) -> list[str]:

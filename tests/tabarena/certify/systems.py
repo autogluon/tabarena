@@ -45,6 +45,9 @@ LATE_MODULE = "iniconfig"
 CALLED = "203.0.113.7"
 """An address of a documentation range: a lookup of it asks no name server and sends nothing."""
 
+CHUNK = 4_096
+"""The rows of one chunk of the ``chunked`` config: a batch larger than one is centred chunk by chunk."""
+
 BURSTS: list[bool] = []
 """Whether each prediction of the ``bursty`` config in this process was moved: every third one is."""
 
@@ -63,6 +66,7 @@ CONFIGS = {
     "noisy": {"noise": 0.05},
     "bursty": {"burst": 0.2},
     "joint": {"joint": True},
+    "chunked": {"chunked": True},
     "names": {"names": True},
     "graceful": {"time": "graceful"},
     "crash": {"time": "crash"},
@@ -158,6 +162,10 @@ class ToyFitted:
         if self.flags.get("joint"):
             numbers = X.select_dtypes("number")
             X = X.assign(**{c: numbers[c] - numbers[c].mean() for c in numbers.columns})
+        if self.flags.get("chunked") and len(X) > CHUNK:  # centred per chunk: only a large batch is split
+            numbers = X.select_dtypes("number")
+            chunk = np.arange(len(X)) // CHUNK
+            X = X.assign(**{c: numbers[c] - numbers[c].groupby(chunk).transform("mean") for c in numbers.columns})
         if self.flags.get("group_mates") and test.groups is not None:  # every row of the group, past and future
             numbers = X.select_dtypes("number")
             X = X.assign(**{c: numbers[c].groupby(test.groups.to_numpy()).transform("mean") for c in numbers.columns})

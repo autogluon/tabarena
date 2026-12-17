@@ -550,7 +550,7 @@ def test_a_launch_that_ships_refuses_a_card_the_installed_torch_has_no_kernels_f
     monkeypatch.setattr(
         "tabflow.cli._mirrored_datasets", lambda args: pytest.fail("mirrored before the card was asked")
     )
-    certify = ["certify", "--store", str(folder), "--method", "LightGBM", "--tier", "large", "--task", "toy"]
+    certify = ["certify", "--store", str(folder), "--method", "LightGBM", "--tier", "contamination"]
     assert main([*certify, "--release", "toy@1", *sky, "--folder", str(tmp_path / "launch")]) == 2
     assert "none that runs on RTXPRO6000 (sm_120)" in capsys.readouterr().err
     # a launch on this machine or on SLURM names no card: a build without CUDA computes on none
@@ -648,7 +648,7 @@ def test_certify_keeps_certificates_in_the_store_and_collect_brings_them_home(tm
 
 def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_path, capsys):
     store = tmp_path / "run"
-    args = ["certify", "--store", str(store), "--method", "TabICLv2", "--tier", "large", "--task-path", "/data/task"]
+    args = ["certify", "--store", str(store), "--method", "TabICLv2"]
     sky = ["--backend", "skypilot", "--gpus", "1", "--on-demand", "--dry-run", "--folder", str(tmp_path / "launch")]
     assert main([*args, *sky]) == 0
     (task_file,) = (tmp_path / "launch").glob("certify-*.yaml")
@@ -657,10 +657,7 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
     assert (
         task["run"]
         .strip()
-        .endswith(
-            f"-P -m tabflow certify --store {store} --backend local --method TabICLv2 --tier large --config 0 "
-            "--task-path /data/task"
-        )
+        .endswith(f"-P -m tabflow certify --store {store} --backend local --method TabICLv2 --tier fast --config 0")
     )
     printed = capsys.readouterr().out
     assert "would run: sky jobs launch" in printed and "--collect" in printed
@@ -673,45 +670,6 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
     assert main([*args, *no_gpu]) == 2
     assert "names the card of a machine with --gpus, and this one has none" in capsys.readouterr().err
     assert not (tmp_path / "no").exists()
-
-
-def test_certify_sends_the_dataset_of_the_large_tier_to_the_machine(tmp_path, monkeypatch, capsys):
-    """A dataset of a release is mirrored where the launch is made, and the machine reads the mirror."""
-    from data_foundry.release import RELEASE_STORE_ENV, build_release, get_release
-
-    import tabflow.cli as flow_cli
-    from tests.tabflow.test_end_to_end import (
-        RELEASE as TOY_RELEASE,
-        _source,
-    )
-
-    build_release(TOY_RELEASE, [_source("toy_a", "binary", "roc_auc", 240)], tmp_path / "released")
-    monkeypatch.setenv(RELEASE_STORE_ENV, str(tmp_path / "released"))
-    store, launch = tmp_path / "run", tmp_path / "launch"
-    large = ["--tier", "large", "--task", "toy_a", "--release", TOY_RELEASE]
-    sky = ["--backend", "skypilot", "--dry-run", "--folder", str(launch)]
-
-    assert main(["certify", "--store", str(store), "--method", "LightGBM", *large, *sky]) == 0
-
-    monkeypatch.delenv(RELEASE_STORE_ENV)  # the machine has the mirror and nothing else
-    assert get_release(TOY_RELEASE, store=launch / "mirror" / "data").task("toy_a").spec.name == "toy_a"
-    (task_file,) = launch.glob("certify-*.yaml")
-    command = yaml.safe_load(task_file.read_text())["run"].strip()
-    assert command.endswith(
-        f"--method LightGBM --mirror {launch / 'mirror'} --tier large --config 0 --task toy_a --release {TOY_RELEASE}"
-    )
-
-    seen = {}
-
-    def run(command, *, check, env):  # stands in for the process of the checks on the machine
-        seen.update(command=command, store=env.get(RELEASE_STORE_ENV))
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(flow_cli.subprocess, "run", run)
-    local = ["certify", "--store", str(store), "--method", "LightGBM", "--mirror", str(launch / "mirror"), *large]
-    assert main([*local, "--out", str(tmp_path / "made")]) == 0
-    assert seen["store"] == str(launch / "mirror" / "data")
-    assert seen["command"][-4:] == ["--release", TOY_RELEASE, "--out", str(tmp_path / "made")]
 
 
 def test_certify_sends_the_tasks_the_contamination_tier_probes_to_the_machine(tmp_path, monkeypatch, capsys):

@@ -45,7 +45,7 @@ ARENAS = ("tabarena-v0.2",)
 
 MACHINE_TIERS = ("default", "large")
 """The machine tiers of a plan: those of :data:`tabarena.run.budget.MACHINES`."""
-CERTIFY_TIERS = ("fast", "large", "contamination")
+CERTIFY_TIERS = ("fast", "contamination")
 """The tiers ``tabflow certify --tier`` offers: those of :data:`tabarena.certify.certificate.TIERS`."""
 
 
@@ -441,9 +441,8 @@ CERTIFICATES = "certificates"
 def _certify_arguments(args: argparse.Namespace) -> list[str]:
     """The arguments of ``tabarena.certify`` that every method of the command shares."""
     out = ["--tier", args.tier, "--config", str(args.config)]
-    for flag, value in (("--task", args.task), ("--release", args.release), ("--task-path", args.task_path)):
-        if value:
-            out += [flag, str(value)]
+    if args.release:
+        out += ["--release", str(args.release)]
     if args.datasets:
         out += ["--datasets", *args.datasets]
     if args.only:
@@ -481,8 +480,8 @@ def _certify(args: argparse.Namespace) -> int:
 
     A certificate holds for the code and the locked environment it was made with, wherever it was made. On a
     backend the machine runs this command with ``--backend local``: with ``--ship`` in the environment this one
-    ships, so the certificate holds here too. A dataset of a release (``--task``, ``--release``) is mirrored
-    here and sent along, so the machine reads it without access to the release's store. The contamination tier
+    ships, so the certificate holds here too. The datasets of a release are mirrored here and sent along, so the
+    machine reads them without access to the release's store. The contamination tier
     probes many tasks of ``--release``: all of them with numeric and categorical features only, or
     ``--datasets``, and those are mirrored. ``--collect`` copies the certificates of the store into the folder a
     plan reads them from.
@@ -613,13 +612,9 @@ def _on_a_machine(
 
 
 def _mirrored_datasets(args: argparse.Namespace) -> list[str]:
-    """The datasets of ``--release`` that a certify job on a backend reads: the one of the large tier, and the
-    tasks the contamination tier probes.
-    """
-    if not args.release:
-        return []
-    names = [args.task] if args.task else []
-    if args.tier == "contamination":
+    """The datasets of ``--release`` that a certify job on a backend reads: the tasks the contamination tier probes."""
+    names: list[str] = []
+    if args.release and args.tier == "contamination":
         from data_foundry.release import get_release
 
         from tabarena.certify.contamination import plain_tasks
@@ -937,13 +932,11 @@ def parser() -> argparse.ArgumentParser:
         type=float,
         help="seconds of fit budget of a run; an hour for a model and two minutes for a system when absent",
     )
-    sub.add_argument("--task", help="large tier: a dataset of --release")
-    sub.add_argument("--release", help="the release of --task (large tier) or of the contamination tier")
+    sub.add_argument("--release", help="the release the contamination tier probes")
     sub.add_argument("--datasets", nargs="+", help="contamination tier: the tasks of --release to probe")
-    sub.add_argument("--task-path", help="large tier: a task folder on the machine that certifies")
     sub.add_argument(
         "--mirror",
-        help="a run mirror that holds the dataset of --task; on a backend the dataset is mirrored and sent along",
+        help="a run mirror that holds the datasets of --release; on a backend they are mirrored and sent along",
     )
     sub.add_argument("--out", help="the local folder of certificates; the one a plan reads when absent")
     sub.add_argument("--collect", action="store_true", help="copy the certificates of the store into --out")
