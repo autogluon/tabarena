@@ -201,8 +201,11 @@ class Shipped:
         A machine that has built this manifest before keeps its venv, which a job that starts again after a
         preemption relies on. Two setups at once on one machine run one after the other: a scheduler that
         submits a job a second time to a machine that is up starts the second while the first builds, and the
-        second waits for the lock and finds the venv built. The mirror is copied again each time: copying skips
-        nothing it would need, and a link in it is swapped in one step, so a reader finds it at any moment. A read
+        second waits for the lock and finds the venv built. The mirror is synced each time, and the sync leaves
+        a file alone that the machine holds already: a worker of the machine may be reading it. A copy over it
+        would not do: ``gcloud storage cp`` removes the file before it writes it again, and a reader in between
+        finds no file (a 5 GB dataset is gone for half a minute). A link in the mirror is swapped in one step, so
+        a reader finds it at any moment. A read
         from the store and a call of the package manager are tried again when they fail: a new machine runs its
         own package updates for its first minutes and holds the lock meanwhile, and an object that a later
         launch writes again cannot be read for a moment.
@@ -215,9 +218,12 @@ class Shipped:
         """
         store = store.rstrip("/")
         if store.startswith("gs://"):
-            one, tree = 'gcloud storage cp "$STORE/$1" "$2"', 'gcloud storage cp -r "$STORE/$1/*" "$2"'
+            # rsync compares the size and the modification time, which it sets to the object's on a file it writes
+            one, tree = 'gcloud storage cp "$STORE/$1" "$2"', 'gcloud storage rsync -r "$STORE/$1" "$2"'
         elif "://" not in store:
-            one, tree = 'cp "$STORE/$1" "$2"', 'cp -r "$STORE/$1/." "$2"'
+            # rsync writes a file it changes under another name and renames it; cp would empty it first
+            one = 'cp "$STORE/$1" "$2"'
+            tree = 'if command -v rsync >/dev/null 2>&1; then rsync -a "$STORE/$1/" "$2/"; else cp -r "$STORE/$1/." "$2"; fi'
         else:
             raise ShipError(f"A new machine can read a run store on gs:// or in a folder, and {store!r} is neither.")
         lines = [

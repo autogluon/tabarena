@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -181,6 +182,26 @@ def test_a_new_machine_builds_what_was_shipped(tmp_path, monkeypatch):
     assert link.read_bytes() == b"weights"  # the links are made again over the ones that are there
 
 
+def test_a_second_setup_on_a_machine_leaves_the_mirror_files_it_holds_in_place(tmp_path):
+    """A worker of the machine may be reading them while a job that starts there runs its setup."""
+    store = tmp_path / "store"
+    (store / SHIPPED / "mirror" / "data").mkdir(parents=True)
+    (store / SHIPPED / "mirror" / "data" / "blob").write_bytes(b"rows")
+    (store / SHIPPED / MIRROR_LINKS).write_text("{}")
+    lines = Shipped(manifest="", mirror=True, code={}).setup(str(store)).splitlines()
+    tree = next(line for line in lines if line.startswith("fetch_tree()"))
+    mirror = "\n".join(lines[lines.index('mkdir -p "$ROOT/mirror"') :])
+    script = f'set -euo pipefail\nSTORE="$1"\nROOT="$2"\nfetch() {{ cp "$STORE/$1" "$2"; }}\nagain() {{ "$@"; }}\n{tree}\n{mirror}'
+    run = ["bash", "-c", script, "setup", str(store), str(tmp_path / "root")]
+
+    assert subprocess.run(run, capture_output=True, text=True, check=False).returncode == 0  # noqa: S603
+    blob = tmp_path / "root" / "mirror" / "data" / "blob"
+    before = blob.stat().st_ctime_ns
+    time.sleep(0.01)
+    assert subprocess.run(run, capture_output=True, text=True, check=False).returncode == 0  # noqa: S603
+    assert blob.stat().st_ctime_ns == before and blob.read_bytes() == b"rows"  # not written again
+
+
 def test_the_setup_reads_a_bucket_or_a_folder_and_refuses_what_a_machine_cannot_read():
     sent = Shipped(manifest=f"{SHIPPED}/env/abc/env.json", mirror=True, code={})
 
@@ -188,6 +209,7 @@ def test_the_setup_reads_a_bucket_or_a_folder_and_refuses_what_a_machine_cannot_
 
     assert "STORE='gs://bucket/run 1'" in bucket.splitlines()
     assert 'fetch() { gcloud storage cp "$STORE/$1" "$2"; }' in bucket.splitlines()
+    assert 'fetch_tree() { gcloud storage rsync -r "$STORE/$1" "$2"; }' in bucket.splitlines()  # cp removes first
     assert subprocess.run(["bash", "-n"], input=bucket, text=True, check=False).returncode == 0  # noqa: S607
     assert "mirror" not in Shipped(manifest=sent.manifest, mirror=False, code={}).setup("/data/run")
     with pytest.raises(ShipError, match="neither"):
