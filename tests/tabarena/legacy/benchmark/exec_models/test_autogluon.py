@@ -7,7 +7,8 @@ the validation record it reports, the single-child bag-artifact reuse of the tim
 its fallbacks, the children pass of the timed predict (cleared in ``pre_predict``, its arrays taken by
 ``bag_artifact``, dropped in ``cleanup``, skipped on an older AutoGluon or under bag-level chunking),
 the lazy internal-data load of ``get_per_child_val_idx``, the per-fold validation predictions a bag
-kept (``get_per_child_val``), the artifact-root environment override and ``uses_ray``. The
+kept (``get_per_child_val``), the artifact-root environment override, ``uses_ray`` and the feature
+metadata the direct-fit wrapper hands to its model. The
 ``models``-marked classes at the end fit a tiny real RandomForest bag to prove that the children pass
 equals the predictor's own path and the per-child forward pass bit for bit, and that the kept per-fold
 validation predictions average to the predictor's pooled ones.
@@ -21,6 +22,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from autogluon.common.features.feature_metadata import FeatureMetadata
+from autogluon.common.features.types import S_BOOL
 from autogluon.core.data.label_cleaner import (
     LabelCleanerBinary,
     LabelCleanerDummy,
@@ -1023,3 +1026,58 @@ class TestNoValidation:
                 model_hyperparameters={},
                 method_kwargs={"no_validation": False},
             )
+
+
+class _MetadataOnlyModel(AbstractModel):
+    """Fits nothing: after ``fit`` it only holds the feature metadata ``fit`` resolved."""
+
+    ag_key = "METADATAONLYTESTMODEL"
+    ag_name = "MetadataOnlyTestModel"
+
+    def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs):
+        self.model = "fitted"
+
+
+class TestAGModelWrapperFeatureMetadata:
+    """The direct fit hands the fitted feature generator's metadata to the model.
+
+    ``flag`` is a two-valued column: the generator encodes it as int8 and tags it ``bool``. The
+    encoded frame's dtypes do not say so, so a model that infers its metadata loses the tag.
+    """
+
+    @staticmethod
+    def _fit(**wrapper_kwargs) -> AGModelWrapper:
+        X = pd.DataFrame({"num": np.linspace(0.0, 1.0, 40), "flag": ["yes", "no"] * 20})
+        y = pd.Series([0, 1, 1, 0] * 10)
+        wrapper = AGModelWrapper(
+            model_cls=_MetadataOnlyModel,
+            problem_type="binary",
+            eval_metric=get_metric("log_loss", problem_type="binary"),
+            verbosity=0,
+            **wrapper_kwargs,
+        )
+        wrapper.fit(X, y)
+        return wrapper
+
+    @pytest.mark.parametrize("pipeline", [None, "tabarena_default"])
+    def test_model_gets_the_generators_special_types(self, pipeline):
+        wrapper = self._fit(preprocessing_pipeline=pipeline)
+        generator_metadata = wrapper._feature_generator.feature_metadata
+        assert generator_metadata.get_features(required_special_types=[S_BOOL]) == ["flag"]
+        assert wrapper.model.feature_metadata.get_features(required_special_types=[S_BOOL]) == ["flag"]
+        assert wrapper.model.feature_metadata.type_group_map_special == generator_metadata.type_group_map_special
+
+    def test_ignored_special_type_is_dropped_by_the_model(self):
+        # The AutoGluon way for a model to skip a kind of feature only works when the tag arrives.
+        wrapper = self._fit(hyperparameters={"ag_args_fit": {"ignored_type_group_special": [S_BOOL]}})
+        assert wrapper.model.features == ["num"]
+
+    def test_callers_feature_metadata_is_kept(self):
+        own = FeatureMetadata(type_map_raw={"num": "float", "flag": "int"})
+        wrapper = self._fit(fit_kwargs={"feature_metadata": own})
+        assert wrapper.model.feature_metadata.get_features(required_special_types=[S_BOOL]) == []
+
+    def test_without_preprocessing_the_model_infers_its_own(self):
+        wrapper = self._fit(preprocess_data=False)
+        assert wrapper._feature_generator is None
+        assert wrapper.model.feature_metadata.get_features() == ["num", "flag"]
