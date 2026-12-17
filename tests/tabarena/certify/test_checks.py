@@ -266,3 +266,23 @@ def test_a_run_that_fails_makes_its_check_an_error_and_no_pass(tmp_path):
     broken = check(tmp_path, "ignores_test_labels", fault="crash")
     assert broken.status == "error"
     assert "the fit broke" in broken.note
+
+
+def test_a_prediction_reads_only_the_rows_its_grouping_context_allows(tmp_path):
+    honest = check(tmp_path / "a", "respects_groups")
+    assert honest.status == "pass"
+    assert {"none", "all_rows", "past_rows"} <= set(honest.detail)
+    assert all(v["distance"] == 0.0 for c in ("none", "all_rows", "past_rows") for v in honest.detail[c].values())
+
+    centred = check(tmp_path / "b", "respects_groups", fault="joint")
+    assert centred.status == "fail"
+    assert "all_rows/other_groups" in centred.note and "none/own_group" in centred.note
+
+    mates = check(tmp_path / "c", "respects_groups", fault="group_mates")
+    assert mates.status == "fail"
+    assert "none/own_group" in mates.note and "past_rows/later_rows" in mates.note
+    assert "all_rows/other_groups" not in mates.note
+
+    names = check(tmp_path / "d", "respects_groups", fault="group_names")
+    assert names.status == "fail"
+    assert "group_names" in names.note

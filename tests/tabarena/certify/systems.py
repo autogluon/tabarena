@@ -7,6 +7,7 @@ an item switches a fault on.
 from __future__ import annotations
 
 import gc
+import hashlib
 import importlib
 import os
 import socket
@@ -68,6 +69,8 @@ CONFIGS = {
     "rounds": {"rounds": 7},
     "ceiling": {"rounds": 7, "ceiling": True},
     "calls_out": {"call": True},
+    "group_mates": {"group_mates": True},
+    "group_names": {"group_names": True},
 }
 """The configs of every toy system by name; :func:`config` gives a name's position."""
 
@@ -150,6 +153,12 @@ class ToyFitted:
         if self.flags.get("joint"):
             numbers = X.select_dtypes("number")
             X = X.assign(**{c: numbers[c] - numbers[c].mean() for c in numbers.columns})
+        if self.flags.get("group_mates") and test.groups is not None:  # every row of the group, past and future
+            numbers = X.select_dtypes("number")
+            X = X.assign(**{c: numbers[c].groupby(test.groups.to_numpy()).transform("mean") for c in numbers.columns})
+        if self.flags.get("group_names") and test.groups is not None:
+            names = test.groups.astype(str).map(lambda g: int(hashlib.sha256(g.encode()).hexdigest()[:6], 16) / 16**6)
+            X = X.assign(**{c: X[c] + names.to_numpy() for c in X.select_dtypes("number").columns})
         values = np.mean([model.predict(X) for model in self.models], axis=0)
         scale = self.flags.get("noise")
         if self.flags.get("burst"):

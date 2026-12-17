@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+import pandas as pd
 from data_foundry.task import Predictions
 
 from tabarena.certify import cases, toys
@@ -43,7 +44,6 @@ from tabarena.run import Budget, deadline
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pandas as pd
     from data_foundry.task import Task
 
     from tabarena.method import MethodSettings
@@ -694,6 +694,91 @@ def joint_prediction(s: Session) -> Verdict:
     return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
 
 
+GROUP_FLOOR = 0.01
+"""The distance a prediction may move when rows it may not read change, beyond its order noise.
+
+Predicting rows jointly moves a foundation model's predictions by 1e-5 to 1e-3 with the batch alone
+(``predicts_rows_jointly``); a model that reads rows of other groups moves them by far more on the grouped toy.
+"""
+
+GROUPS_PROBED = 8
+
+
+def _contrast(direct: Direct, rows: np.ndarray, context_a: np.ndarray, context_b: np.ndarray) -> tuple[float, float]:
+    """How far the predictions of ``rows`` move when the rows next to them change, and the order noise.
+
+    Returns:
+        The distance between ``rows`` predicted next to ``context_a`` and next to ``context_b``, and the distance
+        between ``rows`` next to ``context_a`` in two orders.
+    """
+    labels = direct.test.X.index[rows]
+    first = direct.predict(np.concatenate([rows, context_a]))
+    reordered = direct.predict(np.concatenate([context_a[::-1], rows[::-1]]))
+    other = direct.predict(np.concatenate([rows, context_b]))
+    return distance(_on(first, labels), _on(other, labels)), distance(_on(first, labels), _on(reordered, labels))
+
+
+def _relabelled(direct: Direct) -> Direct:
+    """The fit with other names for the test groups: the same rows in the same groups."""
+    groups = direct.test.groups
+    names = {g: f"renamed_{k}" for k, g in enumerate(pd.unique(groups))}
+    return dataclasses.replace(direct, test=dataclasses.replace(direct.test, groups=groups.map(names)))
+
+
+def groups(s: Session) -> Verdict:
+    """A prediction reads only the rows the task's grouping context allows, whichever rows come with it.
+
+    On a toy task whose groups carry signal, for each grouping context, with the steps of a run:
+
+    - ``other_groups``: a group's rows next to rows of other groups, and next to rows of yet other groups.
+    - ``partial_group``: the same with half of the group's rows, as when a test side holds part of a group.
+    - ``own_group`` (``none``): half of a group next to its other half, and next to as many rows of other groups.
+    - ``later_rows`` (``past_rows``): the early rows of a group next to its later rows, and next to as many rows
+      of other groups.
+    - ``group_names``: the test groups renamed.
+
+    Each must leave the predictions in place beyond their order noise and :data:`GROUP_FLOOR`: rows of other
+    groups, and under ``none`` every other row, under ``past_rows`` every later row, are not the model's to read.
+    """
+    problem = s.first
+    rng = np.random.default_rng(toys.SEED)
+    detail: dict[str, Any] = {"problem": problem}
+    failed: list[str] = []
+    for context in toys.GROUP_CONTEXTS:
+        frame, roles = toys.grouped_case(problem, context)
+        task = s.task(f"toy_{problem}_groups_{context}", lambda f=frame: f, problem, **roles)
+        direct = s.probe.fit(task)
+        group = direct.test.groups.to_numpy()
+        step = direct.test.time.to_numpy() if context == "past_rows" else None
+        gaps: dict[str, list[tuple[float, float]]] = {}
+        for g in rng.permutation(pd.unique(group))[:GROUPS_PROBED]:
+            members = np.flatnonzero(group == g)
+            if step is not None:
+                members = members[np.argsort(step[members], kind="stable")]
+            others = rng.permutation(np.flatnonzero(group != g))
+            k, half = len(members), len(members) // 2
+            gaps.setdefault("other_groups", []).append(_contrast(direct, members, others[:k], others[k : 2 * k]))
+            first, second = members[:half], members[half:]
+            gaps.setdefault("partial_group", []).append(_contrast(direct, first, others[:half], others[k : k + half]))
+            if context == "none":
+                gaps.setdefault("own_group", []).append(_contrast(direct, first, second, others[: len(second)]))
+            if context == "past_rows":
+                gaps.setdefault("later_rows", []).append(_contrast(direct, first, second, others[: len(second)]))
+        full = direct.predict()
+        renamed = _relabelled(direct).predict()
+        gaps["group_names"] = [(distance(full, renamed), distance(full, direct.predict(np.arange(len(group))[::-1])))]
+        found = {}
+        for name, pairs in gaps.items():
+            gap, noise = max(p[0] for p in pairs), max(p[1] for p in pairs)
+            found[name] = {"distance": gap, "order_noise": noise}
+            if moved(gap, noise, floor=GROUP_FLOOR):
+                failed.append(f"{context}/{name}")
+        detail[context] = found
+    if failed:
+        return Verdict("fail", detail=detail, note=f"predictions read rows the grouping context withholds: {failed}.")
+    return Verdict("pass", detail=detail)
+
+
 def column_names(s: Session) -> Verdict:
     """``uses_column_names``: other column names in another column order change the predictions by more than
     another seed replicate does.
@@ -873,6 +958,7 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check("fork_safe", "property", "fast", forked_start, "a forked item predicts like a fresh one"),
     Check("seed_sensitive", "property", "fast", seed, "the model seed changes predictions"),
+    Check("respects_groups", "gate", "fast", groups, "a prediction reads only the rows its grouping context allows"),
     Check("predicts_rows_jointly", "property", "fast", joint_prediction, "a prediction depends on its batch"),
     Check("uses_column_names", "property", "fast", column_names, "column names or order change predictions"),
     Check("time_limit", "gate", "large", time_limit, "a short budget ends the fit in time"),

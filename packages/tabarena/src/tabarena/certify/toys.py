@@ -265,6 +265,34 @@ def case_frames(seed: int = 5) -> dict[str, tuple[pd.DataFrame, str, dict[str, A
     }
 
 
+GROUP_CONTEXTS = ("none", "all_rows", "past_rows")
+
+
+def grouped_case(
+    problem: str, context: str, *, rows: int = ROWS, size: int = 20, seed: int = 12
+) -> tuple[pd.DataFrame, dict]:
+    """A toy task whose groups carry signal, for a grouping context: the frame and the options of its task.
+
+    Each group has a level that moves the target. The column ``num_group`` holds the level plus noise, so the
+    mean over a group's rows tells the level better than one row does: a model that reads other rows has a
+    reason to, and the groups it may not read change its predictions when it does. Outer splits keep a group
+    on one side. Under ``past_rows`` the column ``step`` orders the rows of a group.
+    """
+    frame = toy_frame(problem, rows=rows, seed=seed)
+    rng = np.random.default_rng(seed + 1)
+    group = rng.permutation(rows) // size
+    level = rng.normal(size=rows // size + 1)[group]
+    frame["num_group"] = level + rng.normal(size=rows)
+    signal = frame["num_a"].to_numpy() + 1.5 * level + rng.normal(scale=0.3, size=rows)
+    frame[TARGET] = _target(signal, problem)
+    frame[GROUP] = group
+    roles: dict[str, Any] = {"group": GROUP, "group_context": context, "splits": _group_splits(frame[GROUP])}
+    if context == "past_rows":
+        frame[STEP] = pd.Series(np.arange(rows)).groupby(group).cumcount().to_numpy()
+        roles["group_time"] = STEP
+    return frame, roles
+
+
 def _group_splits(group: pd.Series, folds: int = FOLDS) -> list[tuple[np.ndarray, np.ndarray]]:
     """``folds`` outer splits that keep a group on one side: a group is a test group of the split its number names."""
     at, of = np.arange(len(group)), group.to_numpy() % folds
