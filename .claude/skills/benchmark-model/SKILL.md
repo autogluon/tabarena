@@ -207,6 +207,10 @@ duplicate of themselves, and a `FAIL` names the kind of cause. A library with a 
 wrapped in its inductive one; one without an inductive mode stops the run until its authors add one
 (autogluon/tabarena#720). A pin bump that claims a fix gets the same tool and the full review again:
 LimiX `977c3de` fixed its preprocessing and still failed three probes through paths outside the diff.
+On a TabArena-v0.2 run the same rule holds per group: certify's `respects_groups` gate (part of the
+fast tier) fails a method whose predictions move with rows of other groups, with later rows under
+`past_rows`, with the row order or with the group names (add-model's `references/model_patterns.md`,
+item 6, the paragraph on grouped tasks).
 
 For a checkpoint whose training data is not purely synthetic, or one that replaces a checkpoint
 with a `leakage_evidence` entry, run `python -P -m tabarena.tools.audit_contamination --model <Method>`

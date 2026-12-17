@@ -181,6 +181,14 @@ Add the system's dependency to the `[project.optional-dependencies]` block in `p
 - `python -P -m tabarena.method.history freeze <System> --note "First version."` writes the first entry of the system's settings history (`method/frozen/<System>.json`); commit it. A later change to what the system declares is a new version with a note, and `tests/tabarena/method/test_history.py` fails until it is frozen; a change in its code or pin is frozen by hand with `--code-change --note`.
 - `ruff check` **and** `ruff format --check` on every touched file.
 
+A system receives the group and time columns of a grouped task (`test.groups`, `test.time`) and the
+task's grouping context in `test.info.grouping_context`. It may read the rows of a row's own group
+only as that context allows (`none`: no other row; `all_rows`: the group's rows in the same call;
+`past_rows`: the group's rows up to the row's time), never rows of other groups, never the order of the
+rows in the call, and never the group names as a feature; its own validation splits keep a group on one
+side. Certify's fast tier checks this with the `respects_groups` gate (add-model's
+`references/model_patterns.md`, item 6, the paragraph on grouped tasks).
+
 For a hosted API, add the offline audit (Step 1b) to the verification and paste its request outline
 into the PR.
 
