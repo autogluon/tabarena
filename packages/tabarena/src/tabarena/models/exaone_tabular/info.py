@@ -76,7 +76,7 @@ exaone_tabular_info = ModelInfo(
 
 # The Base and Fast presets use the same inference package.
 EXAONE_V15_PIP_EXTRA = (
-    "exaonetabular[kernels] @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@57f147d46371719bf565f93e18dc8c61f441ae4f",
+    "exaonetabular[kernels] @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@4e9b5fba73cf1bd3832cb93a9552b46a3448921a",
 )
 
 exaone_tabular_v15_descriptor = ModelDescriptor(

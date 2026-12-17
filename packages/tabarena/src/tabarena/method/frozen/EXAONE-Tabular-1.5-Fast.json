@@ -11,22 +11,16 @@
     "autogluon.tabular": "1.6.4b20261204",
     "numpy": "2.5.5"
    },
-   "fingerprint": "fe82c928cf29d862",
+   "fingerprint": "2e41273e030192c6",
    "frozen": {
     "configs": {
      "count": 2,
-     "sha256": "8cff79af732af0bccb9f163e701c32df77ca8938006c72cab051f03501b311c6"
+     "sha256": "a53a26f51a1d0c2af5c9875e6828ce7961a26b7e57634803acedc61eaaf2e44d"
     },
     "default_config": {
-     "adaptive_ensemble": false,
      "ag.refit_hyperparameters": {
-      "adaptive_ensemble": false,
-      "keep_context": true,
-      "n_members": 1
-     },
-     "column_cap": 500,
-     "keep_context": false,
-     "n_members": 1
+      "keep_context": true
+     }
     },
     "kind": "model",
     "pipeline": {
@@ -181,7 +175,7 @@
      ]
     }
    },
-   "frozen_on": "2026-12-16",
+   "frozen_on": "2026-12-17",
    "note": "One robust-scaled member for folds and refit.",
    "version": "1"
   }

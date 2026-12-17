@@ -11,24 +11,16 @@
     "autogluon.tabular": "1.6.4b20261204",
     "numpy": "2.5.5"
    },
-   "fingerprint": "2b124880503ef77e",
+   "fingerprint": "a765c322d227df92",
    "frozen": {
     "configs": {
      "count": 2,
-     "sha256": "08142ef6ffe437be7cab78cefabe29f46ad2d8868e81e45be79b96064a9df427"
+     "sha256": "a53a26f51a1d0c2af5c9875e6828ce7961a26b7e57634803acedc61eaaf2e44d"
     },
     "default_config": {
-     "adaptive_ensemble": false,
      "ag.refit_hyperparameters": {
-      "adaptive_ensemble": true,
-      "keep_context": true,
-      "n_members": 32
-     },
-     "classification_pair": true,
-     "column_cap": 500,
-     "keep_context": false,
-     "n_members": 8,
-     "regression_pair": true
+      "keep_context": true
+     }
     },
     "kind": "model",
     "pipeline": {
@@ -183,8 +175,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-16",
-   "note": "Two ensemble groups with adaptive context caching on refit.",
+   "frozen_on": "2026-12-17",
+   "note": "Use the same fixed ensemble for validation and refit. Only refit retains the context.",
    "version": "1"
   }
  ]

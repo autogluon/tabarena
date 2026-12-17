@@ -1,4 +1,4 @@
-"""Checks specific to the Base and Fast wrappers, beyond the registry smoke fit."""
+"""Checks specific to the EXAONE Tabular 1.5 and Fast wrappers."""
 
 from __future__ import annotations
 
@@ -12,12 +12,15 @@ import pandas as pd
 import pytest
 
 from tabarena.models.exaone_tabular import model_v15
-from tabarena.models.exaone_tabular.hpo import default_v15_config, default_v15_fast_config
+from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular_v15, gen_exaone_tabular_v15_fast
 from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15FastModel, EXAONETabularV15Model
 
 MODELS = pytest.mark.parametrize(
     ("model_cls", "config"),
-    [(EXAONETabularV15Model, default_v15_config), (EXAONETabularV15FastModel, default_v15_fast_config)],
+    [
+        (EXAONETabularV15Model, gen_exaone_tabular_v15.manual_configs[0]),
+        (EXAONETabularV15FastModel, gen_exaone_tabular_v15_fast.manual_configs[0]),
+    ],
     ids=["base", "fast"],
 )
 
@@ -29,14 +32,45 @@ def test_class_settings_are_independent():
 
 
 @MODELS
-def test_cache_only_on_refit(model_cls, config):
-    params = config()
-    refit = params["ag.refit_hyperparameters"]
-    assert not params["keep_context"]
-    assert not params["adaptive_ensemble"]
-    assert refit["keep_context"]
-    assert refit["adaptive_ensemble"] == (model_cls.preset == "base")
-    assert (params["n_members"], refit["n_members"]) == ((8, 32) if model_cls.preset == "base" else (1, 1))
+def test_cache_only_on_refit(model_cls, config, tmp_path):
+    assert config == {"ag.refit_hyperparameters": {"keep_context": True}}
+    X = pd.DataFrame({"x": np.arange(10)})
+    y = pd.Series(np.arange(10) % 2)
+    fold = model_cls(path=str(tmp_path), name="fold", problem_type="binary", hyperparameters=config)
+    refit = fold.convert_to_refit_full_template()
+    for model, keep_context in ((fold, False), (refit, True)):
+        model.initialize(X=X, y=y)
+        hp = model.params
+        assert hp["keep_context"] is keep_context
+        assert hp["adaptive_ensemble"] is False
+        assert all(hp[key] == value for key, value in model_cls.default_ensemble.items())
+        assert hp["column_cap"] == 500
+
+
+@MODELS
+@pytest.mark.parametrize("problem_type", ["binary", "multiclass", "regression"])
+def test_fold_and_refit_on_identical_rows(model_cls, config, problem_type, tmp_path):
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("EXAONE Tabular 1.5 requires CUDA.")
+    pytest.importorskip("exaonetabular")
+    from tabarena.utils.synthetic_data import make_synthetic_frames
+
+    X, y, test = make_synthetic_frames(problem_type, seed=17)
+    fold = model_cls(path=str(tmp_path), name="fold", problem_type=problem_type, hyperparameters=config)
+    refit = fold.convert_to_refit_full_template()
+    predictions = []
+    for model, keep_context in ((fold, False), (refit, True)):
+        model.fit(X=X, y=y, num_cpus=1, num_gpus=1)
+        predictor = model.model._predictor
+        assert predictor.config.keep_context is keep_context
+        assert predictor.config.adaptive_ensemble is False
+        assert predictor.members == model_cls.default_ensemble["n_members"]
+        groups = predictor.groups if model_cls.preset == "base" else (predictor,)
+        assert len(groups) == model_cls.default_ensemble["n_groups"]
+        predictions.append(model.predict_proba(test))
+    scale = y.std() if problem_type == "regression" else 1.0
+    np.testing.assert_allclose(*predictions, rtol=0, atol=0.003 * scale)
 
 
 def test_nullable_features(tmp_path):
@@ -82,8 +116,7 @@ def test_restore_rejects_checkpoint_change(model_cls, config, tmp_path, monkeypa
     monkeypatch.setattr(
         "tabarena.models.prefetch.resolve_hf_file", lambda *a, **kw: str(tmp_path / "weights.safetensors")
     )
-    model = model_cls(path=str(tmp_path), name="m", problem_type="binary")
-    model.params = config()
+    model = model_cls(path=str(tmp_path), name="m", problem_type="binary", hyperparameters=config)
     model.checkpoint_digest = "b" * 64
     model.model = {}
     model._prepared = None
@@ -102,7 +135,7 @@ def test_predict_after_moving_cache(model_cls, config, tmp_path):
     from tabarena.utils.synthetic_data import make_synthetic_frames
 
     X, y, test = make_synthetic_frames("binary", n_rows=64, n_features=5, n_categorical=1, seed=0)
-    model = model_cls(path=str(tmp_path), name="m", problem_type="binary", hyperparameters=config())
+    model = model_cls(path=str(tmp_path), name="m", problem_type="binary", hyperparameters=config)
     model.fit(X=X, y=y, num_cpus=1, num_gpus=1)
     expected = model.predict_proba(test)
     saved = pickle.dumps(model)
@@ -135,8 +168,7 @@ def test_batch_independence(model_cls, config, problem_type, fp32, monkeypatch):
         original = estimator._configuration
 
         def high_precision(self):
-            params, paired = original(self)
-            return replace(params, high_precision=True), paired
+            return replace(original(self), high_precision=True)
 
         monkeypatch.setattr(estimator, "_configuration", high_precision)
 
@@ -210,6 +242,5 @@ def test_restore_respects_fit_only_policy(tmp_path, monkeypatch):
     monkeypatch.setattr("huggingface_hub.hf_hub_download", miss)
     monkeypatch.setenv("AG_FETCH_PRETRAINED_WEIGHTS", "fit_only")
     model = EXAONETabularV15Model(path=str(tmp_path), name="m", problem_type="binary")
-    model.params = default_v15_config()
     with pytest.raises(PretrainedWeightsUnavailableError, match="downloading is not allowed"):
         model._build_estimator(restoring=True)

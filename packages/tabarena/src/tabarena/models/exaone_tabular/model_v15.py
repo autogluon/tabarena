@@ -48,7 +48,7 @@ def _hub_weights(preset: str) -> tuple[dict, ...]:
 
 
 class EXAONETabularV15Model(AbstractTorchModel):
-    """EXAONE Tabular 1.5 Base, a CUDA in-context model with two groups of ensemble members.
+    """EXAONE Tabular 1.5, a CUDA in-context model with a fixed ensemble.
 
     LG AI Research, Eo et al., "EXAONE Tabular 1.0: Technical Report" (original architecture).
     Code: https://github.com/LGAI-Research/EXAONE-Tabular (BSD-3-Clause-LG AI Research).
@@ -72,7 +72,13 @@ class EXAONETabularV15Model(AbstractTorchModel):
     }
     preset = "base"
     hub_weights = _hub_weights(preset)
-    cheap_hyperparameters: ClassVar[dict] = {"n_members": 4, "adaptive_ensemble": False, "keep_context": False}
+    default_ensemble: ClassVar[dict] = {"n_members": 32, "n_groups": 2}
+    cheap_hyperparameters: ClassVar[dict] = {
+        "n_members": 4,
+        "n_groups": 1,
+        "adaptive_ensemble": False,
+        "keep_context": False,
+    }
     warmup_modules = ("tabarena.models.exaone_tabular._internal.estimators",)
     shared_weights: ClassVar[SharedWeights] = SharedWeights(
         loader=(
@@ -117,7 +123,8 @@ class EXAONETabularV15Model(AbstractTorchModel):
             warmup_kernels(regression=problem_type == "regression")
 
     def _set_default_params(self):
-        self._set_default_param_value("n_members", 8 if self.preset == "base" else 1)
+        for name, value in self.default_ensemble.items():
+            self._set_default_param_value(name, value)
         self._set_default_param_value("adaptive_ensemble", False)
         self._set_default_param_value("keep_context", False)
         self._set_default_param_value("column_cap", 500)
@@ -155,10 +162,6 @@ class EXAONETabularV15Model(AbstractTorchModel):
         from tabarena.models.exaone_tabular._internal.estimators import ArenaClassifier, ArenaRegressor
         from tabarena.models.prefetch import WeightsUnavailableError
 
-        if self.preset == "base" and any(
-            self.params.get(key, True) is not True for key in ("classification_pair", "regression_pair")
-        ):
-            raise ValueError("The Base preset requires paired classification and regression.")
         regression = self.problem_type == "regression"
         estimator = ArenaRegressor if regression else ArenaClassifier
         task = "regression" if regression else "classification"
@@ -186,6 +189,7 @@ class EXAONETabularV15Model(AbstractTorchModel):
                 expected_digest=expected,
                 seed=int(self.random_seed or 0),
                 ensemble_count=self.params["n_members"],
+                n_groups=self.params["n_groups"],
                 adaptive_ensemble=self.params["adaptive_ensemble"],
                 keep_context=self.params["keep_context"],
                 column_cap=self.params["column_cap"],
@@ -307,4 +311,5 @@ class EXAONETabularV15FastModel(EXAONETabularV15Model):
     ag_name = "TA-EXAONE-Tabular-1.5-Fast"
     preset = "fast"
     hub_weights = _hub_weights(preset)
-    cheap_hyperparameters: ClassVar[dict] = {"n_members": 1, "adaptive_ensemble": False, "keep_context": False}
+    default_ensemble: ClassVar[dict] = {"n_members": 1, "n_groups": 1}
+    cheap_hyperparameters: ClassVar[dict] = {**default_ensemble, "adaptive_ensemble": False, "keep_context": False}
