@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, ClassVar
 from autogluon.core.constants import BINARY, MULTICLASS
 from autogluon.tabular.models import XGBoostModel as _AutoGluonXGBoostModel
 
+from tabarena.models._fallbacks import row_cap
 from tabarena.utils.wrapper_utils import univariate_top_columns
 
 if TYPE_CHECKING:
@@ -33,7 +34,15 @@ class XGBoostModel(_AutoGluonXGBoostModel):
     #: columns the histograms of gse40279 take about 15 GB (AutoGluon estimates 21 GB; a 50-round fit on the
     #: real table peaked at 38 GB of host memory with the read buffers) and the 10,000 rounds of a fit without
     #: early stopping take about 2 h on 16 cores (0.75 to 1.5 s per round). 25,000 columns halve both.
-    fallbacks: ClassVar[tuple[dict, ...]] = ({MAX_COLS: 50_000}, {MAX_COLS: 25_000})
+    #: Steps 3 and 4 keep that cap and fit on a stratified sample of at most 250,000 rows and 500M cells, then
+    #: 100,000 rows and 200M cells: numerai_v5_2_1m (1M rows x 2,377 columns) ran out of host memory at all of the
+    #: column steps, and so did ieee_fraud_detection and meituan_food_delivery_time with the deepest configs.
+    fallbacks: ClassVar[tuple[dict, ...]] = (
+        {MAX_COLS: 50_000},
+        {MAX_COLS: 25_000},
+        {MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
+        {MAX_COLS: 25_000, **row_cap(100_000, 200_000_000)},
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

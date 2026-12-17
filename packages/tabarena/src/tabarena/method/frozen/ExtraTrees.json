@@ -161,6 +161,193 @@
    "frozen_on": "2026-12-17",
    "note": "classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203)",
    "version": "1"
+  },
+  {
+   "environment": {
+    "autogluon.core": "1.6.4.dev0",
+    "autogluon.tabular": "1.6.4.dev0",
+    "numpy": "2.5.5"
+   },
+   "fingerprint": "e8b73bdb5c7ba583",
+   "frozen": {
+    "configs": {
+     "count": 25,
+     "sha256": "c65251c74f573b9f72b976311b7ed7c4a9f86c8a5c15240aa63c1d2efbb08c27"
+    },
+    "default_config": {
+     "classification_criterion": "entropy"
+    },
+    "kind": "model",
+    "pipeline": {
+     "calibration": {
+      "id": "temperature",
+      "params": {
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "decision": {
+      "id": "threshold",
+      "params": {
+       "grid": 99,
+       "min_rows": 500
+      },
+      "version": 1
+     },
+     "features": {
+      "id": "feature_steps",
+      "params": {
+       "steps": [
+        [
+         "types",
+         {
+          "id": "types",
+          "params": {
+           "categories": false
+          },
+          "version": 1
+         }
+        ],
+        [
+         "text",
+         {
+          "id": "text_tfidf",
+          "params": {
+           "n_components": 32,
+           "ngram_range": [
+            3,
+            4
+           ]
+          },
+          "version": 1
+         }
+        ],
+        [
+         "datetime",
+         {
+          "id": "datetime_parts",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "smiles",
+         {
+          "id": "smiles_descriptors",
+          "params": {
+           "blocks": [
+            "rdkit2d",
+            "maccs",
+            "ecfp4"
+           ],
+           "ecfp_size": 1024
+          },
+          "version": 1
+         }
+        ],
+        [
+         "spectrum",
+         {
+          "id": "spectrum_basic",
+          "params": {},
+          "version": 1
+         }
+        ],
+        [
+         "group_context",
+         {
+          "id": "group_context",
+          "params": {
+           "n_top": 50
+          },
+          "version": 3
+         }
+        ]
+       ]
+      },
+      "version": 1
+     },
+     "final": {
+      "id": "auto_final",
+      "params": {},
+      "version": 1
+     },
+     "sampler": {
+      "id": "container_sample",
+      "params": {},
+      "version": 1
+     },
+     "validation": {
+      "id": "default_validation",
+      "params": {
+       "folds": 8,
+       "gap": false,
+       "keep_entities_apart": true,
+       "rare": "drop",
+       "rare_min_rows": 2,
+       "stop_fraction": null,
+       "temporal": "blocked"
+      },
+      "version": 2
+     },
+     "weighting": {
+      "id": "pass_or_resample",
+      "params": {},
+      "version": 1
+     }
+    },
+    "settings": {
+     "can_refit_full": true,
+     "fallbacks": [
+      {
+       "pipe.sampler": {
+        "id": "stratified_subsample",
+        "params": {
+         "above_classes": null,
+         "max_cells": 1000000000,
+         "max_rows": 500000,
+         "min_rows": 1
+        },
+        "version": 1
+       }
+      },
+      {
+       "pipe.sampler": {
+        "id": "stratified_subsample",
+        "params": {
+         "above_classes": null,
+         "max_cells": 250000000,
+         "max_rows": 250000,
+         "min_rows": 1
+        },
+        "version": 1
+       }
+      }
+     ],
+     "fit_metric": "task",
+     "fits_at_predict": false,
+     "max_cells": null,
+     "max_classes": null,
+     "max_features": null,
+     "max_rows": null,
+     "problem_types": [
+      "binary",
+      "multiclass",
+      "regression",
+      "quantile"
+     ],
+     "refit_folds": false,
+     "remote": false,
+     "seed_param": "random_state",
+     "seed_per_child": true,
+     "state_growth": "rows",
+     "uses_sample_weight": true,
+     "weights": []
+    }
+   },
+   "frozen_on": "2026-12-17",
+   "note": "fallback steps after a failure on memory or time: fewer rows (stratified sample) and, for wide tables, fewer columns (highest F-score)",
+   "version": "2"
   }
  ]
 }

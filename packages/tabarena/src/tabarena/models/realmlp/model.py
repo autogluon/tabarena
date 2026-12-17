@@ -13,6 +13,7 @@ from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 from sklearn.impute import SimpleImputer
 
+from tabarena.models._fallbacks import row_cap
 from tabarena.utils.wrapper_utils import univariate_top_columns
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,15 @@ class RealMLPModel(AbstractTorchModel):
     #: 160,000, about 11 min at 473,035), and an epoch of RealMLP's training about linearly (about 10 s at
     #: 160,000). At 50,000 columns the conversion takes about 7 s and the 256 epochs a fraction of the limit;
     #: 25,000 columns halve the training.
-    fallbacks: ClassVar[tuple[dict, ...]] = ({MAX_COLS: 50_000}, {MAX_COLS: 25_000})
+    #: Steps 3 and 4 keep that cap and fit on a stratified sample of at most 250,000 rows and 500M cells, then
+    #: 100,000 rows and 200M cells: numerai_v5_2_1m (1M rows x 2,377 columns) ran out of host memory at all of the
+    #: column steps.
+    fallbacks: ClassVar[tuple[dict, ...]] = (
+        {MAX_COLS: 50_000},
+        {MAX_COLS: 25_000},
+        {MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
+        {MAX_COLS: 25_000, **row_cap(100_000, 200_000_000)},
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

@@ -35,7 +35,7 @@ def test_the_fallback_steps_cap_the_columns():
     from tabarena.method.registry import build, fallback_steps
 
     assert "max_cols" not in build("RealMLP", 0).hyperparameters
-    assert fallback_steps("RealMLP") == 2
+    assert fallback_steps("RealMLP") == 4
     assert build("RealMLP", 0, fallback=1).hyperparameters["max_cols"] == 50_000
     assert build("RealMLP", 0, fallback=2).hyperparameters["max_cols"] == 25_000
 

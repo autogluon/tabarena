@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import time
 import warnings
+from typing import ClassVar
 
 import numpy as np
 import scipy.sparse
@@ -27,11 +28,19 @@ from autogluon.tabular.models import LinearModel as _AutoGluonLinearModel
 from autogluon.tabular.models.lr.hyperparameters.parameters import get_penalty, preprocess_params_set
 from packaging.version import parse as parse_version
 
+from tabarena.models._fallbacks import row_cap
+
 logger = logging.getLogger(__name__)
 
 
 class LinearModel(_AutoGluonLinearModel):
     """AutoGluon's ``LinearModel`` with a fit that keeps to its time limit."""
+
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset: a stratified sample of at most 500,000 rows and 1B cells, then 250,000 rows and 250M cells.
+    #: numerai_v5_2_1m (1M rows x 2,377 columns, 2.4B cells) failed AutoGluon's memory check on the 128 GB host
+    #: with every config; 1B cells keep 420,000 of its rows.
+    fallbacks: ClassVar[tuple[dict, ...]] = (row_cap(500_000, 1_000_000_000), row_cap(250_000, 250_000_000))
 
     def _fit(self, X, y, time_limit=None, num_cpus=-1, sample_weight=None, **kwargs):
         time_fit_start = time.time()

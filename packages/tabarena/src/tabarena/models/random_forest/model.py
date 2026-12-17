@@ -28,6 +28,7 @@ import pickle
 import sys
 import time
 import warnings
+from typing import ClassVar
 
 import numpy as np
 from autogluon.common.utils.resource_utils import ResourceManager
@@ -36,6 +37,8 @@ from autogluon.core.utils.exceptions import NotEnoughMemoryError, TimeLimitExcee
 from autogluon.tabular.models import RFModel as _AutoGluonRFModel
 from joblib import effective_n_jobs
 from packaging.version import parse as parse_version
+
+from tabarena.models._fallbacks import row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +120,12 @@ class ForestFixes:
     """The fit and the out-of-bag predictions of a forest, for a subclass of AutoGluon's ``RFModel``, and the
     hyperparameter ``classification_criterion``.
     """
+
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset: a stratified sample of at most 500,000 rows and 1B cells, then 250,000 rows and 250M cells.
+    #: numerai_v5_2_1m (2.4B cells) failed the memory check, and fugaku_hpc_job_failure_1m (1M rows) and
+    #: papyrus_bioactivity (656,250 rows) ran past the 4 h fit limit with the largest forests of the search.
+    fallbacks: ClassVar[tuple[dict, ...]] = (row_cap(500_000, 1_000_000_000), row_cap(250_000, 250_000_000))
 
     def _get_model_params(self, *args, **kwargs) -> dict:
         """The params of scikit-learn's forest: ``classification_criterion`` becomes ``criterion`` on classification."""

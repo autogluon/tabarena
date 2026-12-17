@@ -39,9 +39,10 @@ def test_the_fallback_steps_cap_the_columns():
     from tabarena.method.registry import build, fallback_steps
 
     assert build("XGBoost", 0).hyperparameters == {}
-    assert fallback_steps("XGBoost") == 2
+    assert fallback_steps("XGBoost") == 4
     assert build("XGBoost", 0, fallback=1).hyperparameters == {"max_cols": 50_000}
     assert build("XGBoost", 0, fallback=2).hyperparameters == {"max_cols": 25_000}
+    assert build("XGBoost", 0, fallback=3).hyperparameters == {"max_cols": 25_000}  # and fewer rows, by the sampler
 
 
 def test_a_capped_fit_keeps_the_columns_of_the_highest_f_score(tmp_path):

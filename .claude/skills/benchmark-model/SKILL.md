@@ -498,8 +498,10 @@ Which reduction suits which failure:
 - out of memory at predict: predict the test rows in batches, or fix the wrapper's own batch estimate.
   Neither touches the train rows, so the model is unchanged; prefer it to a subsample.
 - out of memory or time in fit on many rows: subsample the rows (the model's own cap as a fallback step, or
-  the benchmark's sampler below), engaged only above the shape that failed.
-- out of memory on many columns: a column cap in that model only. No model states `max_features` (or
+  the benchmark's sampler below), engaged only above the shape that failed. A fallback step sets the sampler
+  with `row_cap(max_rows, max_cells)` from `tabarena.models._fallbacks` (its `pipe.sampler` key).
+- out of memory on many columns: a column cap in that model only (`ColumnCapMixin` from the same module gives
+  a model the `max_cols` hyperparameter, which keeps the columns of highest F-score on the fit's train rows). No model states `max_features` (or
   `max_cells`) unless it failed without one. A limit only skips tasks, and the limits taken over from
   stock AutoGluon or from earlier declarations were not measured for this benchmark.
 - a crash on a dtype (`pandas.NA` in scikit-learn, `uint32` in torch): a general rule in the feature steps

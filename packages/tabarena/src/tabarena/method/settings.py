@@ -59,8 +59,9 @@ RESOURCE_CAUSES = ("oom_host", "oom_gpu", "hard_kill_timeout", "predict_timeout"
 """The exit causes of an attempt that ran out of memory or of time: the next attempt takes the method's next
 fallback step (:attr:`MethodSettings.fallbacks`)."""
 PIPE_PREFIX = "pipe."
-CONFIG_ELEMENTS = ("calibration", "decision")
-"""The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps."""
+CONFIG_ELEMENTS = ("calibration", "decision", "sampler")
+"""The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps. A fallback step sets
+the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference)."""
 LIMITS = ("max_rows", "max_features", "max_cells", "max_classes")
 
 
@@ -298,7 +299,7 @@ def _pipe_params(pipeline: Pipeline, pipe: dict[str, Any]) -> dict[str, Any]:
             target, path = getattr(pipeline, name), name
         else:
             raise ValueError(
-                f"pipe.{key}: a config sets feature steps ({', '.join(steps)}), calibration and decision only."
+                f"pipe.{key}: a config sets feature steps ({', '.join(steps)}), {', '.join(CONFIG_ELEMENTS)} only."
             )
         if field_name and (target is None or field_name not in {f.name for f in dataclasses.fields(target)}):
             raise ValueError(f"pipe.{key}: {type(target).__name__} has no parameter {field_name!r}.")
