@@ -739,6 +739,7 @@ def groups(s: Session) -> Verdict:
 
     Each must leave the predictions in place beyond their order noise and :data:`GROUP_FLOOR`: rows of other
     groups, and under ``none`` every other row, under ``past_rows`` every later row, are not the model's to read.
+    The order noise itself (the same rows in another order, ``row_order``) may not pass :data:`GROUP_FLOOR`.
     """
     problem = s.first
     rng = np.random.default_rng(toys.SEED)
@@ -768,6 +769,9 @@ def groups(s: Session) -> Verdict:
         renamed = _relabelled(direct).predict()
         gaps["group_names"] = [(distance(full, renamed), distance(full, direct.predict(np.arange(len(group))[::-1])))]
         found = {}
+        order = max(p[1] for pairs in gaps.values() for p in pairs)
+        if order > GROUP_FLOOR:  # the same rows in another order: a feature or a model that reads the row order
+            failed.append(f"{context}/row_order")
         for name, pairs in gaps.items():
             gap, noise = max(p[0] for p in pairs), max(p[1] for p in pairs)
             found[name] = {"distance": gap, "order_noise": noise}

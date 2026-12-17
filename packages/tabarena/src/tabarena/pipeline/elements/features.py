@@ -521,7 +521,7 @@ NUMERIC_AGGREGATES = ("mean", "std", "min", "max", "last")
 OTHER_AGGREGATES = ("count", "last", "nunique")
 
 
-@element("group_context", version=1)
+@element("group_context", version=2)
 @dataclass(frozen=True)
 class GroupContext(FeatureStep):
     """Aggregates over the rows of a row's group, as far as the task's grouping context allows.
@@ -529,7 +529,8 @@ class GroupContext(FeatureStep):
     ``none``: the step does nothing. ``all_rows``: every row of the group that is given in the same call.
     ``past_rows``: the rows of the group up to the row's own time, itself and ties included. Numeric columns
     give mean, standard deviation, minimum, maximum and last value, other columns give count, last value and
-    number of distinct values. The ``n_top`` aggregates with the largest variance on the train rows are kept
+    number of distinct values. The last value needs a time that orders the rows of a group: without one it would
+    be whichever row comes last in the call, so it is left out. The ``n_top`` aggregates with the largest variance on the train rows are kept
     (no label is read), named ``<column>_<aggregate>``, next to the columns themselves.
     """
 
@@ -551,10 +552,13 @@ class GroupContext(FeatureStep):
         past = info.grouping_context == "past_rows"
         if past and X[TIME_KEY].isna().all():
             raise ValueError("The grouping context past_rows needs a time that orders the rows of a group.")
+        ordered = X[TIME_KEY].notna().any()
         variance = {}
         for col in X.columns.drop([UNIT_KEY, TIME_KEY]):
             numeric = pd.api.types.is_numeric_dtype(X[col]) and not pd.api.types.is_bool_dtype(X[col])
             for aggregate in NUMERIC_AGGREGATES if numeric else OTHER_AGGREGATES:
+                if aggregate == "last" and not ordered:
+                    continue
                 values = _aggregate(X, col, aggregate, past=past)
                 if not pd.api.types.is_numeric_dtype(values):
                     codes = pd.factorize(values)[0].astype(float)
