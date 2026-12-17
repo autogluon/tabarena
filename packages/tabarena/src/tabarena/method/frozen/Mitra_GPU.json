@@ -3,11 +3,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "cb5ae251e446ab0d",
+   "fingerprint": "e75df5b15109c92f",
    "frozen": {
     "configs": {
      "count": 2,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -182,8 +182,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-15",
-   "note": "The settings as TabArena-v0.2 starts with them. No column limit is taken over from AutoGluon (max_features).",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

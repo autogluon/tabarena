@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "d034e349044485d7",
+   "fingerprint": "b4c349faee5c3588",
    "frozen": {
     "configs": {
      "count": 2,
@@ -102,7 +102,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -185,8 +185,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-15",
-   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the context capped at 3.3e9, then 1.6e9, cells (members \u00d7 rows \u00d7 columns, a shared context counted at 0.75), each member drawing its own rows. The cache steps cap the KV cache a cached fit keeps in host memory at 64e9, then 32e9, bytes (members \u00d7 code tasks \u00d7 (rows \u00d7 row bytes + member bytes)).",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

@@ -3,11 +3,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "01ec690e11bd9daf",
+   "fingerprint": "4c19d9f4d2ea552b",
    "frozen": {
     "configs": {
      "count": 2,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -169,8 +169,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-15",
-   "note": "The settings as TabArena-v0.2 starts with them. Code: unsigned category values reach the library as int64, and error-correcting codes run one code task at a time on large contexts.",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

@@ -3,11 +3,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "2c63d58f3a9878f3",
+   "fingerprint": "e992bd48720ec190",
    "frozen": {
     "configs": {
      "count": 2,
@@ -102,7 +102,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -183,8 +183,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: the encoded contexts in host memory, then also at most 200,000 context rows.",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

@@ -3,11 +3,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "152d7a2ac5a3d876",
+   "fingerprint": "f6a72e599c0764c3",
    "frozen": {
     "configs": {
      "count": 2,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -181,8 +181,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-15",
-   "note": "The settings as TabArena-v0.2 starts with them. Fallback steps: 15k columns and 3B cells, then 7.5k columns and 1.5B cells.",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

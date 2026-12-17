@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "20376d4c51d05b29",
+   "fingerprint": "7b0d8e4695fe12e3",
    "frozen": {
     "configs": {
      "count": 25,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -155,8 +155,8 @@
      "weights": []
     }
    },
-   "frozen_on": "2026-12-12",
-   "note": "The settings as TabArena-v0.2 starts with them. Before the release: TabArena's linear class: the fit keeps to its time limit (staged warm starts, Ridge iterations on sparse data)",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

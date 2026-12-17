@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "745c7a5c25538d3d",
+   "fingerprint": "2ad7f95d433b8266",
    "frozen": {
     "configs": {
      "count": 25,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -157,8 +157,8 @@
      "weights": []
     }
    },
-   "frozen_on": "2026-12-12",
-   "note": "The settings as TabArena-v0.2 starts with them. Before the release: TabArena's forest class: the fit keeps to its time limit on every problem type; out-of-bag predictions from the forest's threads, without a copy of wide data per tree",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

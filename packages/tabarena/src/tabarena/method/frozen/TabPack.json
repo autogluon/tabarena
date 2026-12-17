@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "d559a140372b343b",
+   "fingerprint": "75dd1d2155aaf7fa",
    "frozen": {
     "configs": {
      "count": 2,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -156,7 +156,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "The fit takes the row weights and redraws the training and validation rows by them: the library takes no weights and selects its members with an unweighted metric of its own.",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]

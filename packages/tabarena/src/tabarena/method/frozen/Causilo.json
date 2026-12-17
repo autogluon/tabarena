@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "672990184c46e1f7",
+   "fingerprint": "9a1039bb7f20b87d",
    "frozen": {
     "configs": {
      "count": 2,
@@ -97,7 +97,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 2
          }
         ]
        ]
@@ -181,8 +181,8 @@
      ]
     }
    },
-   "frozen_on": "2026-12-15",
-   "note": "seed 42 pinned in the class, not in the config Fallback steps: 140k columns and 1.5B cells, then 70k columns and 750M cells.",
+   "frozen_on": "2026-12-17",
+   "note": "GroupContext v2: no last value without a group time",
    "version": "1"
   }
  ]
