@@ -16,12 +16,12 @@ hyperbox_method_metadata = MethodMetadata.system(
     organization="wakamex",
     commercial_use=True,
     license="MIT",
-    verified=False,
+    verified=True,
 )
 
 hyperbox_info = SystemInfo(
     system_cls=HyperboxSystemModel,
     config_generator=gen_hyperbox,
     method_metadata=hyperbox_method_metadata,
-    pip_extra=("hyperbox-gbdt==0.1.0",),
+    pip_extra=("hyperbox-gbdt==0.1.1",),
 )

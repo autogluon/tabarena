@@ -1,8 +1,7 @@
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
-
-import numpy as np
 
 from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 
@@ -38,8 +37,9 @@ class HyperboxSystemModel(ExternalSystemModel):
         time_limit: float | None,
         random_state: int | None,
     ) -> None:
-        from hyperbox_gbdt import HyperboxClassifier, HyperboxRegressor
+        from hyperbox_gbdt import HyperboxClassifier, HyperboxRegressor, make_temporal_folds
 
+        t0 = time.monotonic()
         n_jobs = int(num_cpus) if num_cpus is not None and num_cpus > 0 else -1
         seed = 42 if random_state is None else int(random_state)
 
@@ -56,11 +56,12 @@ class HyperboxSystemModel(ExternalSystemModel):
                 X = X.drop(columns=present)
 
         time_col = getattr(validation_metadata, "time_on", None)
-        if groups is None and time_col is not None and time_col in X.columns:
+        if groups is None and isinstance(time_col, str) and time_col in X.columns:
             y_arr = None if problem_type == "regression" else y.to_numpy()
-            cand = _make_expanding_temporal_folds(X[time_col], self.n_folds, y=y_arr)
-            if cand:
-                folds = cand
+            try:
+                folds = make_temporal_folds(X[time_col], n_folds=self.n_folds, y=y_arr)
+            except ValueError:
+                folds = None
 
         if problem_type == "regression":
             model = HyperboxRegressor(
@@ -71,7 +72,7 @@ class HyperboxSystemModel(ExternalSystemModel):
             )
         else:
             metric_name = getattr(eval_metric, "name", "") or ""
-            metric = "log_loss" if "log_loss" in metric_name else "roc_auc"
+            metric = "log_loss" if problem_type == "multiclass" or "log_loss" in metric_name else "roc_auc"
             model = HyperboxClassifier(
                 mode=self.mode,
                 n_folds=self.n_folds,
@@ -80,7 +81,12 @@ class HyperboxSystemModel(ExternalSystemModel):
                 n_jobs=n_jobs,
             )
 
-        model.fit(X, y, groups=groups, folds=folds)
+        fit_time_limit = None
+        if time_limit is not None:
+            remaining = float(time_limit) - (time.monotonic() - t0)
+            fit_time_limit = max(1.0, 0.9 * remaining)
+
+        model.fit(X, y, groups=groups, folds=folds, time_limit=fit_time_limit)
         self._model = model
 
     def _prepare_predict_X(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -103,71 +109,3 @@ class HyperboxSystemModel(ExternalSystemModel):
     def cleanup(self) -> None:
         self._model = None
         self._drop_cols = []
-
-
-def _coerce_time_values(series: pd.Series) -> np.ndarray | None:
-    import pandas as pd
-
-    if pd.api.types.is_datetime64_any_dtype(series):
-        vals = series.astype("int64").to_numpy(dtype=np.float64)
-    elif pd.api.types.is_numeric_dtype(series):
-        vals = series.to_numpy(dtype=np.float64)
-    else:
-        parsed = pd.to_datetime(series, errors="coerce")
-        if parsed.isna().any():
-            return None
-        vals = parsed.astype("int64").to_numpy(dtype=np.float64)
-    if np.isnan(vals).any():
-        return None
-    return vals
-
-
-def _make_expanding_temporal_folds(
-    time_series: pd.Series,
-    n_folds: int,
-    *,
-    y: np.ndarray | None = None,
-) -> list[tuple[list[int], list[int]]]:
-    time_vals = _coerce_time_values(time_series)
-    if time_vals is None or len(time_vals) < 3:
-        return []
-
-    order = np.argsort(time_vals, kind="mergesort")
-    sorted_t = time_vals[order]
-    uniq_t, starts = np.unique(sorted_t, return_index=True)
-    if len(uniq_t) < 3:
-        return []
-
-    blocks = np.split(order, starts[1:])
-    n_chunks = min(max(2, n_folds) + 1, len(blocks))
-    target_size = len(time_vals) / n_chunks
-
-    chunks: list[list[int]] = []
-    cur: list[int] = []
-    for i, blk in enumerate(blocks):
-        cur.extend(blk.tolist())
-        remaining_blocks = len(blocks) - 1 - i
-        remaining_chunks = n_chunks - len(chunks) - 1
-        if remaining_chunks > 0 and (len(cur) >= target_size or remaining_blocks <= remaining_chunks):
-            chunks.append(cur)
-            cur = []
-    if cur:
-        chunks.append(cur)
-    if len(chunks) < 2:
-        return []
-
-    train_acc: list[int] = list(chunks[0])
-    start_chunk = 1
-    if y is not None:
-        all_classes = set(np.unique(y).tolist())
-        while start_chunk < len(chunks) and set(np.unique(y[train_acc]).tolist()) != all_classes:
-            train_acc.extend(chunks[start_chunk])
-            start_chunk += 1
-        if start_chunk >= len(chunks):
-            return []
-
-    folds: list[tuple[list[int], list[int]]] = []
-    for ch in chunks[start_chunk:]:
-        folds.append((list(train_acc), ch))
-        train_acc.extend(ch)
-    return folds
