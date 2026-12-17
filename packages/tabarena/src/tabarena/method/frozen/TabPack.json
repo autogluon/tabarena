@@ -3,11 +3,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "9c7dfa74db8618bf",
+   "fingerprint": "d559a140372b343b",
    "frozen": {
     "configs": {
      "count": 2,
@@ -151,12 +151,12 @@
      "seed_param": "random_state",
      "seed_per_child": true,
      "state_growth": "none",
-     "uses_sample_weight": false,
+     "uses_sample_weight": true,
      "weights": []
     }
    },
-   "frozen_on": "2026-12-09",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "frozen_on": "2026-12-17",
+   "note": "The fit takes the row weights and redraws the training and validation rows by them: the library takes no weights and selects its members with an unweighted metric of its own.",
    "version": "1"
   }
  ]
