@@ -59,6 +59,10 @@ RESOURCE_CAUSES = ("oom_host", "oom_gpu", "hard_kill_timeout", "predict_timeout"
 """The exit causes of an attempt that ran out of memory or of time: the next attempt takes the method's next
 fallback step (:attr:`MethodSettings.fallbacks`)."""
 PIPE_PREFIX = "pipe."
+SET_PREFIX = "set."
+SET_KEYS = ("parallel_folds",)
+"""The settings a config may change through ``set.`` keys. A fallback step fits the folds of a bag one after the
+other (``set.parallel_folds: False``), so one copy of the data is in memory at a time."""
 CONFIG_ELEMENTS = ("calibration", "decision", "sampler")
 """The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps. A fallback step sets
 the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference)."""
@@ -278,9 +282,10 @@ def class_settings(method_cls: type) -> MethodSettings:
 
 
 def split_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A config as its hyperparameters and its ``pipe.`` keys (without the prefix)."""
+    """A config as its hyperparameters and its ``pipe.`` keys (without the prefix); ``set.`` keys are in neither."""
     pipe = {k[len(PIPE_PREFIX) :]: v for k, v in config.items() if isinstance(k, str) and k.startswith(PIPE_PREFIX)}
-    return {k: v for k, v in config.items() if not (isinstance(k, str) and k.startswith(PIPE_PREFIX))}, pipe
+    prefixes = (PIPE_PREFIX, SET_PREFIX)
+    return {k: v for k, v in config.items() if not (isinstance(k, str) and k.startswith(prefixes))}, pipe
 
 
 def _pipe_params(pipeline: Pipeline, pipe: dict[str, Any]) -> dict[str, Any]:
@@ -326,7 +331,8 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
     Args:
         method_cls: An AutoGluon model class or a system class.
         config: The config; its ``pipe.<step or element>.<field>`` keys set parameters of feature steps,
-            calibration and the decision rule.
+            calibration, the decision rule and the sampler, and its ``set.<setting>`` keys change the settings
+            of :data:`SET_KEYS`.
         study: An ablation override: a pipeline element name to an element, its reference, or ``None``.
 
     Raises:
@@ -344,6 +350,16 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
         if unknown:
             raise ValueError(f"A study replaces pipeline elements; {unknown} are none.")
         pipeline = pipeline.with_params(dict(study))
+    changed = {
+        k[len(SET_PREFIX) :]: v for k, v in (config or {}).items() if isinstance(k, str) and k.startswith(SET_PREFIX)
+    }
+    unknown = sorted(set(changed) - set(SET_KEYS))
+    if unknown:
+        raise ValueError(
+            f"A config changes the settings {list(SET_KEYS)} through set. keys; {unknown} are none of them."
+        )
+    if changed:
+        settings = dataclasses.replace(settings, **changed)
     if settings.needs_validation and type(pipeline.validation).__name__ == "NoValidation":
         raise ValueError(
             f"{method_cls.__name__} splits its own validation rows off the training rows when it gets none, which "

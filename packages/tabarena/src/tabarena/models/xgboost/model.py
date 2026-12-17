@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, ClassVar
 from autogluon.core.constants import BINARY, MULTICLASS
 from autogluon.tabular.models import XGBoostModel as _AutoGluonXGBoostModel
 
-from tabarena.models._fallbacks import row_cap
+from tabarena.models._fallbacks import CAPS, SEQUENTIAL_FOLDS, CapsMixin, row_cap
 from tabarena.utils.wrapper_utils import univariate_top_columns
 
 if TYPE_CHECKING:
@@ -27,22 +27,26 @@ if TYPE_CHECKING:
 MAX_COLS = "max_cols"
 
 
-class XGBoostModel(_AutoGluonXGBoostModel):
+class XGBoostModel(CapsMixin, _AutoGluonXGBoostModel):
     """AutoGluon's ``XGBoostModel``; with ``max_cols`` set, a wider table is fitted on its columns of highest F-score."""
 
-    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``). At 50,000
-    #: columns the histograms of gse40279 take about 15 GB (AutoGluon estimates 21 GB; a 50-round fit on the
-    #: real table peaked at 38 GB of host memory with the read buffers) and the 10,000 rounds of a fit without
-    #: early stopping take about 2 h on 16 cores (0.75 to 1.5 s per round). 25,000 columns halve both.
-    #: Steps 3 and 4 keep that cap and fit on a stratified sample of at most 250,000 rows and 500M cells, then
-    #: 100,000 rows and 200M cells: numerai_v5_2_1m (1M rows x 2,377 columns) ran out of host memory at all of the
-    #: column steps, and so did ieee_fraud_detection and meituan_food_delivery_time with the deepest configs.
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset, all rows first. Every step fits the folds one after the other (one copy of the data in
+    #: memory) and caps the columns at 50,000, which only gse40279_methylation_age (506 x 473,035) exceeds: its
+    #: histograms take about 136 GB on all columns and about 15 GB at 50,000 (a 50-round fit on the real table
+    #: peaked at 38 GB with the read buffers). Step 2 caps ``max_depth`` at 7: the histograms XGBoost keeps grow
+    #: with the nodes of a level, and on 300,000 x 400 rows with 8 threads a depthwise fit at depth 10 took 1.1 GB
+    #: above the data and 3.3 times the time of depth 7, which took none (the failed configs grow to depth 9 and
+    #: 10). Steps 3 and 4 fit on a stratified sample of at most 250,000 rows and 500M cells, then 100,000 rows and
+    #: 200M cells, for a table too large for the host at any depth (numerai_v5_2_1m, 1M x 2,377).
     fallbacks: ClassVar[tuple[dict, ...]] = (
-        {MAX_COLS: 50_000},
-        {MAX_COLS: 25_000},
-        {MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
-        {MAX_COLS: 25_000, **row_cap(100_000, 200_000_000)},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000, CAPS: {"max_depth": 7}},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, CAPS: {"max_depth": 7}, **row_cap(250_000, 500_000_000)},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, CAPS: {"max_depth": 7}, **row_cap(100_000, 200_000_000)},
     )
+    #: XGBoost's default depth, which a cap compares a config without ``max_depth`` against.
+    cap_defaults: ClassVar[dict] = {"max_depth": 6}
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

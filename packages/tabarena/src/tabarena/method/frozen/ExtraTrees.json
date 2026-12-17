@@ -168,7 +168,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "e8b73bdb5c7ba583",
+   "fingerprint": "1bfdc5c4f62d1597",
    "frozen": {
     "configs": {
      "count": 25,
@@ -300,6 +300,18 @@
      "can_refit_full": true,
      "fallbacks": [
       {
+       "set.parallel_folds": false
+      },
+      {
+       "caps": {
+        "max_features": 0.25
+       },
+       "set.parallel_folds": false
+      },
+      {
+       "caps": {
+        "max_features": 0.25
+       },
        "pipe.sampler": {
         "id": "stratified_subsample",
         "params": {
@@ -309,9 +321,13 @@
          "min_rows": 1
         },
         "version": 1
-       }
+       },
+       "set.parallel_folds": false
       },
       {
+       "caps": {
+        "max_features": 0.25
+       },
        "pipe.sampler": {
         "id": "stratified_subsample",
         "params": {
@@ -321,7 +337,8 @@
          "min_rows": 1
         },
         "version": 1
-       }
+       },
+       "set.parallel_folds": false
       }
      ],
      "fit_metric": "task",
@@ -346,7 +363,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "fallback steps after a failure on memory or time: fewer rows (stratified sample) and, for wide tables, fewer columns (highest F-score)",
+   "note": "Fallback steps after a failure on memory or time: folds one after the other, max_features capped at 0.25, then a row sample.",
    "version": "2"
   }
  ]

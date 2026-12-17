@@ -174,7 +174,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "533074bb4888826e",
+   "fingerprint": "195be0fa74d5935e",
    "frozen": {
     "configs": {
      "count": 25,
@@ -304,12 +304,20 @@
      "can_refit_full": true,
      "fallbacks": [
       {
-       "max_cols": 50000
+       "max_cols": 50000,
+       "set.parallel_folds": false
       },
       {
-       "max_cols": 25000
+       "caps": {
+        "max_depth": 7
+       },
+       "max_cols": 50000,
+       "set.parallel_folds": false
       },
       {
+       "caps": {
+        "max_depth": 7
+       },
        "max_cols": 25000,
        "pipe.sampler": {
         "id": "stratified_subsample",
@@ -320,9 +328,13 @@
          "min_rows": 1
         },
         "version": 1
-       }
+       },
+       "set.parallel_folds": false
       },
       {
+       "caps": {
+        "max_depth": 7
+       },
        "max_cols": 25000,
        "pipe.sampler": {
         "id": "stratified_subsample",
@@ -333,7 +345,8 @@
          "min_rows": 1
         },
         "version": 1
-       }
+       },
+       "set.parallel_folds": false
       }
      ],
      "fit_metric": "task",
@@ -358,7 +371,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "fallback steps after a failure on memory or time: fewer rows (stratified sample) and, for wide tables, fewer columns (highest F-score)",
+   "note": "Fallback steps after a failure on memory or time: folds one after the other, max_depth capped at 7, at most 50,000 then 25,000 columns, then a row sample.",
    "version": "2"
   }
  ]

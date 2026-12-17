@@ -81,3 +81,19 @@ def test_a_fallback_step_fits_on_fewer_rows_through_the_sampler_of_its_config():
     settings = settings_of(Capped, config)
     assert settings.pipeline.sampler == StratifiedSubsample(max_rows=500_000, max_cells=1_000_000_000)
     assert settings_of(Capped, {"n_estimators": 10}).pipeline.sampler == DEFAULT_PIPELINE.sampler
+
+
+def test_a_set_key_of_a_fallback_step_changes_the_settings_and_never_reaches_the_model():
+    from tabarena.method.settings import fallback_config, split_config
+    from tabarena.models._fallbacks import SEQUENTIAL_FOLDS
+
+    class Sequential:
+        ag_key, ag_name = "SEQUENTIAL", "Sequential"
+        fallbacks = (SEQUENTIAL_FOLDS,)
+
+    config = fallback_config(class_settings(Sequential), {"n_estimators": 10}, 1)
+    assert settings_of(Sequential, config).parallel_folds is False
+    assert settings_of(Sequential, {"n_estimators": 10}).parallel_folds is True
+    assert split_config(config)[0] == {"n_estimators": 10}
+    with pytest.raises(ValueError, match="set. keys"):
+        settings_of(Sequential, {"set.gpus": 2})

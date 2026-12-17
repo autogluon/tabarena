@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from autogluon.core.models import AbstractModel
 
-from tabarena.models._fallbacks import MAX_COLS, ColumnCapMixin
+from tabarena.models._fallbacks import CAPS, FLOORS, MAX_COLS, CapsMixin, ColumnCapMixin
 
 
 class _Records(AbstractModel):
@@ -23,6 +23,15 @@ class _Records(AbstractModel):
 
 class _Capped(ColumnCapMixin, _Records):
     pass
+
+
+class _Bounded(CapsMixin, _Records):
+    cap_defaults = {"max_depth": 6}
+
+    def _cap_value(self, name, value):
+        if name == "pairs" and isinstance(value, str):
+            return round(float(value[:-1]) * len(self._features))
+        return super()._cap_value(name, value)
 
 
 def _data(n_rows: int = 200, n_cols: int = 12) -> tuple[pd.DataFrame, pd.Series]:
@@ -60,3 +69,31 @@ def test_the_memory_estimate_counts_the_kept_columns(tmp_path):
         model.initialize(X=X, y=y)
 
     assert capped.estimate_memory_usage(X=X) < plain.estimate_memory_usage(X=X)
+
+
+def _fit_params(tmp_path, hyperparameters: dict) -> dict:
+    X, y = _data()
+    model = _Bounded(path=str(tmp_path), name="b", problem_type="regression", hyperparameters=hyperparameters)
+    model.fit(X=X, y=y)
+    return model.fit_params
+
+
+def test_a_cap_lowers_a_hyperparameter_above_it_and_leaves_one_below(tmp_path):
+    assert _fit_params(tmp_path, {"max_depth": 10, CAPS: {"max_depth": 7}})["max_depth"] == 7
+    assert _fit_params(tmp_path, {"max_depth": 4, CAPS: {"max_depth": 7}})["max_depth"] == 4
+    assert _fit_params(tmp_path, {"min_child": 1, FLOORS: {"min_child": 5}})["min_child"] == 5
+    assert CAPS not in _fit_params(tmp_path, {CAPS: {"max_depth": 7}})  # the library never gets the caps
+
+
+def test_a_cap_compares_a_hyperparameter_the_config_leaves_out_against_the_library_default(tmp_path):
+    assert _fit_params(tmp_path, {CAPS: {"max_depth": 5}})["max_depth"] == 5  # default 6
+    assert _fit_params(tmp_path, {CAPS: {"max_depth": 7}})["max_depth"] == 6  # the default is below the cap
+    assert "width" not in _fit_params(tmp_path, {CAPS: {"width": 3}})  # no default known: nothing to cap
+    assert _fit_params(tmp_path, {"mode": "sqrt", CAPS: {"mode": 0.5}})["mode"] == "sqrt"  # not a number
+    assert _fit_params(tmp_path, {"limit": None, CAPS: {"limit": 3}})["limit"] == 3  # None means unbounded
+
+
+def test_a_floor_keeps_an_unbounded_value_and_a_class_reads_its_own_form_of_a_value(tmp_path):
+    assert _fit_params(tmp_path, {"limit": None, FLOORS: {"limit": 3}})["limit"] is None
+    assert _fit_params(tmp_path, {"pairs": "2x", CAPS: {"pairs": 5}})["pairs"] == 5  # 2 x 12 columns
+    assert _fit_params(tmp_path, {"pairs": "0.25x", CAPS: {"pairs": 5}})["pairs"] == 3

@@ -488,6 +488,35 @@ on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in 
 rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
 cell cap, a context size), so it leaves every table below that shape as it was.
 
+Order the steps so every config keeps as much of the data as it can, from the least reduction to the most:
+
+1. Fit the folds one after the other (`SEQUENTIAL_FOLDS` from `tabarena.models._fallbacks`, the config key
+   `set.parallel_folds: False`). A model that fits its folds in parallel holds one copy of the data per fold;
+   in sequence it holds one. The model computes the same, only slower, so this is the first step of every
+   model that fits folds in parallel.
+2. Cap the hyperparameters that make a config expensive (`CapsMixin`, the config keys `caps` and `floors`):
+   `{"caps": {"max_depth": 7}}` lowers a depth above 7 to 7 and leaves a smaller one as it is, `floors` raises
+   a value below the bound. A config that leaves the hyperparameter out is compared against the library's
+   default (`cap_defaults`, or `_cap_default` where it depends on the task). A string value is left alone
+   unless the class reads it as a number (`_cap_value`: EBM reads `interactions="3x"` as 3 pairs per feature).
+   Configs that ran within the limits keep their values, so the step changes only the expensive configs and
+   every config still fits on all rows.
+3. Cap the columns (`ColumnCapMixin`, `max_cols`), engaged only on tables wider than the cap.
+4. Subsample the rows (`row_cap(max_rows, max_cells)`), the last step. A table too large for the host at any
+   setting (numerai_v5_2_1m, 1M rows x 2,377 columns) is subsampled; the method has to become more efficient
+   to fit it whole.
+
+A cap is a fallback step only, never a change to the search space or to the first attempt: it engages after
+an attempt failed, and the failed configs show which hyperparameter to cap. Take the cap from a quick
+estimate, not an exhaustive sweep: napkin math on what grows with the hyperparameter (the histograms of
+XGBoost grow with the nodes of a level, the split search of a forest with the features a split looks at) or
+a proxy fit on a synthetic table of the failed shape, and write the estimate in the comment above
+`fallbacks`. In the first trial of TabArena-v0.2 XGBoost caps `max_depth` at 7 (a proxy of 300,000 x 400 rows
+took 1.1 GB above the data at depth 10 and none at depth 7), RandomForest caps `max_features` at 0.5 and
+ExtraTrees at 0.25 (the configs past the time limit looked at 0.88 to 0.95 and 0.5 to 0.75 of the features),
+and EBM caps `interactions` at 500 pairs (its fold models held 42.8 GB at about 3,900 pairs and 20 classes).
+A failure after the fit, while the fitted models are held, needs a cap on what the model keeps, not on the data.
+
 A limit is one rule for every dataset, never a change for the datasets that failed. Before the rerun of a
 new step is planned, list the items that passed without it and lie above the shape where the step engages
 (the shapes of the failed and the passed items, against the step's caps). Each such item either runs again

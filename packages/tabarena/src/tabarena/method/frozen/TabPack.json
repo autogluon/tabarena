@@ -342,7 +342,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "fallback steps after a failure on memory or time: fewer rows (stratified sample) and, for wide tables, fewer columns (highest F-score)",
+   "note": "Fallback steps after a failure on memory or time: at most 5,000 then 2,000 columns with a row sample.",
    "version": "2"
   }
  ]

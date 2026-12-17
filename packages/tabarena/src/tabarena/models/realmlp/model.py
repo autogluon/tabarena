@@ -13,7 +13,7 @@ from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 from sklearn.impute import SimpleImputer
 
-from tabarena.models._fallbacks import row_cap
+from tabarena.models._fallbacks import SEQUENTIAL_FOLDS, row_cap
 from tabarena.utils.wrapper_utils import univariate_top_columns
 
 logger = logging.getLogger(__name__)
@@ -63,20 +63,19 @@ class RealMLPModel(AbstractTorchModel):
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
     default_resources_physical_cores_only = True
-    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``).
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset. Step 1 fits the folds one after the other (one copy of the data on the card and the host).
     #: gse40279_methylation_age, 656 rows x 473,035 columns, ran past its 4 h fit limit. On 656 rows (CPU, 96
     #: cores) pytabkit's conversion of the table grows with the square of the columns (19 s at 80,000, 73 s at
     #: 160,000, about 11 min at 473,035), and an epoch of RealMLP's training about linearly (about 10 s at
     #: 160,000). At 50,000 columns the conversion takes about 7 s and the 256 epochs a fraction of the limit;
-    #: 25,000 columns halve the training.
-    #: Steps 3 and 4 keep that cap and fit on a stratified sample of at most 250,000 rows and 500M cells, then
-    #: 100,000 rows and 200M cells: numerai_v5_2_1m (1M rows x 2,377 columns) ran out of host memory at all of the
-    #: column steps.
+    #: 25,000 columns halve the training. Steps 3 and 4 keep that cap and fit on a stratified sample of at most
+    #: 250,000 rows and 500M cells, then 100,000 rows and 200M cells, for numerai_v5_2_1m (1M x 2,377).
     fallbacks: ClassVar[tuple[dict, ...]] = (
-        {MAX_COLS: 50_000},
-        {MAX_COLS: 25_000},
-        {MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
-        {MAX_COLS: 25_000, **row_cap(100_000, 200_000_000)},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, **row_cap(100_000, 200_000_000)},
     )
 
     def __init__(self, **kwargs):

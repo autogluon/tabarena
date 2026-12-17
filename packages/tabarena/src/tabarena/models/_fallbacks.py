@@ -10,7 +10,7 @@ fit is given (each bag fold its own), and the query rows get the same columns, s
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 from autogluon.core.constants import BINARY, MULTICLASS
@@ -22,6 +22,13 @@ if TYPE_CHECKING:
 
 MAX_COLS = "max_cols"
 """The hyperparameter that caps the columns; :class:`ColumnCapMixin` reads it and the library never sees it."""
+CAPS = "caps"
+"""The hyperparameter of upper bounds on other hyperparameters (``{"max_depth": 7}``); :class:`CapsMixin` applies it."""
+FLOORS = "floors"
+"""The hyperparameter of lower bounds on other hyperparameters (``{"min_samples_leaf": 5}``)."""
+SEQUENTIAL_FOLDS = {"set.parallel_folds": False}
+"""The config key that fits the folds of a bag one after the other, so one copy of the data is in memory at a time."""
+_UNSET = object()
 
 
 def row_cap(max_rows: int, max_cells: int) -> dict[str, Any]:
@@ -92,3 +99,40 @@ class ColumnCapMixin:
             return super()._estimate_memory_usage(X=X[self._keep_cols], **kwargs)
         finally:
             self._keep_cols = None
+
+
+class CapsMixin:
+    """Bounds on the hyperparameters of a config: ``caps`` from above, ``floors`` from below.
+
+    A bound never makes a config more expensive: a config below a cap keeps its value. A hyperparameter that the
+    config leaves unset takes the library's default, which the class states in :attr:`cap_defaults` (``None``
+    for no limit, which a cap then sets and a floor keeps); one without a stated default is left unset. A value
+    that is not a number (``"sqrt"`` for a forest's ``max_features``) is left as it is, unless the class reads it
+    as one (:meth:`_cap_value`). The library never gets ``caps`` or ``floors``.
+    """
+
+    #: The library's default of each hyperparameter a bound may name, when the config leaves it unset.
+    cap_defaults: ClassVar[dict[str, Any]] = {}
+
+    def _cap_default(self, name: str) -> Any:
+        return self.cap_defaults.get(name, _UNSET)
+
+    def _cap_value(self, name: str, value: Any) -> Any:
+        """The value of hyperparameter ``name`` as a number a bound compares, where the library takes another form."""
+        return value
+
+    def _get_model_params(self, convert_search_spaces_to_default: bool = False) -> dict:
+        params = super()._get_model_params(convert_search_spaces_to_default=convert_search_spaces_to_default)
+        bounds = [(params.pop(CAPS, None) or {}, min), (params.pop(FLOORS, None) or {}, max)]
+        for given, pick in bounds:
+            for name, bound in given.items():
+                value = params.get(name, self._cap_default(name))
+                if value is _UNSET:
+                    continue
+                value = self._cap_value(name, value)
+                if value is None:
+                    if pick is min:
+                        params[name] = bound
+                elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                    params[name] = pick(value, bound)
+        return params

@@ -35,14 +35,17 @@ def test_a_native_fit_is_autogluons_on_all_columns(tmp_path):
     assert estimate == AutoGluonXGBoostModel._estimate_memory_usage_static(X=X, hyperparameters={}, num_classes=1)
 
 
-def test_the_fallback_steps_cap_the_columns():
+def test_the_fallback_steps_fit_the_folds_in_sequence_then_cap_the_depth_and_the_columns():
     from tabarena.method.registry import build, fallback_steps
 
     assert build("XGBoost", 0).hyperparameters == {}
+    assert build("XGBoost", 0).settings.parallel_folds
     assert fallback_steps("XGBoost") == 4
     assert build("XGBoost", 0, fallback=1).hyperparameters == {"max_cols": 50_000}
-    assert build("XGBoost", 0, fallback=2).hyperparameters == {"max_cols": 25_000}
-    assert build("XGBoost", 0, fallback=3).hyperparameters == {"max_cols": 25_000}  # and fewer rows, by the sampler
+    assert not build("XGBoost", 0, fallback=1).settings.parallel_folds
+    assert build("XGBoost", 0, fallback=2).hyperparameters == {"max_cols": 50_000, "caps": {"max_depth": 7}}
+    capped = {"max_cols": 25_000, "caps": {"max_depth": 7}}
+    assert build("XGBoost", 0, fallback=3).hyperparameters == capped  # and fewer rows, by the sampler
 
 
 def test_a_capped_fit_keeps_the_columns_of_the_highest_f_score(tmp_path):
