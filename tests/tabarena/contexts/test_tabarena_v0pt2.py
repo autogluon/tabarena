@@ -110,8 +110,8 @@ def test_a_failing_gate_a_missing_tier_and_a_changed_method_keep_a_method_out_of
         context.plan(["ToyCalibrated"])
 
     key = _certify(context.certificates, "ToySystem")
-    both = TabArenaV0pt2Context(RELEASE, certificates=context.certificates, certify_tiers=("fast", "large"))
-    with pytest.raises(CertificateError, match=rf"{key} has no result of the tiers \['large'\]"):
+    both = TabArenaV0pt2Context(RELEASE, certificates=context.certificates, certify_tiers=("fast", "contamination"))
+    with pytest.raises(CertificateError, match=rf"{key} has no result of the tiers \['contamination'\]"):
         both.plan(["ToySystem"])
 
     register_method(MethodEntry(name="ToySystem", cls=ToySystem, configs=({}, {"folds": 7})), replace=True)

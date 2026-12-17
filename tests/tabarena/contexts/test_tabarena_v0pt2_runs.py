@@ -140,7 +140,7 @@ def test_the_alpha_config_states_the_run_the_first_trial_was_planned_as():
             ("gpu", "default"): Hardware(cpus=16, memory_gb=64, gpus=1, accelerator="RTXPRO6000"),
             ("gpu", "large"): Hardware(cpus=16, memory_gb=128, gpus=1, accelerator="RTXPRO6000"),
         },
-        certify_tiers=("fast", "large"),
+        certify_tiers=("fast",),
         evaluation=EvaluationSettings(reference=("XGBoost (default)",)),
     )
     assert FIRST_TRIAL is ALPHA and ALPHA.study == "first-trial"
@@ -184,5 +184,5 @@ def test_a_run_with_other_choices_is_a_subclass_and_plans_under_them(tmp_path, m
         config = Shorter
 
     arena = ShorterArena()
-    assert (arena.release, arena.policy, arena.certify_tiers) == (RELEASE, Shorter.policy(), ("fast", "large"))
+    assert (arena.release, arena.policy, arena.certify_tiers) == (RELEASE, Shorter.policy(), ("fast",))
     assert isinstance(arena.of_study("smoke"), ShorterArena)

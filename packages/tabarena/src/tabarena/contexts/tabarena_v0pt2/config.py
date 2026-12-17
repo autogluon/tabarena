@@ -259,7 +259,6 @@ class TabArenaV0pt2Alpha(TabArenaV0pt2Config):
         ("gpu", LARGE_MACHINE): Hardware(cpus=16, memory_gb=128, gpus=1, accelerator="RTXPRO6000"),
     }
 
-    certify_tiers = ("fast", "large")
     evaluation = EvaluationSettings(
         reference=("XGBoost (default)",), max_imputed_share=0.05, max_failed_share_of_dataset=1 / 3, anchor_elo=1000
     )
