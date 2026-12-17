@@ -227,6 +227,20 @@ def test_a_property_is_false_for_the_plain_toy_and_true_for_the_one_that_has_it(
     assert (other.status, other.value) == ("recorded", True)
 
 
+def test_decoys_among_the_test_rows_move_a_model_that_reads_its_neighbours(tmp_path):
+    plain = check(tmp_path / "a", "predicts_rows_jointly")
+    assert plain.detail["distances"]["decoys"] == 0.0
+    joint = check(tmp_path / "b", "predicts_rows_jointly", fault="neighbours")
+    assert joint.value is True and joint.detail["distances"]["decoys"] > 0
+
+
+def test_a_method_that_keeps_state_outside_its_fitted_object_does_not_reload_alike(tmp_path):
+    honest = check(tmp_path / "a", "reloads_alike")
+    assert honest.status == "pass" and honest.detail["distance"] == 0.0
+    stashed = check(tmp_path / "b", "reloads_alike", fault="stashed")
+    assert stashed.status == "fail" and stashed.detail["distance"] > 0
+
+
 def test_a_prediction_in_chunks_shows_only_on_the_task_at_size(tmp_path):
     small = check(tmp_path / "a", "predicts_rows_jointly", fault="chunked")
     assert (small.status, small.value) == ("recorded", False)  # the toy's test rows fit in one chunk

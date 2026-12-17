@@ -520,6 +520,12 @@ class _Work:
             method_package=_package_version(method.model_cls),
         )
 
+    def __getstate__(self) -> dict:
+        """A pickled fit keeps what prediction reads (``info``, ``present``, ``report``): no training rows, no
+        scorer and no clock of the run.
+        """
+        return {**self.__dict__, "kept": None, "frame": None, "ctx": None, "kept_scorer": None, "scorer": None}
+
     def _scorer(self) -> Any:
         fit_metric = self.settings.fit_metric
         if fit_metric == "task":
@@ -855,6 +861,10 @@ class AutoGluonFitted:
         self.validation = validation
         self._work, self._models, self._final = work, models, final
         self._loaded: list[Any] = []
+
+    def __getstate__(self) -> dict:
+        """A pickled fitted model names its predictors on disk; :meth:`prepare_predict` loads them again."""
+        return {**self.__dict__, "_loaded": []}
 
     def prepare_predict(self) -> None:
         """Load the models that predict test into memory, and read the memory each estimated for its fit."""

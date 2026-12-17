@@ -44,6 +44,10 @@ class FitContext:
     note: Callable[..., None] | None = field(default=None, repr=False, compare=False)
     """Tells the heartbeat about progress (``ctx.note(children_done=3)``); ``None`` outside a run."""
 
+    def __getstate__(self) -> dict:
+        """A pickled context is outside its run: it keeps no clock and no heartbeat."""
+        return {**self.__dict__, "left": _no_limit, "note": None}
+
     @property
     def budget_s(self) -> float:
         """What is left of the fit budget at the moment it is read; infinite outside a timed run."""

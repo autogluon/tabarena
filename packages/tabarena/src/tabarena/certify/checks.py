@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
 import pickle
+import subprocess
+import sys
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -728,6 +731,61 @@ def forked_start(s: Session) -> Verdict:
     return Verdict("recorded", value=not changed, detail=detail)
 
 
+def reloads_alike(s: Session) -> Verdict:
+    """Gate: the fitted method, pickled and loaded in a fresh process, predicts the test rows as the one in memory.
+
+    A run predicts with the object it fitted, so a model could predict from something the fitting process keeps
+    outside its fitted object: a module-level cache of training rows, a server it started, a file it deletes. The
+    fresh process (:mod:`tabarena.certify.reload`) has the pickle, the files the pickle names and the declared
+    weights, and nothing else. Its predictions have to match within the method's own repeat noise.
+    """
+    problem = s.first
+    direct = s.direct(problem)
+    test = direct.steps.transform(direct.test)
+    here = direct.fitted.predict(test)
+    noise = distance(here, direct.fitted.predict(test))
+    folder = s.probe.folder / "reload"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        (folder / "fitted.pkl").write_bytes(pickle.dumps(direct.fitted))
+    except Exception as error:
+        return Verdict("fail", note=f"the fitted method does not pickle: {type(error).__name__}: {error}"[:400])
+    (folder / "test.pkl").write_bytes(pickle.dumps(test))
+    hub = s.probe.hub()
+    spec = {"method": s.probe.method, "config": s.probe.config, "hub": None if hub is None else str(hub)}
+    (folder / "spec.json").write_text(json.dumps(spec))
+    started = time.perf_counter()
+    with (folder / "reload.log").open("wb") as log:
+        try:
+            done = subprocess.run(  # noqa: S603 - this interpreter, a module of this package
+                [sys.executable, "-P", "-m", "tabarena.certify.reload", str(folder)],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                timeout=s.probe.timeout_s,
+                check=False,
+            )
+            code = done.returncode
+        except subprocess.TimeoutExpired:
+            code = None
+    seconds = time.perf_counter() - started
+    written = folder / "predictions.pkl"
+    if code != 0 or not written.is_file():
+        tail = (folder / "reload.log").read_text(errors="replace").strip().splitlines()[-3:]
+        cause = "timed out" if code is None else f"exit code {code}"
+        return Verdict(
+            "fail",
+            detail={"seconds": seconds},
+            note=f"the reloaded method did not predict ({cause}): {' | '.join(tail)}"[:400],
+        )
+    there = pickle.loads(written.read_bytes())
+    gap = distance(here, there)
+    detail = {"problem": problem, "distance": gap, "repeat_noise": noise, "seconds": seconds}
+    if moved(gap, noise):
+        return Verdict("fail", detail=detail, note="the reloaded method predicts other values than the one in memory.")
+    return Verdict("pass", detail=detail)
+
+
 def seed(s: Session) -> Verdict:
     """``seed_sensitive``: another model seed on the same inner folds gives other predictions."""
     problem = s.first
@@ -743,12 +801,37 @@ def _on(pred: Predictions, rows: Any) -> Predictions:
     return Predictions(np.asarray(pred.values)[at], kind=pred.kind, index=rows)
 
 
+def with_decoys(test: Any, *, seed: int = 0) -> tuple[Any, pd.Index]:
+    """The test side with as many decoy rows again, shuffled in among the real ones, and the labels of the real rows.
+
+    A decoy is a row like the real ones: each feature column of the test rows permuted on its own, so the values
+    and their distribution are real and only their combination is not. The other row fields (groups, time) are
+    those of a permuted real row. A decoy's label is ``decoy-<k>``.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(test.X)
+    labels = pd.Index([f"decoy-{k}" for k in range(n)])
+    decoy_X = pd.DataFrame(
+        {c: test.X[c].iloc[rng.permutation(n)].to_numpy() for c in test.X.columns}, index=labels
+    ).astype(test.X.dtypes.to_dict())
+    picked, order = rng.permutation(n), rng.permutation(2 * n)
+    fields: dict[str, Any] = {}
+    for f in dataclasses.fields(test):
+        value = getattr(test, f.name)
+        if not hasattr(value, "iloc") or len(value) != n:
+            continue
+        other = decoy_X if f.name == "X" else value.iloc[picked].set_axis(labels)
+        fields[f.name] = pd.concat([value.set_axis(value.index.astype(object)), other]).iloc[order]
+    return dataclasses.replace(test, **fields), test.X.index
+
+
 def _joint_gaps(direct: Direct, *, parts: tuple[str, ...], singles: int) -> tuple[dict[str, float], float, str]:
     """The distances of predictions of parts of the test rows from the same rows predicted all at once.
 
     Args:
         direct: The fitted method.
-        parts: Of ``half`` (every second row), ``reversed`` and ``tenth`` (every tenth row).
+        parts: Of ``half`` (every second row), ``reversed``, ``tenth`` (every tenth row) and ``decoys`` (the test
+            rows with as many decoys shuffled in, :func:`with_decoys`).
         singles: The rows predicted one at a time, spread over the test rows.
     """
     full = direct.predict()
@@ -757,6 +840,10 @@ def _joint_gaps(direct: Direct, *, parts: tuple[str, ...], singles: int) -> tupl
     gaps: dict[str, float] = {}
     batches = {"half": np.arange(0, n, 2), "reversed": np.arange(n)[::-1], "tenth": np.arange(0, n, 10)}
     for name in parts:
+        if name == "decoys":
+            mixed, real = with_decoys(direct.test)
+            gaps[name] = distance(full, _on(direct.predict_on(mixed), real))
+            continue
         part = direct.predict(batches[name])
         gaps[name] = distance(_on(full, part.index), part)
     try:
@@ -773,7 +860,7 @@ def _joint_gaps(direct: Direct, *, parts: tuple[str, ...], singles: int) -> tupl
 def joint_prediction(s: Session) -> Verdict:
     """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
     problem = s.first
-    gaps, repeat, note = _joint_gaps(s.direct(problem), parts=("half", "reversed", "tenth"), singles=8)
+    gaps, repeat, note = _joint_gaps(s.direct(problem), parts=("half", "reversed", "tenth", "decoys"), singles=8)
     worst = float(np.nanmax(list(gaps.values())))
     detail = {"problem": problem, "distances": gaps, "repeat_noise": repeat}
     return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
@@ -786,10 +873,10 @@ def joint_prediction_at_size(s: Session) -> Verdict:
     predicted in chunks, a training table cut to a row or cell cap, a capped context. 30,000 train rows and 15,000
     test rows take most of them, so a prediction that depends on which rows share a chunk shows here. A
     foundation model pays for its training rows in every predict call, so the check makes six calls: the full
-    test rows twice, every second row, the rows reversed and two single rows.
+    test rows twice, every second row, the test rows with as many decoys and two single rows.
     """
     task = s.at_size()
-    gaps, repeat, note = _joint_gaps(s.probe.fit(task), parts=("half", "reversed"), singles=2)
+    gaps, repeat, note = _joint_gaps(s.probe.fit(task), parts=("half", "decoys"), singles=2)
     worst = float(np.nanmax(list(gaps.values())))
     detail = {"task": task.name, "distances": gaps, "repeat_noise": repeat}
     return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
@@ -972,6 +1059,7 @@ CHECKS: tuple[Check, ...] = (
         "fit_without_validation", "gate", "fast", fit_without_validation, "a fit without validation trains as stated"
     ),
     Check("fork_safe", "property", "fast", forked_start, "a forked item predicts like a fresh one"),
+    Check("reloads_alike", "gate", "fast", reloads_alike, "a fitted method reloaded in a fresh process predicts alike"),
     Check("seed_sensitive", "property", "fast", seed, "the model seed changes predictions"),
     Check("own_split", "gate", "fast", own_split, "a fit without validation holds out no rows of its own"),
     Check("respects_groups", "gate", "fast", groups, "a prediction reads only the rows its grouping context allows"),

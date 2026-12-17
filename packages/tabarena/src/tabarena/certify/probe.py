@@ -171,6 +171,10 @@ class Direct:
                 if hasattr(getattr(test, f.name), "iloc") and len(getattr(test, f.name)) == len(test.X)
             }
             test = dataclasses.replace(test, **taken)
+        return self.predict_on(test, final=final)
+
+    def predict_on(self, test: TestData, *, final: bool = False) -> Predictions:
+        """The prediction of a test side the check made, such as the test rows with decoys among them."""
         raw = self.fitted.predict(self.steps.transform(test))
         return self.post.transform(raw) if final else raw
 
@@ -245,6 +249,10 @@ class Probe:
 
     def _env(self, tag: str) -> RunEnv:
         return RunEnv(out=self.folder / "runs" / tag, scratch=self.folder / "scratch", hub=self._hub())
+
+    def hub(self) -> Path | None:
+        """The Hub cache the runs read the method's declared weights from; ``None`` for a method that declares none."""
+        return self._hub()
 
     def _hub(self) -> Path | None:
         """The Hub cache of the runs: the commits the method declares, fetched once, as ``prepare`` does for a run.

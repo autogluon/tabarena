@@ -48,6 +48,9 @@ CALLED = "203.0.113.7"
 CHUNK = 4_096
 """The rows of one chunk of the ``chunked`` config: a batch larger than one is centred chunk by chunk."""
 
+STASH: dict[str, float] = {}
+"""What the ``stashed`` config keeps in this process instead of its fitted object."""
+
 BURSTS: list[bool] = []
 """Whether each prediction of the ``bursty`` config in this process was moved: every third one is."""
 
@@ -67,6 +70,8 @@ CONFIGS = {
     "bursty": {"burst": 0.2},
     "joint": {"joint": True},
     "chunked": {"chunked": True},
+    "neighbours": {"neighbours": True},
+    "stashed": {"stashed": True},
     "names": {"names": True},
     "graceful": {"time": "graceful"},
     "crash": {"time": "crash"},
@@ -162,6 +167,13 @@ class ToyFitted:
         if self.flags.get("joint"):
             numbers = X.select_dtypes("number")
             X = X.assign(**{c: numbers[c] - numbers[c].mean() for c in numbers.columns})
+        if self.flags.get("neighbours"):  # each row moved toward the test row next to it in num_a
+            order = np.argsort(X["num_a"].to_numpy(), kind="stable")
+            after = np.empty(len(X), dtype=np.int64)
+            after[order] = np.roll(order, -1)
+            X = X.assign(num_a=(X["num_a"].to_numpy() + X["num_a"].to_numpy()[after]) / 2)
+        if self.flags.get("stashed"):  # a value the fit left in the process, not in the fitted object
+            X = X.assign(num_a=X["num_a"] + STASH.get("shift", 0.0))
         if self.flags.get("chunked") and len(X) > CHUNK:  # centred per chunk: only a large batch is split
             numbers = X.select_dtypes("number")
             chunk = np.arange(len(X)) // CHUNK
@@ -248,6 +260,8 @@ class CertifyToy(SystemMethod):
                 train.scorer.on(index.to_numpy())(
                     Predictions(model.predict(train_X.iloc[rows]), kind=kind, index=index)
                 )
+        if flags.get("stashed"):
+            STASH["shift"] = 3.0
         if flags.get("leak"):
             memory = _fit(train_X, train.y, info, None, memorise=True)
             values[:] = memory.predict(train_X)

@@ -45,6 +45,7 @@ def test_the_fast_tier_of_an_honest_method_passes_and_records_its_properties(hon
         "own_split": "skip",
         "respects_groups": "pass",
         "label_time": "pass",
+        "reloads_alike": "pass",
     }
     assert certificate.properties() == {
         "fork_safe": True,
