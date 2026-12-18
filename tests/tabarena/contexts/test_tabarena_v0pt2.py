@@ -159,16 +159,16 @@ def test_the_smoke_study_plans_the_first_split_of_every_task_under_its_own_short
     assert {(item.repeat, item.fold, item.config, item.study_name) for item in batch.items} == {(0, 0, 0, "smoke")}
     assert smoke.budget.system_multiple == 1.0, "a system gets the limit of a fit"
     assert {item.budget.fit_s for item in batch.items} == {1_800.0}
-    on_board = context.plan(["ToySystem"], subset="pilot", uncertified="a test")
-    assert {item.test_sample for item in on_board.items} == {None}, "the board predicts every test row"
+    on_leaderboard = context.plan(["ToySystem"], subset="pilot", uncertified="a test")
+    assert {item.test_sample for item in on_leaderboard.items} == {None}, "the leaderboard predicts every test row"
     sampled = {"max_rows": SMOKE_ROWS, "max_cells": SMOKE_CELLS, "min_rows": SMOKE_MIN_ROWS}
     assert all(item.test_sample == sampled for item in batch.items), "the test side under the bounds of the train side"
     assert {item.budget.predict_s for item in batch.items} == {1_800.0}, "so a prediction gets the limit of a fit"
     assert {item.machine for item in batch.items} == {"default"}
     plain = SimpleNamespace(features=range(400), columns=lambda kind: [], grouping_context="none")
     wide = SimpleNamespace(split_facts=[SimpleNamespace(n_train=200_000)], info=plain)
-    on_board, in_smoke = context.policy.budget(wide), smoke.budget.budget(wide)
-    assert (on_board.predict_s, context.policy.machine(wide)) == (36_000.0, "large"), "80 million train cells"
+    on_leaderboard, in_smoke = context.policy.budget(wide), smoke.budget.budget(wide)
+    assert (on_leaderboard.predict_s, context.policy.machine(wide)) == (36_000.0, "large"), "80 million train cells"
     texts = SimpleNamespace(features=range(10), grouping_context="none")
     texts.columns = lambda kind: ["note", "title"] if kind == "text" else []
     worded = SimpleNamespace(split_facts=[SimpleNamespace(n_train=100_000)], info=texts)

@@ -292,7 +292,7 @@ def test_every_registered_system_is_a_method_by_the_name_of_its_generator():
         method_entry("no-such-system")
 
 
-def test_a_config_system_of_the_model_registry_runs_as_a_model_and_is_a_system_on_a_board():
+def test_a_config_system_of_the_model_registry_runs_as_a_model_and_is_a_system_on_a_leaderboard():
     pytest.importorskip("autogluon.tabular")
     from tabarena.models import get_model_registry
 
@@ -302,7 +302,7 @@ def test_a_config_system_of_the_model_registry_runs_as_a_model_and_is_a_system_o
     assert "LightGBM-Prep-FTE25" in portfolios
     for name in portfolios:
         entry = method_entry(name)
-        assert (entry.kind, entry.config_system, entry.board_kind) == ("model", True, "system")
+        assert (entry.kind, entry.config_system, entry.leaderboard_kind) == ("model", True, "system")
         assert entry.default_pipeline == DEFAULT_PIPELINE and entry.config(0) != entry.config(1)
     assert not method_entry("LightGBM").config_system
 

@@ -29,7 +29,7 @@ left.
 `features` computes the feature cache entries a batch can read (the text, group-context, SMILES and spectrum
 steps) into the mirror, and `prepare --features` fetches the ones a cache holds. A worker computes a cached step
 that has no entry. `launch --require-features` fails the item instead, so every method of a run reads the same
-columns with the same seconds: launch a board run with it, after `features` computed what was missing. It needs
+columns with the same seconds: launch a leaderboard run with it, after `features` computed what was missing. It needs
 `--mirror`. With a mirror the launching machine sees (the one it ships, or a shared disk), it starts no machine
 while a cached step has no entry there for a task of its items. Where a step has no column left on a split,
 `features` writes a note in place of the entry, which that check reads.
@@ -40,7 +40,7 @@ of the finished items of its method on its task in that store, which is what a p
 every task provides for the full run. The time a machine needs to start and the work a preemption throws away
 are not counted.
 
-`--study NAME` plans a study the arena names in place of the board: the study carries its change to the
+`--study NAME` plans a study the arena names in place of the leaderboard: the study carries its change to the
 pipeline, the tasks it runs on and, when it has them, a budget policy, a subset, a config count and a sample
 of the test side of its own.
 `smoke` is the study for a check of the whole path (the first split of every task, a small sample of its

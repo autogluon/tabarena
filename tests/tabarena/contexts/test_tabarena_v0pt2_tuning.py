@@ -227,9 +227,9 @@ def test_the_context_gives_the_five_entries_of_a_method(hosted, context):
 
 def test_an_entry_names_its_kind_and_the_elements_that_are_not_the_default_ones(hosted, context, monkeypatch):
     source, entry = RecordSource(hosted.store(), "ToyTuned"), method_entry("ToyTuned")
-    assert (entry.kind, entry.board_kind, entry.default_pipeline) == ("system", "system", SYSTEM_PIPELINE)
+    assert (entry.kind, entry.leaderboard_kind, entry.default_pipeline) == ("system", "system", SYSTEM_PIPELINE)
 
-    how = {"kind": entry.board_kind, "default": entry.default_pipeline}
+    how = {"kind": entry.leaderboard_kind, "default": entry.default_pipeline}
     entries = Tuner(source, context.specs(), planned=PLANNED, **how).entries(k=PLANNED)
     assert set(entries.kind) == {"system"}
     assert set(entries.tags) == {"calibration: temperature"}, "the toy calibrates, which no system does by default"
@@ -251,7 +251,7 @@ def test_an_entry_names_its_kind_and_the_elements_that_are_not_the_default_ones(
 
     monkeypatch.setattr(source, "_record", without_gap)
     assert set(source.attempts(SYSTEM_PIPELINE).tags) == {("calibration: temperature", "gap dropped")}, (
-        "folds that were cut without the gap of the task are named on the board"
+        "folds that were cut without the gap of the task are named on the leaderboard"
     )
 
     def bounded(row):
@@ -262,13 +262,17 @@ def test_an_entry_names_its_kind_and_the_elements_that_are_not_the_default_ones(
     monkeypatch.setattr(source, "_record", bounded)
     assert set(source.attempts(SYSTEM_PIPELINE).tags) == {
         ("calibration: temperature", "gap dropped", "sample bound")
-    }, "a fit on fewer rows than the container drew is named on the board"
+    }, "a fit on fewer rows than the container drew is named on the leaderboard"
 
 
 def test_a_config_system_has_one_entry_the_ensemble_of_its_first_configs_as_a_system(hosted, context):
     portfolio = MethodEntry(name="Portfolio", cls=object, configs=({}, {}), config_system=True)
-    assert (portfolio.kind, portfolio.board_kind, portfolio.default_pipeline) == ("model", "system", DEFAULT_PIPELINE)
-    assert MethodEntry(name="Model", cls=object).board_kind == "model"
+    assert (portfolio.kind, portfolio.leaderboard_kind, portfolio.default_pipeline) == (
+        "model",
+        "system",
+        DEFAULT_PIPELINE,
+    )
+    assert MethodEntry(name="Model", cls=object).leaderboard_kind == "model"
 
     five, registered = context.entries(hosted.store(), "ToyTuned"), method_entry("ToyTuned")
     register_method(dataclasses.replace(registered, config_system=True), replace=True)

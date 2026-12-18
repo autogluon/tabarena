@@ -59,9 +59,9 @@ def test_the_code_of_the_readme_runs(ran):
 
 def test_the_numbers_the_readme_prints(ran):
     text = README.read_text()
-    board = BenchmarkEvaluator(seed_column="seed").leaderboard(ran["results"])
+    leaderboard = BenchmarkEvaluator(seed_column="seed").leaderboard(ran["results"])
 
-    for method, row in board.iterrows():
+    for method, row in leaderboard.iterrows():
         printed = re.search(
             rf"^{re.escape(method)}\s+([\d.]+)\s+[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)$", text, re.M
         )
@@ -79,7 +79,7 @@ def test_the_numbers_the_readme_prints(ran):
 
 def test_the_tables_of_the_readme_name_what_exists(ran):
     text = README.read_text()
-    board = BenchmarkEvaluator(seed_column="seed").leaderboard(
+    leaderboard = BenchmarkEvaluator(seed_column="seed").leaderboard(
         ran["results"],
         include_error=True,
         include_mrr=True,
@@ -94,7 +94,9 @@ def test_the_tables_of_the_readme_name_what_exists(ran):
     output = text[text.index("## The output") : text.index("## Options")]
     documented = set(re.findall(r"`([\w=>+\-]+)`", output))
 
-    undocumented = [column for column in board.columns if column not in documented and not column.startswith("median_")]
+    undocumented = [
+        column for column in leaderboard.columns if column not in documented and not column.startswith("median_")
+    ]
     assert not undocumented, f"leaderboard columns the README does not describe: {undocumented}"
     flags = set(re.findall(r"`(include_\w+)=True`", output))
     assert flags <= set(inspect.signature(BenchmarkEvaluator.leaderboard).parameters)

@@ -38,7 +38,7 @@ class Seeds:
     refit: int
     """The one fit on all sampled rows of a method whose bag children vary their seed (:meth:`final`)."""
     replicate: int = 0
-    """0 on the board; other values are seed studies."""
+    """0 on the leaderboard; other values are seed studies."""
 
     @classmethod
     def derive(cls, root: int, repeat: int, fold: int, config: int, replicate: int = 0) -> Seeds:

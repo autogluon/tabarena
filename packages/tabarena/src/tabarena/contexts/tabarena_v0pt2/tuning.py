@@ -29,7 +29,7 @@ of a method read the same features. So:
 - ``time_model_fit_s``, ``time_model_fit_sequential_s`` and ``time_post_s``: the sums over the trained configs;
   ``time_features_fit_s``, ``time_features_predict_s`` and ``time_model_predict_s``: the parts of the two above.
 - ``time_machine_s``: the machine time of the trained configs, harness and warm-up included. It is measured and
-  kept, and no board or page shows it.
+  kept, and no leaderboard or page shows it.
 
 The costs (``cost_to_deploy_usd``, ``cost_infer_usd``, ``cost_end_to_end_usd``) are the same seconds, each times
 the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.prices`). A record of a
@@ -144,7 +144,7 @@ def trajectory_ks(planned: int, ks: Iterable[int] = TRAJECTORY_KS) -> list[int]:
 
 
 def entry_name(method: str, variant: str, view: str = "") -> str:
-    """The name of an entry on the board, such as ``RealMLP (tuned@25 + ensemble)``."""
+    """The name of an entry on the leaderboard, such as ``RealMLP (tuned@25 + ensemble)``."""
     if variant == "default":
         return f"{method} (default)"
     return f"{method} (tuned@{view}{' + ensemble' if variant == 'tuned_ensemble' else ''})"
@@ -340,15 +340,15 @@ def _tuned(
 
 
 class Tuner:
-    """The records of one method, read once, for the tuning views of the board.
+    """The records of one method, read once, for the tuning views of the leaderboard.
 
     Args:
         source: The records of the method.
         specs: The task spec of every dataset the records are of, by name.
         planned: The configs the method runs on every split, counted from the default.
         ensemble_size: The greedy selection steps of an ensembled entry.
-        seed_replicate: The seed replicate of the records; 0 on the board.
-        kind: What the method is on a board, ``model`` or ``system`` (:attr:`MethodEntry.board_kind`).
+        seed_replicate: The seed replicate of the records; 0 on the leaderboard.
+        kind: What the method is on a leaderboard, ``model`` or ``system`` (:attr:`MethodEntry.leaderboard_kind`).
         default: The pipeline of a method that states nothing, which the tags of an entry are held against;
             the one of a model when ``None``.
     """
