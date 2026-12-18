@@ -34,6 +34,42 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-18 — hyperbox_18122026
+
+- **Model(s):** Hyperbox, a local CPU system (autogluon/tabarena#795), three manual configs: `Hyperbox_c1_default`
+  (standard), `Hyperbox_c2_default` (fast) and `Hyperbox_c3_default` (best). Hosted as suite `tabarena-2026-12-18`,
+  one method per preset (`hyperbox_standard_metadata`, `hyperbox_fast_metadata`, `hyperbox_best_metadata`), verified.
+- **Git SHA:** `7b61c8f4` (local merge of the PR head `02d55238` and main `ad7f5ed6`). hyperbox-gbdt 0.1.2 from PyPI,
+  AutoGluon 1.6.5b20261217; venv `~/.venvs/tabarena_hyperbox_18122026`, env manifest `538f93257762`.
+- **Validation protocol:** `system` (the library runs its own 8-fold CV and OOF stacking).
+- **Purpose:** the maintainer run of PR #795 on TabArena-v0.1. BeyondArena was left out on purpose: the library
+  README says its presets were developed on TabArena-v0.1 fold 0, and the author reported no BeyondArena numbers.
+- **Notes:** SkyPilot job pool `hyperbox-1812` of spot `n4-standard-16` (16 vCPU / 64 GB, the cluster's default
+  placement, europe-north1 at $0.31/h), ten items per bundle, up to 100 workers, `num_cpus=None` (all 16), default
+  1 h time limit. 2448 items in 245 bundles, launched 06:28 CET, done 07:10 CET. No item failed, no imputation; the
+  slowest item was best on superconductivity at 375 s. Full-set result in the models-only field: best rank 34 of
+  121 (Elo 1446), standard rank 43 (1407), fast rank 63 (1332). The review before the run (three agents, verified)
+  found no leakage, row-wise predictions, threads capped at `n_jobs` and the seed forwarded; the time limit is
+  checked per boosting round and per chain, and the follow-ups for the author are in the PR.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="hyperbox_18122026",
+    model_jobs=[ModelJob(models=(get_system_registry()["Hyperbox"].config_generator, 0), name="cpu")],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_hyperbox_18122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2, system_experiments=True),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=10, workers=100, use_pool=True, pool_name="hyperbox-1812", infra=None
+    ),
+    prefetch_model_weights=False,
+).setup_jobs()
+```
+
 ## 2026-12-18 — exaone15_17122026 and beyondarena_exaone15_17122026
 
 - **Model(s):** EXAONE-Tabular-1.5 (0, default only) and EXAONE-Tabular-1.5-Fast (0, default only), autogluon/tabarena#798.
