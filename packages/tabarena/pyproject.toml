@@ -50,9 +50,10 @@ dependencies = [
   # `model.pkl` (autogluon/autogluon#6057). Without it, the context caches of Kumo-Tabular, Seldon
   # and FTFM go back into the pickle, which AutoGluon writes inside the timed fit, and nothing
   # errors. It also has the shared-weights API (autogluon.core.models.abstract.SharedWeights) the
-  # foundation-model wrappers import. A pin that names a pre-release also lets pip consider the
-  # nightlies without `--pre`.
-  "autogluon.tabular>=1.6.4b20261109,<1.7",
+  # foundation-model wrappers import. The 1.6.4 release was cut from a branch without that API,
+  # so it is excluded; the nightlies after it (1.6.5b) have it. A pin that names a pre-release
+  # also lets pip consider the nightlies without `--pre`.
+  "autogluon.tabular>=1.6.4b20261109,!=1.6.4,<1.7",
   # core's [ray] extra is exactly ray[default] at the range autogluon.core pins, so the
   # two cannot drift apart. (Not autogluon.tabular[ray]: that maps to core[all], which
   # additionally drags in raytune's hyperopt/stevedore/ray[tune].) autogluon.core is
@@ -191,7 +192,7 @@ aplr = ["aplr>=10.26.0"]
 # EXAONE Tabular is not published on PyPI; pinned to a commit so the benchmarked code is fixed
 # (empty extra on PyPI). Keep in sync with `pip_extra` in models/exaone_tabular/info.py.
 exaone_tabular = [
-  "exaonetabular @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@8638e07d09fad154249bd75ba4786181491f7025",
+  "exaonetabular[kernels] @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@4e9b5fba73cf1bd3832cb93a9552b46a3448921a",
 ]
 # TabSwift is vendored under models/tabswift/_vendor/ (not pip-installable). All of its
 # runtime deps (torch, numpy, scikit-learn, scipy, psutil, tqdm, huggingface_hub, packaging)

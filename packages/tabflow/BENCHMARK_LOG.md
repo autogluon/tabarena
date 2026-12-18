@@ -34,6 +34,224 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-18 — exaone15_17122026 and beyondarena_exaone15_17122026
+
+- **Model(s):** EXAONE-Tabular-1.5 (0, default only) and EXAONE-Tabular-1.5-Fast (0, default only), autogluon/tabarena#798.
+  Only EXAONE-Tabular-1.5 is hosted: Fast is the same model with one member (its checkpoints differ from the default
+  ones by 0.02% / 2% relative L2 norm), so it gets no entry of its own, as Causilo 1.5 (Light) in #754. Hosted as
+  suite `tabarena-2026-12-18` (`exaone_tabular_v15_method_metadata`) and `beyondarena-2026-12-18`
+  (`beyond_exaone_tabular_15_metadata`), verified.
+- **Git SHA:** `fb68485d` (local merge of the PR head `d3ff5523` and main `89c5b7d8`, so the run includes #801, #802
+  and #804). exaonetabular[kernels] at `4e9b5fba`, weights LG-AI-Research/EXAONE-Tabular at revision `cc9242c2`,
+  AutoGluon 1.6.4b20261216, torch 2.15.0, triton 3.9.0; venv `~/.venvs/tabarena_exaone15_16122026`, env manifest
+  `f2081c942a93`.
+- **Validation protocol:** `8x1` on TabArena; BeyondArena's official protocol on `core2k`.
+- **Purpose:** the submission run of PR #798 after the second review round (fixed 32-member Base ensemble in folds and
+  refit, `keep_context` only on the refit).
+- **Notes:** SkyPilot job pools of spot RTX PRO 6000 (`g4-standard-48`, 96 GB, `fake_memory_for_estimates=96`), one
+  item per bundle, 32 workers per pool. TabArena: 1632 items on `exaone15-1712`; BeyondArena: 368 medium and large
+  items (16 h limit) on `exaone15-by-1712-l` with the default placement, 3632 others (4 h) on `exaone15-by-1712`.
+  The two pinned pools started in us-east1 / us-west1 and got 2 to 4 of 32 workers in 15 minutes (US spot capacity
+  short); us-east4 and us-central1 were added to their pool YAMLs. Launched 2026-12-18 00:21 CET; BeyondArena's
+  short items done by 02:25 CET, TabArena 02:41 CET, BeyondArena's last item (Base on
+  home_credit_default_stability_1m) 03:00 CET. No item failed. One TabArena item (Base, QSAR-TID-11, fold 0)
+  hung on a worker whose GPU fell off the bus (Xid 119 GSP timeout two minutes into the item, `nvidia-smi` ERR!);
+  its job was cancelled, the pool taken down and the item relaunched with `setup` on a new worker, where it took
+  about 3 minutes like its siblings. Base on the 1M-row tables: amex about 1 h, home_credit about 2 h.
+
+`_path_setup()` is `PathSetup(workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_exaone15_16122026/bin/python")`; `_scheduler_setup` returns the
+SkyPilot pool setup (pool `exaone15-1712` on TabArena, `exaone15-by-1712` on BeyondArena) and 96 GB VRAM.
+
+TabArena `setup()` as run:
+
+```python
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
+    """Generate the job files and emit the launch command(s) for ``scheduler``."""
+    # TabArenaV0pt1BenchmarkPlan pre-wires the v0.1 defaults (TabArenaContext,
+    # TabArenaV0pt1ExperimentBundle, GCPSlurmSetup, TabArenaV0pt1ResourcesSetup);
+    # the explicit fields below are deliberate overrides on those defaults.
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    plan = TabArenaV0pt1BenchmarkPlan(
+        benchmark_name="exaone15_17122026",
+        model_jobs=[
+            ModelJob(
+                models=[(m, 0) for m in ("EXAONE-Tabular-1.5", "EXAONE-Tabular-1.5-Fast")],
+                name="gpu",  # CPU model: use name="cpu" and drop the resources dict below
+                resources={
+                    "num_gpus": 1,
+                    # REQUIRED for every GPU model: the VRAM in GB of the card the scheduler lands on
+                    # (from _scheduler_setup: RTX PRO 6000 -> 96 on both schedulers by default).
+                    # AutoGluon budgets parallel bagging folds against this memory figure;
+                    # without it folds are budgeted by node RAM and can OOM the GPU.
+                    "fake_memory_for_estimates": vram_gb,
+                },
+            ),
+        ],
+        task_subset=TaskSubset(),  # the full task set (all splits); TaskSubset(subset="lite") for a first-split trial
+        path_setup=_path_setup(),
+        # model_verbosity=2 quiets every model's fit log (the bundle default is 4 with CatBoost at 2).
+        experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+        # num_cpus=None resolves to the node's CPU affinity count at run time (24 on gpurtxpro6000flex),
+        # which is what the runner's CPU consistency check expects on an exclusive node.
+        resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+
+
+```
+
+BeyondArena `setup()` as run (`LONG_DATA = ["core2k", "medium|large"]`, `SHORT_DATA = ["core2k", "!medium", "!large"]`):
+
+```python
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
+    """Generate the job files and emit the launch command(s) for ``scheduler``."""
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    # REQUIRED for every GPU model: AutoGluon budgets parallel bagging folds against this memory figure.
+    gpu = {"num_gpus": 1, "fake_memory_for_estimates": vram_gb}
+    long_scheduler = {"infra": None, "pool_name": "exaone15-by-1712-l"} if scheduler == "skypilot-pool" else {}
+
+    plan = TabArenaBenchmarkPlan(
+        benchmark_name="beyondarena_exaone15_17122026",
+        # The medium and large tables first, so their failures show early, on a pool of their own with the default
+        # placement (a preemption there repeats hours); the rest on the pool pinned to the cheap regions.
+        model_jobs=[
+            ModelJob(
+                models=[(m, 0) for m in ("EXAONE-Tabular-1.5", "EXAONE-Tabular-1.5-Fast")],
+                name="gpu_16h",
+                resources={**gpu, "time_limit": 16 * 3600},
+                tasks=TaskSubset(subset=LONG_DATA),
+                scheduler=long_scheduler,
+            ),
+            ModelJob(
+                models=[(m, 0) for m in ("EXAONE-Tabular-1.5", "EXAONE-Tabular-1.5-Fast")],
+                name="gpu",
+                resources={**gpu, "time_limit": 4 * 3600},
+                tasks=TaskSubset(subset=SHORT_DATA),
+            ),
+        ],
+        task_subset=TaskSubset(subset=["core2k"]),
+        context=BeyondArenaContext(),
+        # model_verbosity=2 quiets every model's fit log.
+        experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+        path_setup=_path_setup(),
+        # CPUs and memory auto-detected on the worker.
+        resources_setup=BeyondArenaResourcesSetup(),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+
+
+```
+
+---
+
+## 2026-12-17 — beyondarena_grouplast_17122026
+
+- **Model(s):** every method of the BeyondArena roster (36) on the `core2k` splits of the four tasks of
+  autogluon/tabarena#800 (mice_protein_trisomy_discriminant, musk, micro_mass, pancreatic_cancer_mouse_detection;
+  49 splits), with the configs of each method's hosted suite: the default plus 25 random configs for RandomForest,
+  ExtraTrees, CatBoost, LightGBM, XGBoost, RealMLP, TabM and iLTM, the default plus 200 for LinearModel, the 26 manual
+  configs of LightGBM-Prep-FTE25, the default for every foundation model and the hosted config of each API system.
+  Six benchmark names: `beyondarena_grouplast_17122026` (the CPU and GPU models of the main venv),
+  `beyondarena_grouplast_seldon_17122026` (Seldon, Seldon-Mini), `beyondarena_grouplast_limix_17122026`
+  (LimiX-2-1016), `beyondarena_grouplast_tabdpt11_17122026` (TabDPT v1.1), `beyondarena_grouplast_causilo15_17122026`
+  (Causilo-1.5) and `beyondarena_grouplast_api_17122026` (TabPFN-3.5-Thinking and TabPFN-4-Thinking at effort max,
+  TabPFN-4-Plus).
+- **Git SHA:** `1d172423` (autogluon/tabarena#801 on `ca1c1f81`): the group features compute `last` only with a time
+  column. AutoGluon 1.6.4b20261216, torch 2.15.0, tabpfn 10.5.0, tabdpt 1.3.2, tabicl 2.2.1, causilo 1.5.1, lightpfn
+  2.0.1, firepfn 0.0.3, iltm 0.1.8, tabpfn-client 0.11.2, catboost 1.2.10, lightgbm 4.7.0, xgboost 3.4.1,
+  scikit-learn 1.9.0. Venvs `~/.venvs/tabarena_bagrouplast_17122026` (main), `..._seldon_17122026` (neuralk-oss
+  0.3.0, which conflicts with Kumo's library), `..._tabdpt11_17122026` (tabdpt 1.1.14: tabdpt 1.3 cannot read the
+  v1.1 checkpoint config) and `..._causilo15_17122026` (torch 2.14.1, the version of Causilo-1.5's hosted run).
+- **Validation protocol:** `8x1+tiny5x5<=500+task-specific+adapt-classes` (BeyondArena's official protocol); `system`
+  for the API systems.
+- **Purpose:** the default group features computed `last` without a time column to order a group's rows, so a test
+  group's `last` was whichever row came last after BeyondArena shuffled the test rows (#800). The four tasks group
+  their rows without a time column; every method ran them again with the fix.
+- **Notes:** SkyPilot job pools of spot VMs, one item per bundle on the GPU pools and four (later one) on the CPU pools.
+  CPU (17,493 items): `bagl-cpu-1712`, `-cpu2-`, `-cpu3-` (16 vCPU / 64 GB, 100 workers each), then `bagl-cpur-1712`
+  (32 workers, one item per bundle) for the 22 CatBoost and LinearModel items left on micro_mass, where a CatBoost
+  config ran 1 to 2.5 h. GPU (RTX PRO 6000, 96 GB, `fake_memory_for_estimates=96`): `bagl-gpu-1712` (US, pinned),
+  `bagl-gpuw-1712` (default placement), `bagl-gpu2/3/4-1712` (other US regions, EU, Asia) after US spot capacity ran
+  short, then `bagl-gpur-1712` (1 TB boot disk, 48 workers) for the 101 missing items: RealMLP on
+  pancreatic_cancer_mouse_detection (6.8k features, 25 saved children) and one Kumo-Tabular item filled the 128 GB boot
+  disk, and a worker that lost its CUDA device failed about 30 items (its jobs were cancelled and the VM deleted).
+  Env manifests `cee1e3f86f76` (main), `d5834bf26606` (Seldon), `d9c8995759ee` (TabDPT v1.1), `4cae154f073f`
+  (Causilo-1.5). LimiX-2-1016 failed in the main launch on a missing dependency (kditransform, the `limix` extra) and
+  ran as its own benchmark on `bagl-limix-1712`; Causilo-1.5 crashed with an illegal memory access on
+  pancreatic_cancer_mouse_detection under torch 2.15.0 and ran all 49 splits from the torch 2.14.1 venv on
+  `bagl-causilo-1712`. The API systems ran from one on-demand CPU node (SLURM `cpuhighmem16`, 5 workers, the 8 h
+  systems limit). Launched 2026-12-17 05:50 CET, last result 13:21 CET. Every item finished except TabDPT v1.1 on both
+  micro_mass splits (log loss on 20 classes: "Only ndim=2 is supported"; its hosted run had them), which are imputed
+  now. Effect on the core2k leaderboard: at most 3.8 Elo among the models and 4.0 with the systems, no move of more
+  than one rank; binary at most 7.7, multiclass at most 13.9 (TabDPT v1.1, from the imputed micro_mass splits).
+- **Upload:** per method, suite `beyondarena-2026-12-17-grouplast` holds the rerun alone (raw, processed, results) and
+  `beyondarena-2026-12-17` the hosted suite with every split of the four tasks replaced by the rerun (processed and
+  results, no raw tier; on the suite `beyond_iid_benchmark_2026` the four tasks also lose their splits outside
+  core2k). The merged results tables are the hosted rows of the other tasks plus the rerun's, simulated with the
+  hosted HPO-trajectory settings; per method, the simulator reproduced the hosted tables on one untouched dataset
+  first. The roster in `contexts/beyondarena/methods.py` points at the merged suite (`with_grouplast_fix`); the hosted
+  entries and the rerun alone are superseded. Metadata otherwise unchanged (`verified` as before).
+
+```python
+# The main run; the other five differ as noted above (benchmark name, venv, models, pool).
+TASKS = TaskSubset(
+    subset=["core2k"],
+    dataset_names=[
+        "mice_protein_trisomy_discriminant",
+        "musk",
+        "micro_mass",
+        "pancreatic_cancer_mouse_detection",
+    ],
+)
+GPU = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+CPU_MODELS = [
+    ("LinearModel", 200),
+    ("RandomForest", 25),
+    ("ExtraTrees", 25),
+    ("CatBoost", 25),
+    ("LightGBM", 25),
+    ("XGBoost", 25),
+    ("LightGBM-Prep-FTE25", 0),
+]
+GPU_TUNED_MODELS = [("RealMLP", 25), ("TabM", 25), ("iLTM", 25)]
+GPU_FOUNDATION_MODELS = [
+    "TabPack", "TabPFN-v2.6", "TabICLv2", "TabPFN-3", "TabPFN-3.5", "TabPFN-3.5-Fast", "Causilo", "TabFM",
+    "EXAONE-Tabular", "RealTabPFN-v2.5", "TabDPT-1.3", "TabSwift", "Kumo-Tabular", "Kumo-Tabular-Medium",
+    "Kumo-Tabular-Small", "TabAbax", "FirePFN", "LightPFN-2",
+]
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_grouplast_17122026",
+    model_jobs=[
+        ModelJob(
+            models=CPU_MODELS,
+            name="cpu",
+            scheduler={"pool_name": "bagl-cpu-1712", "bundle_size": 4, "workers": 100, "cpu_cpus": "16",
+                       "cpu_memory": "64"},
+        ),
+        ModelJob(
+            models=GPU_TUNED_MODELS + [(m, 0) for m in GPU_FOUNDATION_MODELS],
+            name="gpu",
+            resources=GPU,
+            scheduler={"pool_name": "bagl-gpur-1712", "disk_size": 1024, "workers": 48, "infra": None},
+        ),
+    ],
+    task_subset=TASKS,
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_bagrouplast_17122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=64, use_pool=True, pool_name="bagl-gpu-1712", infra=("gcp/us-east1", "gcp/us-west1")
+    ),
+).setup_jobs()
+```
+
 ## 2026-12-08 — beyondarena_lightpfn201_08122026
 
 - **Model(s):** LightPFN-2 (0 configs: the default config only), all 2,000 BeyondArena `core2k` splits (binary,
