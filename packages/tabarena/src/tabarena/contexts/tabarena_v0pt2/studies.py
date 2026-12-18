@@ -129,7 +129,8 @@ STUDY_PLANS: dict[str, StudyPlan] = {
 config, at most :data:`SMOKE_ROWS` train rows and :data:`SMOKE_CELLS` train cells (and :data:`SMOKE_MIN_ROWS`
 rows of a task that wide), three inner folds, and 30 minutes for a fit and for the fit of a system. The sample
 is drawn with the seed every method shares on a split, so every method of a smoke run fits the same rows, and a
-method's own sampler is replaced. The cells bound is there for the wide tasks: a method that cannot stop early
+method's own sampler is replaced. It is drawn within the rows Data Foundry drew, which the feature steps are fitted
+on as on the board. The cells bound is there for the wide tasks: a method that cannot stop early
 pays for every column of its rows, and a text step multiplies the columns. The 30 minutes cover the slow case
 of a small sample, the 25 inner fits (5 folds, 5 repeats) of a small train side. The test side is sampled
 with the same bounds (:class:`~tabarena.run.SampledTest`), without a label, by the same seed, so every method
