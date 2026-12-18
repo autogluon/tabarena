@@ -38,7 +38,7 @@ from autogluon.tabular.models import RFModel as _AutoGluonRFModel
 from joblib import effective_n_jobs
 from packaging.version import parse as parse_version
 
-from tabarena.models._fallbacks import CAPS, SEQUENTIAL_FOLDS, CapsMixin, row_cap
+from tabarena.models._fallbacks import CAPS, SEQUENTIAL_FOLDS, CapsMixin, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -128,11 +128,11 @@ class ForestFixes(CapsMixin):
     #: and the configs that ran past the 4 h limit on fugaku_hpc_job_failure_1m (1M rows) and papyrus_bioactivity
     #: look at 0.88 to 0.95 of them, so the cap about halves their time. Steps 3 and 4 add a stratified sample of
     #: at most 500,000 rows and 1B cells, then 250,000 rows and 250M cells (numerai_v5_2_1m, 2.4B cells).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         SEQUENTIAL_FOLDS,
-        {**SEQUENTIAL_FOLDS, CAPS: {"max_features": 0.5}},
-        {**SEQUENTIAL_FOLDS, CAPS: {"max_features": 0.5}, **row_cap(500_000, 1_000_000_000)},
-        {**SEQUENTIAL_FOLDS, CAPS: {"max_features": 0.5}, **row_cap(250_000, 250_000_000)},
+        {CAPS: {"max_features": 0.5}},
+        row_cap(500_000, 1_000_000_000),
+        row_cap(250_000, 250_000_000),
     )
 
     def _cap_default(self, name: str):

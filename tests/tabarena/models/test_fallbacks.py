@@ -4,7 +4,16 @@ import numpy as np
 import pandas as pd
 from autogluon.core.models import AbstractModel
 
-from tabarena.models._fallbacks import CAPS, FLOORS, MAX_COLS, CapsMixin, ColumnCapMixin
+from tabarena.models._fallbacks import (
+    CAPS,
+    FLOORS,
+    MAX_COLS,
+    SEQUENTIAL_FOLDS,
+    CapsMixin,
+    ColumnCapMixin,
+    ladder,
+    row_cap,
+)
 
 
 class _Records(AbstractModel):
@@ -97,3 +106,20 @@ def test_a_floor_keeps_an_unbounded_value_and_a_class_reads_its_own_form_of_a_va
     assert _fit_params(tmp_path, {"limit": None, FLOORS: {"limit": 3}})["limit"] is None
     assert _fit_params(tmp_path, {"pairs": "2x", CAPS: {"pairs": 5}})["pairs"] == 5  # 2 x 12 columns
     assert _fit_params(tmp_path, {"pairs": "0.25x", CAPS: {"pairs": 5}})["pairs"] == 3
+
+
+def test_a_ladder_step_is_every_step_before_it_with_its_own_keys_on_top():
+    steps = ladder(
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000, CAPS: {"max_depth": 7}},
+        {CAPS: {"max_leaves": 255}, FLOORS: {"min_child_weight": 1}},
+        {MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
+    )
+
+    assert steps[0] == {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000, CAPS: {"max_depth": 7}}
+    assert steps[1] == {
+        **SEQUENTIAL_FOLDS,
+        MAX_COLS: 50_000,
+        CAPS: {"max_depth": 7, "max_leaves": 255},
+        FLOORS: {"min_child_weight": 1},
+    }
+    assert steps[2] == {**steps[1], MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)}

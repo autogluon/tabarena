@@ -15,6 +15,7 @@ from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorch
 from scipy.sparse.linalg import ArpackError
 from sklearn.decomposition import TruncatedSVD
 
+from tabarena.models._fallbacks import ladder
 from tabarena.utils.wrapper_utils import (
     import_many_class_classifier,
     rows_within_budget,
@@ -414,9 +415,9 @@ class LimiX2Model(AbstractTorchModel):
     #: at most ``LIMIX2_MAX_ROWS`` training rows on every table, where the cost model holds. The first keeps at
     #: most 16 of the 32 members and sizes the predict for 75% of the limit; the second keeps at most 8 and
     #: leaves half the limit, for a table the cost model misses (a wide one that fills the card) or a slower card.
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {"plan_predict": True, "max_members": 16},
-        {"plan_predict": True, "predict_share": 0.5, "max_members": 8},
+        {"predict_share": 0.5, "max_members": 8},
     )
     gpu_strongly_recommended = True  # in-context inference over the training table is far slower on a CPU
 

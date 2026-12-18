@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, ClassVar
 from autogluon.core.constants import BINARY, MULTICLASS
 from autogluon.tabular.models import XGBoostModel as _AutoGluonXGBoostModel
 
-from tabarena.models._fallbacks import CAPS, SEQUENTIAL_FOLDS, CapsMixin, row_cap
+from tabarena.models._fallbacks import CAPS, SEQUENTIAL_FOLDS, CapsMixin, ladder, row_cap
 from tabarena.utils.wrapper_utils import univariate_top_columns
 
 if TYPE_CHECKING:
@@ -39,11 +39,11 @@ class XGBoostModel(CapsMixin, _AutoGluonXGBoostModel):
     #: above the data and 3.3 times the time of depth 7, which took none (the failed configs grow to depth 9 and
     #: 10). Steps 3 and 4 fit on a stratified sample of at most 250,000 rows and 500M cells, then 100,000 rows and
     #: 200M cells, for a table too large for the host at any depth (numerai_v5_2_1m, 1M x 2,377).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000, CAPS: {"max_depth": 7}},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, CAPS: {"max_depth": 7}, **row_cap(250_000, 500_000_000)},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, CAPS: {"max_depth": 7}, **row_cap(100_000, 200_000_000)},
+        {CAPS: {"max_depth": 7}},
+        {MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
+        row_cap(100_000, 200_000_000),
     )
     #: XGBoost's default depth, which a cap compares a config without ``max_depth`` against.
     cap_defaults: ClassVar[dict] = {"max_depth": 6}

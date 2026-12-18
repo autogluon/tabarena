@@ -7,7 +7,7 @@ from typing import ClassVar
 from autogluon.core.constants import REGRESSION
 from autogluon.tabular.models import EBMModel as _AutoGluonEBMModel
 
-from tabarena.models._fallbacks import CAPS, MAX_COLS, SEQUENTIAL_FOLDS, CapsMixin, ColumnCapMixin, row_cap
+from tabarena.models._fallbacks import CAPS, MAX_COLS, SEQUENTIAL_FOLDS, CapsMixin, ColumnCapMixin, ladder, row_cap
 
 
 class EBMModel(ColumnCapMixin, CapsMixin, _AutoGluonEBMModel):
@@ -24,10 +24,10 @@ class EBMModel(ColumnCapMixin, CapsMixin, _AutoGluonEBMModel):
     #: host memory, and gse40279_methylation_age, kdd_cup_09_appetency and lung_adenocarcinoma_metastasis ran out
     #: too. On the long side numerai_v5_2_1m and papyrus_bioactivity ran out of memory and maps_router_eta_1m and
     #: sarcoma past the hard time limit.
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {**SEQUENTIAL_FOLDS, CAPS: {"interactions": 500}, MAX_COLS: 5_000},
-        {**SEQUENTIAL_FOLDS, CAPS: {"interactions": 500}, MAX_COLS: 1_000, **row_cap(250_000, 250_000_000)},
-        {**SEQUENTIAL_FOLDS, CAPS: {"interactions": 500}, MAX_COLS: 1_000, **row_cap(100_000, 100_000_000)},
+        {MAX_COLS: 1_000, **row_cap(250_000, 250_000_000)},
+        row_cap(100_000, 100_000_000),
     )
 
     def _cap_default(self, name: str):

@@ -494,24 +494,38 @@ result would describe how the run was set up and not what the method is, and the
 fails the same way. On a timeout or out of memory, reduce the compute so the model still gives its best,
 and take the least reduction that fits, measured on the failed shape.
 
+### Fallback steps
+
 Every item first runs the model as it is, on all its rows and columns. A reduction is a fallback step the
 model class states (`fallbacks`, a tuple of config changes, least reduction first): an attempt that failed
 on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in the workers and in a triage
 rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
 cell cap, a context size), so it leaves every table below that shape as it was.
 
+The steps write down what a practitioner does by hand when a model does not fit a table: try the same model
+with less and less compute until it fits, and change as little as possible on the way. A model that fits every
+table needs no steps, and a model with many steps is one that is hard to run, which is worth knowing. The
+benchmark states the steps once per model, instead of letting each run improvise, for three reasons: every
+dataset gets the same ladder (so a step is a property of the model and not of the datasets that failed), the
+record shows how far down a result went, and the next run of the model takes the same path. Write the steps
+with `ladder(...)` from `tabarena.models._fallbacks`, one argument per step stating only what it adds to the
+step before (`ladder(SEQUENTIAL_FOLDS, {CAPS: {"max_depth": 7}}, row_cap(250_000, 500_000_000))`), and put
+the measurement behind each step in the comment above `fallbacks`. A model whose later step drops a reduction
+of an earlier one (Kumo-Tabular fits without its KV cache first, then with a smaller cached context) states
+its steps whole.
+
 Order the steps so every config keeps as much of the data as it can, from the least reduction to the most:
 
-1. Fit the folds one after the other (`SEQUENTIAL_FOLDS` from `tabarena.models._fallbacks`, the config key
-   `set.parallel_folds: False`). A model that fits its folds in parallel holds one copy of the data per fold;
-   in sequence it holds one. The model computes the same, only slower, so this is the first step of every
-   model that fits folds in parallel. AutoGluon already does this by itself when the model's memory estimate is
-   right: the parallel fold strategy fits as many folds at once as the estimates of the model and the data
-   leave room for in host memory (and in GPU memory, for a model that estimates it), down to one at a time.
-   An item that runs out of memory with folds in parallel therefore means the estimate is too low. Fix the
-   estimate in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`) as the first remedy, measured
-   against the record's peak memory; the explicit step stays as the fallback for the estimates that are still
-   off.
+1. Fix the memory estimate, not the folds. AutoGluon's parallel fold strategy fits as many folds at once as
+   the estimates of the model and the data leave room for in host memory (and in GPU memory, for a model that
+   estimates it), down to one at a time. An item that runs out of memory with folds in parallel therefore means
+   the estimate is too low: fix it in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`),
+   measured against the record's peak memory. Fitting the folds one after the other (`SEQUENTIAL_FOLDS`, the
+   config key `set.parallel_folds: False`) is a last resort for a new model: add it as a step only when the
+   estimate cannot be made right (the library's memory depends on something AutoGluon does not see, a bug in
+   the library, or a wrapper that overrides the fold strategy), and say which in the comment. The models of the
+   first trial of TabArena-v0.2 carry it as their first step from before this rule; their estimates get fixed
+   when one of them fails again.
 2. Cap the hyperparameters that make a config expensive (`CapsMixin`, the config keys `caps` and `floors`):
    `{"caps": {"max_depth": 7}}` lowers a depth above 7 to 7 and leaves a smaller one as it is, `floors` raises
    a value below the bound. A config that leaves the hyperparameter out is compared against the library's

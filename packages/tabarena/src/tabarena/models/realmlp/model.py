@@ -13,7 +13,7 @@ from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 from sklearn.impute import SimpleImputer
 
-from tabarena.models._fallbacks import SEQUENTIAL_FOLDS, row_cap
+from tabarena.models._fallbacks import SEQUENTIAL_FOLDS, ladder, row_cap
 from tabarena.utils.wrapper_utils import univariate_top_columns
 
 logger = logging.getLogger(__name__)
@@ -71,11 +71,11 @@ class RealMLPModel(AbstractTorchModel):
     #: 160,000). At 50,000 columns the conversion takes about 7 s and the 256 epochs a fraction of the limit;
     #: 25,000 columns halve the training. Steps 3 and 4 keep that cap and fit on a stratified sample of at most
     #: 250,000 rows and 500M cells, then 100,000 rows and 200M cells, for numerai_v5_2_1m (1M x 2,377).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, **row_cap(250_000, 500_000_000)},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 25_000, **row_cap(100_000, 200_000_000)},
+        {MAX_COLS: 25_000},
+        row_cap(250_000, 500_000_000),
+        row_cap(100_000, 200_000_000),
     )
 
     def __init__(self, **kwargs):
