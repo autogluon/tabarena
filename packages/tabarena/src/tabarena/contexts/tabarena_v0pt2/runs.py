@@ -1,15 +1,9 @@
-"""The runs of TabArena-v0.2: everything one run of the board decides, in one object.
+"""The runs of TabArena-v0.2: everything one run decides, in one object that plans it and prints its launches.
 
-Every parameter of a run and its value is stated in :mod:`tabarena.contexts.tabarena_v0pt2.config`: the board in
-:class:`TabArenaV0pt2Config`, a run with other choices as a subclass of it, whose ``settings()`` are a
-:class:`RunSettings`. A :class:`RunSettings` names the choices of one run on top of the arena's rules: the release, the methods and their
-config counts, the subset, the machines of each track and tier, and how the run is evaluated. It plans the run
-with the arena's context, so a run cannot depart from the arena without becoming a study.
-
-The pipeline of a method is frozen in the method's settings history (``tabarena.method.frozen``), and changing it
-for good is a new version of the method. A run may still change pipeline elements for every method, or run under
-another budget policy: such a run is planned as a study named after the run, so its results never mix with the
-board's.
+Every choice of a run is stated in :mod:`tabarena.contexts.tabarena_v0pt2.config`, as a run config whose
+``settings()`` are a :class:`RunSettings`. A run plans with the arena's context, so it cannot depart from the board
+without becoming a study: a run under other limits, or one that replaces a pipeline element of some method, is
+planned as a study named after the run, and its results never mix with the board's.
 """
 
 from __future__ import annotations
@@ -20,40 +14,46 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
-from tabarena.contexts.tabarena_v0pt2.config import (
-    FEATURE_CACHE,
-    Hardware,
-    TabArenaV0pt2Alpha,
-    TabArenaV0pt2AlphaFull,
-    TabArenaV0pt2Config,
-    Track,
-)
+from tabarena.contexts.tabarena_v0pt2.config import FirstRun, FirstRunAllSplits, FirstTrial
 from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
-from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE
+from tabarena.contexts.tabarena_v0pt2.run_config import (
+    FEATURE_CACHE,
+    RTX_PRO_6000,
+    T2D_STANDARD_16,
+    T2D_STANDARD_32,
+    Hardware,
+    Method,
+    Track,
+)
+from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, WorkBatch
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tabarena.run import BudgetPolicy, WorkBatch
+    from tabarena.run import BudgetPolicy
 
-HARDWARE: dict[tuple[Track, str], Hardware] = dict(TabArenaV0pt2Config.hardware)
-"""The machines of the board (:attr:`TabArenaV0pt2Config.hardware`)."""
+MACHINES: dict[tuple[Track, str], Hardware] = {
+    ("cpu", DEFAULT_MACHINE): T2D_STANDARD_16,
+    ("cpu", LARGE_MACHINE): T2D_STANDARD_32,
+    ("gpu", DEFAULT_MACHINE): RTX_PRO_6000,
+    ("gpu", LARGE_MACHINE): RTX_PRO_6000,
+}
+"""The machines a run asks for when it names none."""
 
 
 @dataclass(frozen=True)
 class RunSettings:
-    """The choices of one run of the TabArena-v0.2 board.
+    """The choices of one run of TabArena-v0.2.
 
     Args:
         name: The name of the run, for its stores and its launches.
         release: The Data Foundry release, as ``name@version``.
-        roster: Every method of the run and the configs it runs, counted from the default. A method whose list
-            is shorter runs its whole list.
+        roster: Every method of the run, with its configs and inner validation.
         subset: A subset of the arena.
-        policy: The budget policy. Another one than the arena's makes the run a study named after the run.
+        policy: The budget policy. Another one than the board's makes the run a study named after the run.
         pipeline: Pipeline elements the run replaces for every method, by element name, such as
-            ``{"validation": NoValidation()}``. Any makes the run a study named after the run.
+            ``{"calibration": None}``. Any, or a method's own validation, makes the run a study named after it.
         seed_replicates: 0 is the board.
         hardware: The machine of every track and tier.
         on_demand_above_s: Items with a longer fit budget run on machines that are not preempted; ``None`` runs
@@ -68,12 +68,12 @@ class RunSettings:
 
     name: str
     release: str
-    roster: Mapping[str, int]
+    roster: Mapping[str, Method]
     subset: str = "full"
     policy: BudgetPolicy = POLICY
     pipeline: Mapping[str, Any] = field(default_factory=dict)
     seed_replicates: tuple[int, ...] = (0,)
-    hardware: Mapping[tuple[Track, str], Hardware] = field(default_factory=lambda: dict(HARDWARE))
+    hardware: Mapping[tuple[Track, str], Hardware] = field(default_factory=lambda: dict(MACHINES))
     on_demand_above_s: float | None = None
     worker_hours: float = 24.0
     certify_tiers: tuple[str, ...] = ("fast",)
@@ -84,9 +84,9 @@ class RunSettings:
     def __post_init__(self) -> None:
         if not self.roster:
             raise ValueError("A run needs at least one method.")
-        bad = sorted(method for method, count in self.roster.items() if count < 1)
+        bad = sorted(name for name, method in self.roster.items() if not isinstance(method, Method))
         if bad:
-            raise ValueError(f"A method runs at least its default config: {bad}.")
+            raise TypeError(f"A roster names a Method(configs=..., validation=...) per method; not for {bad}.")
         if 0 not in self.seed_replicates:
             raise ValueError("A run of the board holds seed replicate 0.")
         missing = sorted(
@@ -95,10 +95,21 @@ class RunSettings:
         if missing:
             raise ValueError(f"A run names the machine of every track and tier; it lacks {missing}.")
 
+    def overrides(self, method: str) -> dict[str, Any]:
+        """The pipeline elements the run replaces for ``method``: the run's own and the method's validation."""
+        return {**self.pipeline, **self.roster[method].overrides()}
+
     @property
     def study(self) -> str:
-        """The study the run is planned as: its name when it changes the arena's budget or pipeline, else empty."""
-        return self.name if self.policy != POLICY or self.pipeline else ""
+        """The study the run is planned as: its name when it departs from the board's limits or pipeline, else
+        empty.
+        """
+        departs = self.policy != POLICY or any(self.overrides(method) for method in self.roster)
+        return self.name if departs else ""
+
+    def configs(self) -> dict[str, int]:
+        """The configs of every method of the roster."""
+        return {name: method.configs for name, method in self.roster.items()}
 
     def replace(self, **changes) -> RunSettings:
         """The same run with ``changes``."""
@@ -109,33 +120,49 @@ class RunSettings:
     ) -> TabArenaV0pt2Context:
         """The arena on the run's release, with the run's config counts and certify tiers.
 
-        The context keeps the arena's budget policy; :meth:`plan` passes the run's on as a study's.
+        The context keeps the board's budget policy; :meth:`plan` passes the run's on as a study's.
         """
         return TabArenaV0pt2Context(
             self.release,
             store=store,
-            n_configs=dict(self.roster),
+            n_configs=self.configs(),
             certificates=certificates,
             certify_tiers=self.certify_tiers,
         )
 
     def plan(self, context: TabArenaV0pt2Context | None = None, **options) -> WorkBatch:
-        """The work items of the run.
+        """The work items of the run: the methods that replace the same elements are planned together.
 
         Args:
             context: The arena; :meth:`context` when ``None``.
             **options: Passed on to :meth:`TabArenaV0pt2Context.plan`, such as ``datasets`` or ``uncertified``.
         """
         context = context or self.context()
-        study = {"budget": self.policy, "study": dict(self.pipeline) or None, "study_name": self.study}
-        return context.plan(
-            list(self.roster),
-            subset=self.subset,
-            configs=dict(self.roster),
-            seed_replicates=self.seed_replicates,
-            on_demand_above_s=self.on_demand_above_s,
-            **(study if self.study else {}),
-            **options,
+        groups: dict[str, tuple[dict[str, Any], list[str]]] = {}
+        for method in self.roster:
+            overrides = self.overrides(method)
+            groups.setdefault(repr(sorted(overrides.items())), (overrides, []))[1].append(method)
+        batches = []
+        for overrides, methods in groups.values():
+            study = {"budget": self.policy, "study": overrides or None, "study_name": self.study}
+            batches.append(
+                context.plan(
+                    methods,
+                    subset=self.subset,
+                    configs={method: self.roster[method].configs for method in methods},
+                    seed_replicates=self.seed_replicates,
+                    on_demand_above_s=self.on_demand_above_s,
+                    **(study if self.study else {}),
+                    **options,
+                )
+            )
+        first = batches[0]
+        return WorkBatch(
+            items=tuple(item for batch in batches for item in batch.items),
+            release=first.release,
+            lock_hash=first.lock_hash,
+            code_sha=first.code_sha,
+            uncertified={method: why for batch in batches for method, why in batch.uncertified.items()},
         )
 
     @staticmethod
@@ -172,21 +199,9 @@ class RunSettings:
         return lines
 
 
-BEYONDARENA_POLICY = TabArenaV0pt2Alpha.policy()
-"""BeyondArena's limits, as the alpha run states them: 4 hours for every fit of a model and 8 for a system, whatever
-the size of the task, and 4 hours for the prediction."""
-
-TRIAL_HARDWARE: dict[tuple[Track, str], Hardware] = dict(TabArenaV0pt2Alpha.hardware)
-"""The machines of the alpha run (:attr:`TabArenaV0pt2Alpha.hardware`)."""
-
-ALPHA = TabArenaV0pt2Alpha.settings()
-"""The alpha run of TabArena-v0.2, the current one (:class:`TabArenaV0pt2Alpha`), planned as the study
-``first-trial``."""
-FIRST_TRIAL = ALPHA
-"""The alpha run under the name of its study."""
-
-FIRST_RUN = TabArenaV0pt2AlphaFull.settings()
-"""The alpha run's settings on every split of the release (:class:`TabArenaV0pt2AlphaFull`)."""
-
-RUNS: dict[str, RunSettings] = {run.name: run for run in (FIRST_TRIAL, FIRST_RUN)}
-"""The runs of the board by name."""
+FIRST_TRIAL = FirstTrial.settings()
+"""The first trial (:class:`~tabarena.contexts.tabarena_v0pt2.config.FirstTrial`), the study ``first-trial``."""
+FIRST_RUN = FirstRun.settings()
+"""The first run, the current one (:class:`~tabarena.contexts.tabarena_v0pt2.config.FirstRun`): split 1."""
+FIRST_RUN_ALL_SPLITS = FirstRunAllSplits.settings()
+"""The first run on every split (:class:`~tabarena.contexts.tabarena_v0pt2.config.FirstRunAllSplits`)."""
