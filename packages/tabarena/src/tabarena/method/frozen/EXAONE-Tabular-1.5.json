@@ -7,11 +7,11 @@
  "versions": [
   {
    "environment": {
-    "autogluon.core": "1.6.4b20261204",
-    "autogluon.tabular": "1.6.4b20261204",
+    "autogluon.core": "1.6.4.dev0",
+    "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "a765c322d227df92",
+   "fingerprint": "05b568290ab3b899",
    "frozen": {
     "configs": {
      "count": 2,
@@ -105,7 +105,7 @@
           "params": {
            "n_top": 50
           },
-          "version": 1
+          "version": 3
          }
         ]
        ]
@@ -175,7 +175,7 @@
      ]
     }
    },
-   "frozen_on": "2026-12-17",
+   "frozen_on": "2026-12-18",
    "note": "Use the same fixed ensemble for validation and refit. Only refit retains the context.",
    "version": "1"
   }
