@@ -27,6 +27,9 @@ class GroupAggregationFeatureGenerator(AbstractFeatureGenerator):
     When ``generate_features=True`` (dataset has per-group labels):
       - Computes per-group aggregations (mean/std/min/max/last for numeric;
         count/last/nunique for non-numeric) joined back to all original rows.
+        ``last`` is computed only when ``group_time_on`` orders the rows of a
+        group; without it ``last`` would depend on the order the rows arrive in
+        (test rows are shuffled before prediction), so it is left out.
       - Selects the top ``n_top_features`` aggregation columns by variance
         (unsupervised — no target information used during selection).
       - At transform time only the aggregations needed for selected features
@@ -47,6 +50,9 @@ class GroupAggregationFeatureGenerator(AbstractFeatureGenerator):
         drop the group column(s).
     n_top_features:
         Maximum number of aggregation columns to retain.
+    group_time_on:
+        Column that orders the rows within a group. Required for the ``last``
+        aggregation, which is skipped when the column is not given or absent.
     """
 
     _NUM_AGGS = ("mean", "std", "min", "max", "last")
@@ -90,9 +96,8 @@ class GroupAggregationFeatureGenerator(AbstractFeatureGenerator):
 
         group_key = self._build_group_key(X)
         feature_cols = [c for c in X.columns if c not in self.group_col]
-        sources = {
-            c: list(self._NUM_AGGS if pd.api.types.is_numeric_dtype(X[c]) else self._CAT_AGGS) for c in feature_cols
-        }
+        num_aggs, cat_aggs = self._aggregations(X)
+        sources = {c: list(num_aggs if pd.api.types.is_numeric_dtype(X[c]) else cat_aggs) for c in feature_cols}
 
         # Every aggregation of every column in one pass, then the top n_top_features by
         # variance (unsupervised). The variance is that of each per-group value broadcast to
@@ -152,6 +157,20 @@ class GroupAggregationFeatureGenerator(AbstractFeatureGenerator):
         mapped = X_agg[self._selected_features].reindex(group_key.to_numpy())
         mapped.index = X.index
         return pd.concat([X, mapped], axis=1)
+
+    def _aggregations(self, X: pd.DataFrame) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """The aggregations computed for numeric and for non-numeric columns of ``X``.
+
+        ``last`` is included only when ``group_time_on`` is a column of ``X``: without a time
+        order it would be whichever row of a group comes last, and test rows are shuffled
+        before prediction (autogluon/tabarena#800).
+        """
+        if self.group_time_on is not None and self.group_time_on in X.columns:
+            return self._NUM_AGGS, self._CAT_AGGS
+        return (
+            tuple(a for a in self._NUM_AGGS if a != "last"),
+            tuple(a for a in self._CAT_AGGS if a != "last"),
+        )
 
     def _sort_by_time(self, X: pd.DataFrame) -> pd.DataFrame:
         """Return X with rows within each group sorted by ``group_time_on``.
