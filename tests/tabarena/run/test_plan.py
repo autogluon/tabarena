@@ -107,7 +107,7 @@ def test_the_arenas_pipeline_of_a_method_is_no_study_and_a_study_goes_on_top_of_
     no_validation = dataclasses.asdict(ref_of(NoValidation()))
     assert {item.study_name for item in board.items} == {""}
     assert all(item.study == {"validation": no_validation, "decision": None} for item in board.items)
-    stored = {"id": "holdout", "version": 1, "params": {"fraction": 0.25}}
+    stored = dataclasses.asdict(ref_of(Holdout(fraction=0.25)))
     assert all(item.study == {"validation": stored, "decision": None} for item in study.items)
     other = plan("Toy@1", ["ToySystem"], pipelines={"Other": {"decision": None}}, **options)
     assert {item.study for item in other.items} == {None}, "the pipelines of other methods"
