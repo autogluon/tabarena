@@ -200,7 +200,10 @@ def test_datetime_step_equals_skrub_datetime_encoder():
             warnings.simplefilter("ignore")  # skrub's own deprecation warnings
             expected = encoder.fit_transform(X[col].iloc[:150])
             expected_test = encoder.transform(X[col].iloc[150:])
-        assert list(out.X[expected.columns].columns) == [c for c in out.X.columns if c.startswith(f"{col}_")]
+        ours = [c for c in out.X.columns if c.startswith(f"{col}_")]
+        # skrub 0.10 also drops the hour of a zoned column of dates; the step keeps it, as its version 1 states
+        assert [c for c in ours if c in expected.columns] == list(expected.columns)
+        assert set(ours) - set(expected.columns) <= {f"{col}_hour_circular_0", f"{col}_hour_circular_1"}
         assert np.allclose(out.X[expected.columns], expected, equal_nan=True, rtol=1e-6, atol=1e-6)
         assert np.allclose(test[expected.columns], expected_test, equal_nan=True, rtol=1e-6, atol=1e-6)
 
