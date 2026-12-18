@@ -71,12 +71,12 @@ def plan(
             takes every config of a method's list.
         datasets: The tasks to plan; every task of the release when ``None``.
         splits: The outer splits of a task to plan, as ``(repeat, fold)`` pairs; every split when ``None``.
-        seed_replicates: 0 is the board; other values are seed studies.
+        seed_replicates: 0 is the leaderboard; other values are seed studies.
         study: Changes to the methods' settings, the same for every item: a pipeline element name to the element
             that replaces the method's, to its reference, or to ``None`` for a stage switched off.
-        study_name: The name of the study the items belong to; empty for the board. A plan with ``study``, with
+        study_name: The name of the study the items belong to; empty for the leaderboard. A plan with ``study``, with
             ``test_sample`` or with a seed replicate other than 0 is a study and needs one: every item and its
-            record state the name, and the results are stored under it, beside the board results of the method.
+            record state the name, and the results are stored under it, beside the leaderboard results of the method.
         test_sample: The test rows every item predicts and scores in place of the whole test side; the whole
             side when ``None``. The sample is of the plan, the same for every method. Not with a seed replicate
             other than 0.
@@ -110,7 +110,7 @@ def plan(
     if departs and not study_name:
         raise ValueError(
             f"A plan with {' and '.join(departs)} is a study: give it a study_name. Its results are stored under "
-            "that name, beside the board results of the method and never in their place."
+            "that name, beside the leaderboard results of the method and never in their place."
         )
     if study_name:
         check_study_name(study_name)

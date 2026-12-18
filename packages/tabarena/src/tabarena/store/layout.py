@@ -18,7 +18,7 @@ current/<arena>/<method>.json               the one key that is overwritten: whi
 ```
 
 The results of a study are stored like those of an arena of its own: every ``<arena>`` above is
-``<arena>.study/<study>`` for them (:func:`study_arena`). No key of a study is a key of the board.
+``<arena>.study/<study>`` for them (:func:`study_arena`). No key of a study is a key of the leaderboard.
 """
 
 from __future__ import annotations
@@ -92,11 +92,11 @@ def reference_key(release: str, dataset: str, fit_key: str, repeat: int, fold: i
 
 
 def study_arena(arena: str, study: str = "") -> str:
-    """The arena part of the keys of a study's results; the arena itself for the board.
+    """The arena part of the keys of a study's results; the arena itself for the leaderboard.
 
     A study is a plan that departs from the arena: other settings of a method, another budget policy, other
     seeds. Its uploads, pointers and score files are kept under ``<arena>.study/<study>``, so an upload of a
-    study is never the live upload of the method on the board.
+    study is never the live upload of the method on the leaderboard.
 
     Raises:
         ValueError: ``arena`` is such a key already.

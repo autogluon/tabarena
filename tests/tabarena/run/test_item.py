@@ -781,9 +781,9 @@ def test_the_entries_of_a_sampled_test_side_hold_its_rows_and_are_entries_of_the
     register_method(MethodEntry(name="CachedToy", cls=_CachedToy, configs=({},)), replace=True)
     task = toy_task(tmp_path, n=600)
     sample = SampledTest(max_rows=40)
-    board = toy_item(task, method="CachedToy")
+    leaderboard = toy_item(task, method="CachedToy")
     study = toy_item(task, method="CachedToy", study_name="small", test_sample=sample.to_dict())
-    batches = [WorkBatch(items=(item,), release="none", lock_hash="", code_sha="") for item in (board, study)]
+    batches = [WorkBatch(items=(item,), release="none", lock_hash="", code_sha="") for item in (leaderboard, study)]
     mirror, out = tmp_path / "mirror", tmp_path / "out"
     prepare(batches[0], mirror, env=RunEnv(out=out))
 
@@ -803,7 +803,7 @@ def test_the_entries_of_a_sampled_test_side_hold_its_rows_and_are_entries_of_the
     lacking = [features_lacking(batch, mirror) for batch in batches]
     assert len(lacking[0]) == 1 and "slow" in lacking[0][0] and lacking[1] == []
     aside.rename(mirror / "features" / written[0])
-    for item in (board, study):
+    for item in (leaderboard, study):
         record = run_item(
             item, env=RunEnv(out=out, mirror=mirror, scratch=tmp_path / "scratch", feature_cache_mode="require")
         )

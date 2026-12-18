@@ -75,7 +75,7 @@ def test_a_plan_of_some_tasks_is_evaluated_on_those_tasks(tmp_path):
 
 
 def test_the_script_plans_some_tasks_and_evaluates_them(tmp_path, monkeypatch, capsys):
-    """From ``plan --dataset`` to a board of those tasks, and one entry alone gives its results and no board."""
+    """From ``plan --dataset`` to a leaderboard of those tasks; one entry alone gives its results and no leaderboard."""
     import pandas as pd
 
     from tests.tabarena.store.helpers import RELEASE, register_toys, release
@@ -115,12 +115,12 @@ def test_the_script_plans_some_tasks_and_evaluates_them(tmp_path, monkeypatch, c
     assert code == 0, said
     assert "The run stores planned 2 of the 3 tasks of the release: the evaluation is of those." in said
     assert "The smoke run passed" in said
-    board = pd.read_csv(out / "leaderboard.csv", index_col=0)
-    assert set(board.n_datasets) == {2} and "ToySystem (default)" in board.index and len(board) == 6
+    leaderboard = pd.read_csv(out / "leaderboard.csv", index_col=0)
+    assert set(leaderboard.n_datasets) == {2} and "ToySystem (default)" in leaderboard.index and len(leaderboard) == 6
 
     code, said, out = ran("one", "ToySystem")
     assert code == 0, said
-    assert "One entry (ToySystem (default)) is no board." in said and "The smoke run passed" in said
+    assert "One entry (ToySystem (default)) is no leaderboard." in said and "The smoke run passed" in said
     assert "plan a second config (--method NAME=2) or a second method" in said
     assert not (out / "leaderboard.csv").exists()
     results = pd.read_csv(out / "results.csv")
@@ -131,21 +131,24 @@ def test_the_script_plans_some_tasks_and_evaluates_them(tmp_path, monkeypatch, c
         failing = {name: ["ToyCalibrated"]}
         code, said, out = ran(name, "ToySystem", "ToyCalibrated", failing=failing, flags=("--allow-failures",))
         assert code == 1, said
-        assert "One entry (ToySystem (default)) is no board." in said and "no other planned method is complete" in said
+        assert (
+            "One entry (ToySystem (default)) is no leaderboard." in said
+            and "no other planned method is complete" in said
+        )
         assert ("Left out, as none of its items has a record: ToyCalibrated." in said) == (name != "crashed")
         assert "Planned items did not finish: this is no result of a smoke run." in said
         assert "plan a second config" not in said and "imputed cells" not in said and "smoke run passed" not in said
         assert sorted(pd.read_csv(out / "results.csv").dataset) == ["toy_binary", "toy_reg"]
 
-    # with a board left: the method with a failed item is not on it, and no cell of the others is imputed
+    # with a leaderboard left: the method with a failed item is not on it, and no cell of the others is imputed
     failing = {"crashed": ["ToyCalibrated"]}
     code, said, out = ran(
         "left_out", "ToySystem", "ToyTuned=2", "ToyCalibrated", failing=failing, flags=("--allow-failures",)
     )
     assert code == 1 and "Planned items did not finish: this is no result of a smoke run." in said
-    board = pd.read_csv(out / "leaderboard.csv", index_col=0)
-    assert len(board) == 6 and not any("ToyCalibrated" in entry for entry in board.index)
-    assert (board.imputed == 0).all()
+    leaderboard = pd.read_csv(out / "leaderboard.csv", index_col=0)
+    assert len(leaderboard) == 6 and not any("ToyCalibrated" in entry for entry in leaderboard.index)
+    assert (leaderboard.imputed == 0).all()
 
     # without the flag a run with a failed item is not evaluated: the words name the remedies and the flag
     code, said, out = ran("refused", "ToySystem", "ToyCalibrated", failing=failing)
@@ -154,7 +157,7 @@ def test_the_script_plans_some_tasks_and_evaluates_them(tmp_path, monkeypatch, c
     assert not (out / "results.csv").exists() and not (out / "leaderboard.csv").exists()
 
     code, said, out = ran("nothing", "ToySystem", failing={"unrun": ["ToySystem"]}, flags=("--allow-failures",))
-    assert code == 1 and "No board: no planned item has a record." in said and not (out / "results.csv").exists()
+    assert code == 1 and "No leaderboard: no planned item has a record." in said and not (out / "results.csv").exists()
 
 
 def test_the_plan_prints_a_launch_per_method_and_machine_tier(tmp_path):

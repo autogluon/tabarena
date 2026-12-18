@@ -482,7 +482,7 @@ leaderboard with imputed cells for the new model is not a result to report: it i
 that still have to run. This holds for test and smoke runs without exception (no method is imputed
 there), and for a real run until the maintainer decides otherwise for a named item. The first
 smoke run of TabArena-v0.2 is the example of what not to do: 39 failed items were closed in the
-triage as `unfixable` by Claude, and two foundation models stood on top of a board with a third of
+triage as `unfixable` by Claude, and two foundation models stood on top of a leaderboard with a third of
 their cells imputed. Every one of those failures had a fix:
 
 | Failure | Fix |

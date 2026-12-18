@@ -1,4 +1,4 @@
-"""A study: packed apart from the board, uploaded beside it, read by a store of its own."""
+"""A study: packed apart from the leaderboard, uploaded beside it, read by a store of its own."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from .helpers import ARENA, RELEASE, register_toys, release, run
 
 @pytest.fixture
 def mixed(toys):
-    """ToySystem on one split: the item of the board, and the same config under two more seeds in a study."""
+    """ToySystem on one split: the item of the leaderboard, and the same config under two more seeds in a study."""
     run(toys, "ToySystem", "toy_binary")
     for replicate in (1, 2):
         run(toys, "ToySystem", "toy_binary", seed_replicate=replicate, study_name="seeds")
@@ -43,22 +43,22 @@ def mixed(toys):
     return toys
 
 
-def test_a_folder_with_the_board_and_a_study_is_packed_one_at_a_time(mixed):
+def test_a_folder_with_the_leaderboard_and_a_study_is_packed_one_at_a_time(mixed):
     items = mixed / "items" / "ToySystem"
-    with pytest.raises(PackError, match="records of the board, the study seeds"):
+    with pytest.raises(PackError, match="records of the leaderboard, the study seeds"):
         pack(items, mixed / "both")
-    board = pack(items, mixed / "packed-board", study="")
+    leaderboard = pack(items, mixed / "packed-leaderboard", study="")
     study = pack(items, mixed / "packed-study", study="seeds")
-    assert (board["study"], board["records"]) == ("", 1)
+    assert (leaderboard["study"], leaderboard["records"]) == ("", 1)
     assert (study["study"], study["records"]) == ("seeds", 2)
 
 
-def test_a_study_is_uploaded_beside_the_board_and_never_as_its_live_upload(mixed):
+def test_a_study_is_uploaded_beside_the_leaderboard_and_never_as_its_live_upload(mixed):
     items = mixed / "items" / "ToySystem"
-    pack(items, mixed / "packed-board", study="")
+    pack(items, mixed / "packed-leaderboard", study="")
     pack(items, mixed / "packed-study", study="seeds")
     bucket = folder_bucket(mixed / "bucket")
-    first = upload(mixed / "packed-board", arena=ARENA, method="ToySystem", bucket=bucket)
+    first = upload(mixed / "packed-leaderboard", arena=ARENA, method="ToySystem", bucket=bucket)
     second = upload(mixed / "packed-study", arena=ARENA, method="ToySystem", bucket=bucket)
 
     assert second.arena == layout.study_arena(ARENA, "seeds") == f"{ARENA}.study/seeds"
@@ -80,12 +80,12 @@ def test_a_study_is_uploaded_beside_the_board_and_never_as_its_live_upload(mixed
         ResultStore(mixed / "bucket", second.arena)
 
 
-def test_a_study_laid_where_the_board_results_are_is_refused_by_the_reader(mixed):
+def test_a_study_laid_where_the_leaderboard_results_are_is_refused_by_the_reader(mixed):
     pack(mixed / "items" / "ToySystem", mixed / "packed-study", study="seeds")
     wrong = UploadRef.new(ARENA, "ToySystem")
     shutil.copytree(mixed / "packed-study", mixed / "bucket" / wrong.prefix)
     store = ResultStore(mixed / "bucket", ARENA)
-    with pytest.raises(VerificationError, match="results of the study seeds and is kept with those of the board"):
+    with pytest.raises(VerificationError, match="results of the study seeds and is kept with those of the leaderboard"):
         store.records("ToySystem", upload=wrong.upload)
 
 
@@ -101,7 +101,7 @@ def test_the_commands_name_the_study_of_an_upload(mixed, capsys):
     verify = ["verify", "--arena", ARENA, "--method", "ToySystem", "--root", root, "--study", "seeds"]
     assert main(verify) == 0
     assert "2 of 2 records of ToySystem hold against the reference" in capsys.readouterr().out
-    assert main(["pack", "--items", items, "--out", str(mixed / "packed-board"), "--study", ""]) == 0
+    assert main(["pack", "--items", items, "--out", str(mixed / "packed-leaderboard"), "--study", ""]) == 0
     assert "ToySystem: 1 records" in capsys.readouterr().out
 
 
@@ -141,10 +141,10 @@ def test_a_study_on_a_sample_of_the_test_side_is_verified_against_a_new_draw(sam
         ]
     other_seed = record.model_copy(update={"seeds": dataclasses.replace(record.seeds, data=record.seeds.data + 1)})
     assert "test rows" in [line.split(":")[0] for line in mismatches(other_seed, held, reference)]
-    # the board predicts every test row: a record of the board that states a sample is no record of the board
-    on_board = record.model_copy(update={"item": record.item.model_copy(update={"study": ""})})
-    assert [line.split(":")[0] for line in mismatches(on_board, held, reference)] == ["test_sample"]
-    assert "the board predicts every row" in mismatches(on_board, held, reference)[0]
+    # the leaderboard predicts every test row: a record of the leaderboard that states a sample is no record of it
+    on_leaderboard = record.model_copy(update={"item": record.item.model_copy(update={"study": ""})})
+    assert [line.split(":")[0] for line in mismatches(on_leaderboard, held, reference)] == ["test_sample"]
+    assert "the leaderboard predicts every row" in mismatches(on_leaderboard, held, reference)[0]
     named_none = [line for line in mismatches(stating({"max_rows": 0}), held, reference) if "names no sample" in line]
     assert len(named_none) == 1 and named_none[0].startswith("test_sample: the record states {'max_rows': 0}")
 
@@ -205,7 +205,7 @@ def test_the_stored_predictions_of_a_sample_are_scored_again_and_ensembled_on_it
         TaskScoredEnsembleScorer(repo, whole).evaluate_task("toy_multi", 0, ["ToyCalibrated_c0"])
 
 
-def test_a_record_of_the_board_that_states_a_sample_is_not_packed(toys):
+def test_a_record_of_the_leaderboard_that_states_a_sample_is_not_packed(toys):
     item, record = run(toys, "ToySystem", "toy_binary")
     assert record.status == "ok"
     file = toys / "items" / "ToySystem" / item.key / "record.json"
@@ -213,5 +213,5 @@ def test_a_record_of_the_board_that_states_a_sample_is_not_packed(toys):
     stated["data"]["test_sample"] = SAMPLE
     file.write_text(json.dumps(stated))
 
-    with pytest.raises(PackError, match="1 records of the board state a sample of the test side"):
+    with pytest.raises(PackError, match="1 records of the leaderboard state a sample of the test side"):
         pack(toys / "items" / "ToySystem", toys / "packed", study="")

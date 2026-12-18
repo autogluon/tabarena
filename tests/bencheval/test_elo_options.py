@@ -108,10 +108,10 @@ def test_the_bootstrap_seed_decides_the_intervals(evaluator):
     pd.testing.assert_frame_equal(one, same)
     pd.testing.assert_series_equal(one.elo, other.elo)  # the point estimate is no draw
     assert not np.allclose(one["elo+"], other["elo+"])
-    board = evaluator.leaderboard(
+    leaderboard = evaluator.leaderboard(
         data, elo_kwargs={"bootstrap_seed": 2, "BOOTSTRAP_ROUNDS": 20, "round_decimals": None}
     )
-    assert np.allclose(board["elo+"].sort_index(), other["elo+"].sort_index())
+    assert np.allclose(leaderboard["elo+"].sort_index(), other["elo+"].sort_index())
 
 
 def test_a_leaderboard_over_tasks_with_different_metrics_is_flagged(evaluator):
@@ -120,8 +120,8 @@ def test_a_leaderboard_over_tasks_with_different_metrics_is_flagged(evaluator):
     two_metrics = one_metric.assign(metric=["rmse", "rmse", "log_loss", "roc_auc"])
 
     assert evaluator.leaderboard(data, datasets=one_metric, include_elo=False).attrs["mixed_metrics"] == []
-    board = evaluator.leaderboard(data, datasets=two_metrics, include_elo=False)
-    assert board.attrs["mixed_metrics"] == ["log_loss", "rmse", "roc_auc"]
+    leaderboard = evaluator.leaderboard(data, datasets=two_metrics, include_elo=False)
+    assert leaderboard.attrs["mixed_metrics"] == ["log_loss", "rmse", "roc_auc"]
     with pytest.warns(UserWarning, match="averages the errors of 3 metrics"):
         evaluator.leaderboard(data, datasets=two_metrics, include_elo=False, include_error=True)
     assert "mixed_metrics" not in evaluator.leaderboard(data, include_elo=False).attrs

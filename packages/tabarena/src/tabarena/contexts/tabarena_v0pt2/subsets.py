@@ -24,7 +24,7 @@ class Subset:
     """A named part of a release.
 
     Args:
-        name: The name a plan and a board state.
+        name: The name a plan and a leaderboard state.
         tasks: Whether a task is in the subset; it reads the task spec only.
         splits: The outer splits of a task in the subset, as ``(repeat, fold)`` pairs; every split when ``None``.
         published: Whether numbers on the subset may leave the team.

@@ -219,12 +219,12 @@ def _frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
 def find_items(
     items: str | Path | Sequence[str | Path], method: str | None = None, study: str | None = None
 ) -> list[_Item]:
-    """Every item folder below ``items`` that holds a record, for one method on the board or in one study.
+    """Every item folder below ``items`` that holds a record, for one method on the leaderboard or in one study.
 
     ``items`` is one folder or several: the items of a run and those of its reruns.
 
     Raises:
-        PackError: The folders hold several methods and ``method`` names none, hold the board results and a
+        PackError: The folders hold several methods and ``method`` names none, hold the leaderboard results and a
             study or several studies and ``study`` names none, hold no record, or hold a failure without a
             build for a dataset that has several.
     """
@@ -240,9 +240,9 @@ def find_items(
         raise PackError(f"{items} holds records of {methods or 'no method'}; an upload holds one method.")
     studies = sorted({record.item.study for record, _ in read})
     if len(studies) != 1:
-        named = ", ".join(f"the study {name}" if name else "the board" for name in studies)
+        named = ", ".join(f"the study {name}" if name else "the leaderboard" for name in studies)
         raise PackError(
-            f"{items} holds records of {named}; an upload holds the board results of a method or one study of it."
+            f"{items} holds records of {named}; an upload holds the leaderboard results of a method or one study of it."
         )
     builds: dict[str, set[str]] = defaultdict(set)
     for record, _ in read:
@@ -302,8 +302,8 @@ def pack(
             folders are the run and its reruns.
         out: An empty folder for the upload's files.
         method: The method to pack, when the folder holds several.
-        study: The study to pack, when the folder holds the board results and a study, or several studies; an
-            empty string is the board. The manifest states it, and the upload goes where it says.
+        study: The study to pack, when the folder holds the leaderboard results and a study, or several studies; an
+            empty string is the leaderboard. The manifest states it, and the upload goes where it says.
         certificate: The certificate the method ran under; it is stored with the results.
         triage: The triage worklist of the run for this method version (``tabflow triage`` writes it); what
             was decided about each failure is stored with the results, where evaluation reads it.
@@ -313,9 +313,9 @@ def pack(
 
     Raises:
         PackError: A file is not the one its record states, two records name one attempt, the configs of a split
-            name other test rows, a record of the board states a sample of the test side, the certificate is of another
-            method, the worklist is none, ``out`` is not
-            empty, or the folder holds records of the board and of a study and ``study`` names none.
+            name other test rows, a record of the leaderboard states a sample of the test side, the certificate is of
+            another method, the worklist is none, ``out`` is not empty, or the folder holds records of the leaderboard
+            and of a study and ``study`` names none.
     """
     out = Path(out)
     if out.exists() and any(out.iterdir()):
@@ -324,8 +324,8 @@ def pack(
     sampled = [i for i in found if not i.record.item.study and i.record.data and i.record.data.test_sample]
     if sampled:
         raise PackError(
-            f"{len(sampled):,} records of the board state a sample of the test side, the first in "
-            f"{sampled[0].folder}: the board predicts every test row, and a sample belongs to a study."
+            f"{len(sampled):,} records of the leaderboard state a sample of the test side, the first in "
+            f"{sampled[0].folder}: the leaderboard predicts every test row, and a sample belongs to a study."
         )
     last: dict[tuple, _Item] = {}
     seen: set[tuple] = set()

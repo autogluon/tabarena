@@ -287,7 +287,7 @@ def upload(
     the tuned and ensembled entries of an evaluation score against them.
 
     The results of a study go under the keys of the study (:func:`tabarena.store.layout.study_arena`). The
-    manifest decides that and the caller cannot: a study never becomes the live upload of a method on the board.
+    manifest decides that and the caller cannot: a study never becomes the live upload of a method on the leaderboard.
 
     Args:
         run_dir: The folder :func:`tabarena.store.pack` wrote.

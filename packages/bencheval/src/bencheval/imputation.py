@@ -3,7 +3,7 @@
 A leaderboard compares methods on the same tasks, so a run that failed or never happened needs a value before it
 is scored. :func:`impute` gives every method a row for every task and seed: its own result where it has one, and
 the result of a reference method where it has none. Which runs count as a result is read from a status column,
-and how the stand-in is chosen is an :class:`ImputationPolicy`. Imputed rows are flagged, so a board can show
+and how the stand-in is chosen is an :class:`ImputationPolicy`. Imputed rows are flagged, so a leaderboard can show
 how much of an entry is imputed and can leave out what is imputed too much.
 """
 
