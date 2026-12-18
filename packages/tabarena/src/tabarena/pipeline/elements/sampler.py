@@ -21,7 +21,11 @@ SAMPLE_BOUND = "sample_bound"
 
 
 class RowSampler(Protocol):
-    """Picks the rows of a train side that a method is fitted on, within the row budget."""
+    """Picks the rows of a train side that a method is fitted on, within the row budget.
+
+    A sampler whose class states ``within_draw = True`` returns rows of ``TrainIndex.default_rows`` only. The
+    feature steps are then fitted on that draw and the model on the sampler's rows of it (:func:`feature_rows`).
+    """
 
     seeded: ClassVar[bool]
     """False when the rows do not depend on the seed."""
@@ -42,33 +46,48 @@ class ContainerSample:
         return np.asarray(rows.default_rows)
 
 
-@element("stratified_subsample", version=1)
+@element("stratified_subsample", version=2)
 @dataclass(frozen=True)
 class StratifiedSubsample:
-    """At most ``max_rows`` rows: stratified by class, or whole sampling units where the task names a unit.
+    """At most ``max_rows`` rows, drawn within the rows Data Foundry drew, with the structure of the task kept.
 
-    Where single rows may be drawn, each class keeps its share of the sample. Where the task names a sampling
-    unit (a group, a time value), the units are gone through in an order the seed draws and each one that
-    still fits is taken whole. Such a draw does not look at the classes: the sample has the class shares of
-    its units, and a class that only the other units hold is missing from it.
+    The rows come in two steps. The first is the draw of Data Foundry for the row budget
+    (``TrainIndex.default_rows``): the same rows for every method, cached with the outputs of the feature steps.
+    The second is this sampler's draw within the first one, per method and seed, and not cached. The feature
+    steps are fitted on the first draw and the model on the second (``within_draw``), so a method that fits on
+    fewer rows reads the feature cache that every other method reads.
+
+    The second draw is Data Foundry's sampler (``data_foundry.sampling.sample_train_positions``) with the task's
+    rules, as Data Foundry draws the first one:
+
+    * a temporal task keeps its newest year, extended back in time until it holds the rows, and a random sample of
+      those, where Data Foundry draws its rows that way (``train_sampling.default`` is ``newest_year``, or the task
+      states no sampling). A numeric time column without a calendar (``time_unit``) counts its newest step as the
+      year;
+    * a grouped task keeps whole groups, taken in a random order that interleaves the groups of each class (a
+      group's class is its most frequent one);
+    * a task sampled by time value keeps whole time values;
+    * any other task gets random rows, each class with its share.
+
+    Rows are stratified on the column ``train_sampling.stratify_on`` names, else on the class of a classification
+    task. The order of the rows that the draw sees is drawn by the seed too, so rows and classes that tie are
+    broken by the seed. A temporal task whose unit is the group keeps whole groups and drops the newest-year
+    rule, which Data Foundry's sampler does not apply to groups.
 
     With ``max_cells``, also at most that many cells: the rows times the feature columns of the task, as it
     ships them. A wide task then gets fewer rows, so the cost of a fit on the sample is bounded for it too. The
-    cells bound leaves ``min_rows`` rows, however wide the task is.
+    cells bound leaves ``min_rows`` rows, however wide the task is. A first draw within the bounds is the sample.
 
     The sampling unit is kept whole whenever two whole units fit the sample, and the sample then holds two
-    units or more: a unit that would leave no room for a second one is not drawn. Rows of a single unit cannot be
-    split by unit for validation, so when no two units fit, the rows are drawn across the units, by class as on
-    a task without a unit, and no unit is whole. A task whose rows are all of one unit gets a part of that unit,
-    drawn without a look at the classes. The rule counts units and not classes: a sample of two whole units can
-    hold a class in one of them only.
+    units or more: inner validation needs two. Where the draw above holds one, it is drawn again among the units
+    that leave room for the smallest one, and where that holds one too, those units are taken whole in an order
+    the seed draws. Rows of a single unit cannot be split by unit for validation, so when no two units fit, the
+    rows are drawn across the units as on a task without a unit, and no unit is whole.
 
     With ``above_classes``, the bounds hold for a classification task with more classes than that and for no
-    other task: every other task gets the rows Data Foundry drew, as under :class:`ContainerSample`, and so does
-    a task above it whose draw is within the bounds already. It is the size rule of a method whose cost grows
-    with the classes of a task. The classes are those the task states, so the rule is the same on every split
-    of it. Without ``above_classes`` the sampler draws its own rows on every task, also where the bounds are
-    above the rows Data Foundry drew.
+    other task: every other task gets the rows Data Foundry drew, as under :class:`ContainerSample`. It is the
+    size rule of a method whose cost grows with the classes of a task. The classes are those the task states, so
+    the rule is the same on every split of it.
     """
 
     max_rows: int
@@ -76,28 +95,18 @@ class StratifiedSubsample:
     min_rows: int = 1
     above_classes: int | None = None
     seeded: ClassVar[bool] = True
+    within_draw: ClassVar[bool] = True
 
     def __call__(self, rows: TrainIndex, *, budget: RowBudget | None, seed: int, ctx: FitContext) -> np.ndarray:
         default = np.asarray(rows.default_rows)
         if self.above_classes is not None and _class_count(rows) <= self.above_classes:
             return default
-        n = min(self.max_rows, budget.train if budget else len(rows), len(rows))
+        n = min(self.max_rows, budget.train if budget else len(default), len(default))
         if self.max_cells is not None:
             n = min(n, max(self.max_cells // max(1, len(rows.info.features)), self.min_rows, 1))
-        if self.above_classes is not None and n >= len(default):
+        if n >= len(default):
             return default
-        unit, stratify = rows.sampling_unit, rows.info.problem_type != "regression"
-        picked = stratified_positions(rows.y, n=n, keep_whole=unit, seed=seed, stratify=stratify)
-        if unit is None or unit.iloc[picked].nunique(dropna=False) >= 2 or unit.nunique(dropna=False) < 2:
-            return picked
-        codes, keys = pd.factorize(unit.to_numpy(), use_na_sentinel=False)
-        sizes = np.bincount(codes, minlength=len(keys))
-        smallest = np.sort(sizes)[:2]
-        if smallest.sum() > n:  # no two whole units fit
-            return stratified_positions(rows.y, n=n, keep_whole=None, seed=seed, stratify=stratify)
-        # Two fit, and the draw took one that left no room: draw among the units that leave room for the smallest.
-        among = np.flatnonzero(sizes[codes] <= n - smallest[0])
-        return among[stratified_positions(rows.y.iloc[among], n=n, keep_whole=unit.iloc[among], seed=seed)]
+        return _draw_within(rows, np.sort(default), n, seed)
 
 
 def _class_count(rows: TrainIndex) -> int:
@@ -145,3 +154,100 @@ def stratified_positions(
     order = tie[np.argsort(-remainder[tie], kind="stable")]
     take[order[: n - take.sum()]] += 1
     return np.sort(np.concatenate([rows[:k] for rows, k in zip(shuffled, take, strict=True)]))
+
+
+_TIME, _UNIT, _STRATUM = "__time__", "__unit__", "__stratum__"
+"""The columns of the frame :func:`_draw_within` hands Data Foundry's sampler."""
+
+
+def _draw_within(rows: TrainIndex, default: np.ndarray, n: int, seed: int) -> np.ndarray:
+    """``n`` rows or fewer of the ascending positions ``default``, drawn by :class:`StratifiedSubsample`'s rules."""
+    from data_foundry.sampling import sample_train_positions
+
+    info, roles, sampling = rows.info, rows.info.column_roles, rows.info.train_sampling
+    rng = np.random.default_rng(seed)
+    at = default[rng.permutation(len(default))]  # the order the draw sees: ties go by the seed
+    random_state = int(rng.integers(2**32))
+    kind = sampling.unit if sampling is not None else ("groups" if roles.group else "rows")
+    unit = None if rows.sampling_unit is None else rows.sampling_unit.to_numpy()[at]
+    frame = pd.DataFrame(index=pd.RangeIndex(len(at)))
+    time_on = roles.time if sampling is None or sampling.default == "newest_year" else None
+    time_unit = roles.time_unit
+    if time_on is not None and not (unit is not None and kind == "groups"):
+        frame[_TIME] = rows.read_features([time_on])[time_on].iloc[at].to_numpy()
+        if time_unit is None and not pd.api.types.is_datetime64_any_dtype(frame[_TIME]):
+            time_unit = "years"  # no calendar: the newest step stands for the year
+    stratify_on = sampling.stratify_on if sampling is not None and sampling.stratify_on else None
+    if stratify_on is None and info.problem_type != "regression":
+        stratify_on = info.target
+    if stratify_on is not None:
+        values = rows.y if stratify_on == info.target else rows.read_features([stratify_on])[stratify_on]
+        frame[_STRATUM] = values.to_numpy()[at]
+    if unit is not None:
+        frame[_UNIT] = pd.factorize(unit, use_na_sentinel=False)[0]
+
+    def draw(positions: np.ndarray, *, whole: bool) -> np.ndarray | None:
+        try:
+            return sample_train_positions(
+                frame,
+                positions,
+                n,
+                time_on=_TIME if _TIME in frame else None,
+                time_unit=time_unit,
+                group_on=_UNIT if whole and kind == "groups" else None,
+                stratify_on=_STRATUM if _STRATUM in frame else None,
+                whole_values_of=_UNIT if whole and kind != "groups" else None,
+                random_state=random_state,
+            )
+        except ValueError:  # a single unit holds more rows than the sample
+            return None
+
+    everything = np.arange(len(at))
+    if unit is None:
+        return np.sort(at[draw(everything, whole=False)])
+    codes = frame[_UNIT].to_numpy()
+    sizes = np.bincount(codes)
+    smallest = np.sort(sizes)[:2]
+    if len(sizes) < 2 or smallest.sum() > n:  # no two whole units fit: rows across the units
+        return np.sort(at[draw(everything, whole=False)])
+    among = np.flatnonzero(sizes[codes] <= n - smallest[0])  # the units that leave room for the smallest one
+    for positions in (everything, among):
+        picked = draw(positions, whole=True)
+        if picked is not None and len(np.unique(codes[picked])) >= 2:
+            return np.sort(at[picked])
+    y = pd.Series(codes[among])  # whole units in an order the seed draws, each one that still fits
+    return np.sort(at[among[stratified_positions(y, n=n, keep_whole=y, seed=seed)]])
+
+
+def feature_rows(
+    sampler: RowSampler, rows: np.ndarray, default_rows: np.ndarray
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """The train rows the feature steps are fitted on, and the positions among them the model is fitted on.
+
+    The feature steps are fitted on the rows a sampler returns, and the model on all of them, unless the
+    sampler draws within the rows Data Foundry drew (``within_draw``): the steps are then fitted on that draw,
+    whose cache entries every method shares, and the model on the sampler's rows of it.
+
+    Args:
+        sampler: The sampler of the fit.
+        rows: The positions into the train side that it returned.
+        default_rows: The positions Data Foundry drew (``TrainIndex.default_rows``), ascending.
+
+    Returns:
+        The positions into the train side for the feature steps, and the ascending positions into those rows for
+        the model, or ``None`` where the model is fitted on all of them.
+
+    Raises:
+        ValueError: A sampler that draws within the draw of Data Foundry returned a row outside it.
+    """
+    rows = np.asarray(rows)
+    if not getattr(sampler, "within_draw", False):
+        return rows, None
+    default = np.asarray(default_rows)
+    picked = np.sort(rows)
+    if np.array_equal(picked, default):
+        return default, None
+    at = np.searchsorted(default, picked)
+    if (at >= len(default)).any() or not np.array_equal(default[np.minimum(at, len(default) - 1)], picked):
+        raise ValueError(f"{type(sampler).__name__} draws within the rows Data Foundry drew and returned others.")
+    return default, at
