@@ -51,10 +51,12 @@ class EvaluationSettings:
 
     reference: tuple[str, ...] = ("RandomForest (default)",)
     """The entries whose value stands in for a cell without a result: the first one that has the cell."""
-    max_imputed_share: float = 0.05
-    """An entry with a larger share of imputed cells is not in the headline."""
-    max_failed_share_of_dataset: float = 1 / 3
-    """An entry that failed on a larger share of a dataset's splits has the whole dataset imputed."""
+    max_imputed_share: float | None = None
+    """A share such as 0.05 keeps an entry with a larger share of imputed cells out of the headline. ``None``, the
+    current choice, sets no limit: every entry whose cells all have a value is in the headline."""
+    max_failed_share_of_dataset: float | None = None
+    """A share such as 1/3 imputes the whole dataset of an entry that failed on a larger share of its splits.
+    ``None``, the current choice, imputes only the splits that failed."""
     anchor_elo: int = 1000
     """The Elo of the first reference entry on every leaderboard that holds it."""
 
@@ -455,7 +457,9 @@ class Evaluation:
             return self._board(rows, options)
         entries = self._pool(chosen.get("methods"), chosen.get("kinds"), chosen.get("entries"))
         entries = entries[
-            entries.partial & (entries.imputed_share <= self.settings.max_imputed_share) & (entries.unimputable == 0)
+            entries.partial
+            & _within(entries.imputed_share, self.settings.max_imputed_share)
+            & (entries.unimputable == 0)
         ]
         own = self.results[self.results.method.isin(entries.method)]
         by_datasets: dict[frozenset[str], list[str]] = {}
@@ -468,6 +472,11 @@ class Evaluation:
         out = pd.concat(boards) if len(boards) > 1 else boards[0]
         out.attrs = dict(boards[0].attrs)
         return out
+
+
+def _within(share: Any, limit: float | None) -> Any:
+    """Whether an imputed share (a number or a column) is within the limit; every share is when there is none."""
+    return True if limit is None else share <= limit
 
 
 def _describe(
@@ -498,7 +507,7 @@ def _describe(
                 "imputed_share": share,
                 "unimputable": unimputable,
                 "partial": partial,
-                "headline": share <= settings.max_imputed_share and unimputable == 0 and not partial,
+                "headline": _within(share, settings.max_imputed_share) and unimputable == 0 and not partial,
             }
         )
     columns = [
