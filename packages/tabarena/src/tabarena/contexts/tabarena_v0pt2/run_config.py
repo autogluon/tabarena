@@ -2,7 +2,7 @@
 
 A run config is a subclass of :class:`RunConfig` whose attributes are the run's choices. A field without a
 reasonable default is :data:`NOTSET`, and a config that leaves one unset raises an error naming it as soon as it
-is used. :class:`TimeLimits` holds the time limits alone; the board states its rules with it.
+is used. :class:`TimeLimits` holds the time limits alone.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ SAME_AS_FIT = "fit"
 FEATURE_CACHE = "TabArena/TabArena-v0.2-features"
 """The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
 
-It holds the outputs of the costly feature steps for the board and for the studies the arena names
+It holds the outputs of the costly feature steps for the leaderboard and for the studies the arena names
 (``tabflow prepare --features``, ``tabflow features --publish``, or ``TABARENA_FEATURE_CACHE``). A release holds
 no entry: the cache grows with every study and step version, and it can be deleted and built again.
 """
@@ -216,7 +216,7 @@ class RunConfig(TimeLimits):
     decision: ClassVar[Any] = NOTSET
     """The decision rule of every method: an element, ``None`` for none, or :data:`AS_METHOD`."""
     seed_replicates: ClassVar[tuple[int, ...]] = (0,)
-    """The seed replicates: 0 is the board, the others are seed studies."""
+    """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
 
     # machines
     cpu_machine: ClassVar[Hardware] = NOTSET
@@ -246,7 +246,7 @@ class RunConfig(TimeLimits):
 
     # bookkeeping
     name: ClassVar[str] = NOTSET
-    """The name of the run, for its stores and launches, and of its study when it departs from the board."""
+    """The name of the run, for its stores and launches, and of its study when it departs from the leaderboard."""
     release: ClassVar[str] = "TabArena-v0.2-dev-hub@2026.12.0-rc8"
     """The Data Foundry release, as ``name@version``."""
 
@@ -262,6 +262,16 @@ class RunConfig(TimeLimits):
         cls.check()
         stages = {"calibration": cls.calibration, "decision": cls.decision}
         return {stage: element for stage, element in stages.items() if element is not AS_METHOD}
+
+    @classmethod
+    def method_pipeline(cls, method: str) -> dict[str, Any]:
+        """The pipeline elements the run replaces for ``method``: those of every method, then the method's own.
+
+        A method the roster does not name gets those of every method.
+        """
+        cls.check()
+        own = cls.roster[method].overrides() if method in cls.roster else {}
+        return {**cls.pipeline(), **own}
 
     @classmethod
     def hardware(cls) -> dict[tuple[Track, str], Hardware]:

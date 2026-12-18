@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.bridge import bridge_agreement, bridge_panel, shared_datasets
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
-from tabarena.contexts.tabarena_v0pt2.config import Board, FirstRun, FirstRunAllSplits, FirstTrial
+from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
 from tabarena.contexts.tabarena_v0pt2.run_config import (
@@ -50,13 +50,9 @@ __all__ = [
     "T2D_STANDARD_16",
     "T2D_STANDARD_32",
     "TUNING_VIEWS",
-    "Board",
     "CertificateError",
     "Evaluation",
     "EvaluationSettings",
-    "FirstRun",
-    "FirstRunAllSplits",
-    "FirstTrial",
     "Hardware",
     "Method",
     "MethodState",
@@ -64,6 +60,7 @@ __all__ = [
     "ScaledLimit",
     "StudyPlan",
     "Subset",
+    "TabArenaV0pt2Alpha",
     "TabArenaV0pt2Context",
     "TimeLimits",
     "TimesFit",

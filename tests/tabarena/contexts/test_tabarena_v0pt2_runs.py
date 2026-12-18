@@ -1,4 +1,4 @@
-"""The config of a TabArena-v0.2 run: the board's limits, the shipped runs, and a run with other choices."""
+"""The config of a TabArena-v0.2 run: the leaderboard's config, its parts, and a run with other choices."""
 
 from __future__ import annotations
 
@@ -8,13 +8,12 @@ from tabarena.contexts.tabarena_v0pt2 import (
     AS_METHOD,
     POLICY,
     RTX_PRO_6000,
-    Board,
-    FirstRun,
-    FirstRunAllSplits,
-    FirstTrial,
+    SAME_AS_FIT,
     Hardware,
     Method,
     RunConfig,
+    ScaledLimit,
+    TabArenaV0pt2Alpha,
     TabArenaV0pt2Context,
     TimesFit,
     config,
@@ -36,17 +35,16 @@ def test_a_machine_with_a_gpu_names_its_card_and_asks_for_its_whole_host():
     with pytest.raises(ValueError, match="names its accelerator"):
         Hardware(cpus=16, memory_gb=64, gpus=1)
     assert RTX_PRO_6000.launch_flags() == "--instance-type g4-standard-48 --gpus 1 --accelerator RTXPRO6000"
-    machines = FirstRun.hardware()
+    machines = TabArenaV0pt2Alpha.hardware()
     assert machines[("cpu", "default")].launch_flags() == "--instance-type t2d-standard-16"
     assert machines[("gpu", "large")] == machines[("gpu", "default")] == RTX_PRO_6000
 
 
-def test_the_board_states_the_arenas_limits_and_the_context_plans_the_current_run():
-    assert Board.policy() == POLICY
-    assert BudgetPolicy(a=5.0, b=0.5, large_above_cells=4_000_000, features=DEFAULT_FEATURES) == POLICY
+def test_the_leaderboards_config_states_the_arenas_limits_and_the_context_plans_it():
+    assert TabArenaV0pt2Alpha.policy() == POLICY
     context = TabArenaV0pt2Context()
-    assert (context.release, context.policy, context.certify_tiers) == (FirstRun.release, POLICY, ("fast",))
-    assert context.n_configs == FirstRun.configs()
+    assert (context.release, context.policy, context.certify_tiers) == (TabArenaV0pt2Alpha.release, POLICY, ("fast",))
+    assert context.n_configs == TabArenaV0pt2Alpha.configs()
     assert context.configs_of("XGBoost") == 20
 
 
@@ -57,7 +55,7 @@ def test_every_shipped_run_sets_every_required_field(run):
 
 
 def test_a_run_that_leaves_a_required_field_unset_names_it():
-    class Unfinished(FirstRun):
+    class Unfinished(TabArenaV0pt2Alpha):
         reference = RunConfig.reference
         fit_limit = RunConfig.fit_limit
 
@@ -73,7 +71,7 @@ def test_a_run_that_leaves_a_required_field_unset_names_it():
         UnfinishedArena()
 
 
-def test_the_first_trial_and_run_fit_under_beyondarenas_limits():
+def test_the_leaderboard_fits_under_beyondarenas_limits():
     beyondarena = BudgetPolicy(
         a=0.0,
         b=1.0,
@@ -84,27 +82,26 @@ def test_the_first_trial_and_run_fit_under_beyondarenas_limits():
         large_above_cells=4_000_000,
         features=DEFAULT_FEATURES,
     )
-    for run in (FirstTrial, FirstRun, FirstRunAllSplits):
-        assert run.policy() == beyondarena
-        assert run.pipeline() == {"calibration": None, "decision": None}
-        assert run.evaluation().reference == ("XGBoost (default)",)
-    assert [(run.name, run.subset) for run in (FirstTrial, FirstRun, FirstRunAllSplits)] == [
-        ("first-trial", "lite"),
-        ("first-run", "lite"),
-        ("first-run", "full"),
-    ]
-    assert {method.overrides()["validation"] for method in FirstTrial.roster.values()} == {NoValidation()}
-    assert len(FirstTrial.roster) == 14
-    assert set(FirstTrial.configs().values()) == {1}
+    assert TabArenaV0pt2Alpha.policy() == beyondarena
+    assert TabArenaV0pt2Alpha.pipeline() == {"calibration": None, "decision": None}
+    assert TabArenaV0pt2Alpha.evaluation().reference == ("XGBoost (default)",)
+    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.subset) == ("tabarena-v0pt2-alpha", "lite")
 
 
-def test_the_first_run_states_the_configs_and_validation_of_every_method():
-    five = {name for name, method in FirstRun.roster.items() if method.validation == DefaultValidation(folds=5)}
+def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
+    roster = TabArenaV0pt2Alpha.roster
+    five = {name for name, method in roster.items() if method.validation == DefaultValidation(folds=5)}
     assert five == FIVE_FOLDS | {"EBM"}
-    assert all(FirstRun.roster[name].validation is None for name in set(FirstRun.roster) - five)
-    tuned = {name: count for name, count in FirstRun.configs().items() if count > 1}
+    assert all(roster[name].validation is None for name in set(roster) - five)
+    tuned = {name: count for name, count in TabArenaV0pt2Alpha.configs().items() if count > 1}
     assert tuned == dict.fromkeys(["XGBoost", "Linear", "RandomForest", "ExtraTrees"], 20)
-    assert "KNN" in FirstRun.roster
+    assert "KNN" in roster
+    assert TabArenaV0pt2Alpha.method_pipeline("XGBoost") == {
+        "calibration": None,
+        "decision": None,
+        "validation": DefaultValidation(folds=5),
+    }
+    assert TabArenaV0pt2Alpha.method_pipeline("Not-In-The-Roster") == {"calibration": None, "decision": None}
 
 
 def test_a_method_states_what_the_run_replaces():
@@ -115,7 +112,7 @@ def test_a_method_states_what_the_run_replaces():
 
 
 def test_a_fixed_and_a_scaled_limit_compile_to_a_budget_policy():
-    class Fixed(Board):
+    class Fixed(TabArenaV0pt2Alpha):
         fit_limit = hours(2)
         predict_limit = None
         system_fit_limit = TimesFit(3)
@@ -123,14 +120,20 @@ def test_a_fixed_and_a_scaled_limit_compile_to_a_budget_policy():
     policy = Fixed.policy()
     assert (policy.a, policy.b, policy.fit_min_s, policy.fit_max_s) == (0.0, 1.0, 7200.0, 7200.0)
     assert (policy.predict, policy.system_multiple, policy.setup_s) == (None, 3.0, 900.0)
-    assert (POLICY.a, POLICY.b, POLICY.fit_min_s, POLICY.fit_max_s, POLICY.predict) == (5.0, 0.5, 3600, 36000, "fit")
+
+    class Scaled(TabArenaV0pt2Alpha):
+        fit_limit = ScaledLimit(seconds_per_sqrt_cell=5, at_least=hours(1), at_most=hours(10))
+        predict_limit = SAME_AS_FIT
+
+    scaled = Scaled.policy()
+    assert (scaled.a, scaled.b, scaled.fit_min_s, scaled.fit_max_s, scaled.predict) == (5.0, 0.5, 3600, 36000, "fit")
 
 
 def test_a_context_that_names_another_run_is_the_arena_under_it(tmp_path, monkeypatch):
     register_toys()
     release(tmp_path, monkeypatch)
 
-    class Shorter(FirstTrial):
+    class Shorter(TabArenaV0pt2Alpha):
         name = "shorter"
         release = RELEASE
         roster = {"ToySystem": Method(configs=2, validation=None)}
@@ -140,7 +143,7 @@ def test_a_context_that_names_another_run_is_the_arena_under_it(tmp_path, monkey
         config = Shorter
 
     arena = ShorterArena()
-    assert (arena.release, arena.policy, arena.certify_tiers) == (RELEASE, POLICY, ("fast",))
+    assert (arena.release, arena.policy, arena.certify_tiers) == (RELEASE, Shorter.policy(), ("fast",))
     assert isinstance(arena.of_study("smoke"), ShorterArena)
     context = Shorter.context(certificates=tmp_path / "certificates")
     assert (context.release, context.n_configs) == (RELEASE, {"ToySystem": 2})
