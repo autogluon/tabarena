@@ -122,6 +122,35 @@ def test_imputed_points_are_dropped_for_that_dataset_only():
     assert ("beta", "KNN") in pairs
 
 
+@pytest.mark.parametrize("gap", ["imputed", "missing"])
+def test_a_point_without_a_measured_result_on_every_split_is_dropped_for_that_dataset(gap):
+    """A point that ran on one of a dataset's splits is left off that dataset's chart.
+
+    Its one-split mean would otherwise be set against the others' two-split means: here the
+    five-config CatBoost point's 0.10 on the first split of ``alpha`` would beat everything.
+    """
+    data = _combined_data()
+    gap_rows = (data["dataset"] == "alpha") & (data["method"] == "CatBoost-5") & (data["fold"] == 1)
+    if gap == "imputed":
+        data.loc[gap_rows, "imputed"] = True
+    else:
+        data = data[~gap_rows]
+    out = compute_per_dataset_trajectories(
+        data,
+        tabarena_context=_StubContext(),
+        methods_map=_methods_map(),
+        fillna_method=None,
+        exclude_imputed=False,
+    )
+    points = set(zip(out["dataset"], out["method"], out["n_configs"], strict=False))
+    assert ("alpha", "CatBoost", 5) not in points
+    assert ("alpha", "CatBoost", 1) in points
+    assert ("beta", "CatBoost", 5) in points
+    # The field it is measured against is the points that ran everywhere.
+    kept = out.set_index(["dataset", "method", "n_configs"])
+    assert kept.loc[("alpha", "CatBoost", 1), "imp"] == pytest.approx(0.0)
+
+
 def test_empty_input_returns_the_expected_columns():
     out = compute_per_dataset_trajectories(
         _combined_data().iloc[:0],

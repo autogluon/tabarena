@@ -150,6 +150,15 @@ the maintainer when the method has not been accepted at a peer-reviewed venue:
 - It builds on an entrant already on the leaderboard (a fine-tune of its checkpoint, a new head or
   readout on its backbone, a fixed configuration of it), and that entrant wins on most Lite datasets
   and has the higher Elo.
+- It adds a second entry on the same base model as another entry, from this PR or an earlier one (a
+  "Fast", "Light" or "Mini" variant), and the variant has no architecture of its own. Check this
+  from the checkpoints, not from the PR text: load both and compare the parameter count, the tensor
+  shapes and the relative L2 change of each tensor. Same shapes with near-identical weights, or a
+  variant that differs only in ensemble size, context size or other inference settings, is a
+  configuration of the same model. A different file hash proves nothing: EXAONE-Tabular-1.5-Fast
+  (#798) shipped files with other hashes whose classifier weights differed by 0.02%, and it was
+  benchmarked before anyone compared them. Such a variant gets no entry without the maintainer's
+  sign-off; drop it from the run.
 
 Then stop before the review and the run, and give the maintainer the comparison and any case for an
 exception the PR makes. The findings only raise the question; the rule allows exceptions case by
@@ -158,7 +167,9 @@ to post: it names the comparison, points to the paper's bar, and invites a resub
 method is accepted at a peer-reviewed venue. When they make an exception, go on with the review. The
 precedents are autogluon/tabarena#616 (did not beat a tuned KNN), #735 (4 wins and 47 losses against
 Kumo Tabular Small, the model it builds on, with an Elo of 1297.6 against 1836.8) and #736 (1022.6
-Elo, inside the interval of the default RandomForest). Launch nothing until the maintainer decides.
+Elo, inside the interval of the default RandomForest), and for a variant of the same model #754 (Causilo
+1.5 Light, one member: no entry) and #798 (EXAONE-Tabular-1.5-Fast, one member and near-identical
+weights: no entry). Launch nothing until the maintainer decides.
 
 Get the code first. For a PR, read it with `gh pr view <n> -R autogluon/tabarena` and
 `gh pr diff <n>`, and fetch the head into a local branch (`git fetch origin pull/<n>/head:<branch>`,
