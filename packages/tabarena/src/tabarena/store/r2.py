@@ -277,11 +277,14 @@ def upload(
     backup: Bucket | None = None,
     resume: layout.UploadRef | None = None,
     now: float | None = None,
+    references: bool = True,
 ) -> layout.UploadRef:
     """Upload the packed results in ``run_dir`` under a new prefix and make them the live upload of the method.
 
     The manifest goes last, so a prefix with a manifest is complete. The pointer is written after the bucket's
-    copy was held against the manifest, and it starts as not verified.
+    copy was held against the manifest, and it starts as not verified. Before the pointer, the bucket gets the
+    reference file of every split of the results that it does not hold yet (:func:`upload_split_references`):
+    the tuned and ensembled entries of an evaluation score against them.
 
     The results of a study go under the keys of the study (:func:`tabarena.store.layout.study_arena`). The
     manifest decides that and the caller cannot: a study never becomes the live upload of a method on the board.
@@ -294,6 +297,8 @@ def upload(
         backup: The bucket of the second copy of the small tiers; no second copy when ``None``.
         resume: The reference of an upload that broke off: files the bucket holds with the same bytes are kept.
         now: The time of the upload id and the pointer; the clock when ``None``.
+        references: Write the missing reference files of the results' splits, which reads the labels of their
+            releases. ``False`` leaves them to :func:`upload_references`.
 
     Raises:
         KeyExistsError: A key exists with other bytes.
@@ -313,8 +318,38 @@ def upload(
     verify_remote(bucket, ref, run_dir)
     if backup is not None:
         copy_small_tiers(backup, ref, run_dir)
+    if references:
+        upload_split_references(bucket, run_dir, backup=backup)
     write_pointer(bucket, ref, verified=False, now=now)
     return ref
+
+
+def upload_split_references(bucket: Bucket, run_dir: str | Path, *, backup: Bucket | None = None) -> int:
+    """Write the reference files of the splits of packed results that ``bucket`` (or ``backup``) does not hold.
+
+    A reference file is a function of its release, so a key that exists is kept; a missing one is written from
+    the release (:func:`tabarena.store.pack.write_split_references`).
+
+    Returns:
+        The files written to ``bucket`` or ``backup``.
+    """
+    import tempfile
+
+    from tabarena.store.pack import split_references, write_split_references
+
+    splits = split_references(run_dir)
+    targets = [target for target in (bucket, backup) if target is not None]
+    missing = [s for s in splits if any(t.head(layout.reference_key(*s)) is None for t in targets)]
+    if not missing:
+        return 0
+    with tempfile.TemporaryDirectory() as folder:
+        write_split_references(missing, folder)
+        written = 0
+        for split in missing:
+            key = layout.reference_key(*split)
+            for target in targets:
+                written += put_same_or_absent(target, key, Path(folder) / key)
+    return written
 
 
 def upload_references(bucket: Bucket, folder: str | Path, *, backup: Bucket | None = None) -> int:
