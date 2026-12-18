@@ -11,10 +11,12 @@ A release can hold a dataset that the release a method ran on did not: an added 
 again. Such a dataset does not make the method incomplete. The method is partial: it keeps its place with the
 datasets it has, takes no imputed value on the others, and is in the Elo of no headline entry.
 
-The seconds of an entry are stated per 1,000 rows here, from the stored seconds and the row counts of the split:
-the fit seconds per 1,000 rows a fit gets by default, the predict seconds per 1,000 predicted rows. Nothing is
-divided while a run is timed. An entry that fitted fewer rows through a sampler of its own keeps the task's
-count and has the sampler among its tags.
+The times and costs of an entry (:mod:`tabarena.contexts.tabarena_v0pt2.tuning`) are stated per 1,000 rows here,
+from the stored seconds and the row counts of the split (:data:`PER_1K`): a measure of the fit per 1,000 rows a fit
+gets by default, one of the prediction per 1,000 predicted rows, and an end-to-end one per 1,000 rows of both.
+Nothing is divided while a run is timed. An entry that fitted fewer rows through a sampler of its own keeps the
+task's count and has the sampler among its tags. The time to deploy is the train time of the board; the machine
+time of an entry stays with its entries and is on no board.
 """
 
 from __future__ import annotations
@@ -38,11 +40,38 @@ CELL = ["dataset", "fold"]
 UNSUPPORTED = "unsupported_input"
 """The triage class of a cell outside a method's declared limits."""
 VIEWS = ("headline", "common_support", "eligible")
-PER_1K = {"time_train_s": ("time_train_s_per_1k", "n_train"), "time_infer_s": ("time_infer_s_per_1k", "n_test")}
-"""Per time column of a result: the column of its seconds per 1,000 rows, and the row count it is divided by."""
-TOTAL = ("time_total_s", "time_total_s_per_1k")
-"""The time to fit and to predict of a cell, as seconds and as the sum of the two columns per 1,000 rows. The
-total is taken per cell, so its median over datasets is the median of totals and no sum of two medians."""
+ROWS = {"train": "n_train", "test": "n_test", "all": "n_rows"}
+"""Per side of a measure, the column of the cells with its row count; ``n_rows`` is the train and test rows."""
+MEASURES = {
+    "time_to_deploy_s": "train",
+    "time_infer_s": "test",
+    "time_end_to_end_s": "all",
+    "time_features_fit_s": "train",
+    "time_model_fit_s": "train",
+    "time_model_fit_sequential_s": "train",
+    "time_final_fit_s": "train",
+    "time_post_s": "train",
+    "time_features_predict_s": "test",
+    "time_model_predict_s": "test",
+    "cost_to_deploy_usd": "train",
+    "cost_infer_usd": "test",
+    "cost_end_to_end_usd": "all",
+}
+"""The times and costs of a result, by the side of a split whose rows a value per 1,000 rows is of."""
+PER_1K = {name: (f"{name}_per_1k", ROWS[side]) for name, side in MEASURES.items()}
+"""Per time or cost column of a result: the column of its value per 1,000 rows, and the row count it is divided
+by. The end-to-end values are taken per cell, so their median over datasets is the median of the cells' totals
+and no sum of two medians."""
+OWN_FIT_SIDE = (
+    "time_to_deploy_s",
+    "time_features_fit_s",
+    "time_model_fit_s",
+    "time_model_fit_sequential_s",
+    "time_post_s",
+    "cost_to_deploy_usd",
+)
+"""The columns of a result that a cell keeps from its own entry when its value is imputed: a failed run is
+charged what it used."""
 
 
 @dataclass(frozen=True)
@@ -221,8 +250,9 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
     mean on that dataset. An entry that failed on more than the allowed share of a dataset's splits has every
     split of the dataset imputed.
 
-    The train time of a cell is the entry's own wherever it has one, because a failed run is charged the seconds
-    it used. Only a cell without a train time takes the reference's.
+    The time to deploy of a cell and the other values of :data:`OWN_FIT_SIDE` are the entry's own wherever it has
+    them, because a failed run is charged the seconds it used. Only a cell without one takes the reference's.
+    The end-to-end time and cost of a cell are then its time and cost to deploy plus those to infer.
 
     Args:
         entries: Entries as :meth:`TabArenaV0pt2Context.entries` gives them, of methods that are not incomplete.
@@ -230,9 +260,9 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
         settings: The settings of the evaluation.
 
     Returns:
-        One row per entry and cell with ``method``, ``base_method``, ``dataset``, ``fold``, ``metric_error``,
-        ``time_train_s``, ``time_infer_s``, ``imputed`` and ``impute_method`` (the reference that stood in; empty
-        for an own result). ``metric_error`` is missing where no reference has the cell either.
+        One row per entry and cell with ``method``, ``base_method``, ``dataset``, ``fold``, ``metric_error``, the
+        times and costs of :data:`MEASURES`, ``imputed`` and ``impute_method`` (the reference that stood in;
+        empty for an own result). ``metric_error`` is missing where no reference has the cell either.
     """
     from bencheval.imputation import (
         ImputationPolicy,
@@ -240,7 +270,8 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
     )
     from bencheval.schema import ResultsSchema
 
-    columns = ["method", "base_method", *CELL, "metric_error", "time_train_s", "time_infer_s", "imputed"]
+    columns = ["method", "base_method", *CELL, "metric_error", *MEASURES, "imputed"]
+    entries = entries.assign(**{name: np.nan for name in MEASURES if name not in entries})  # a measure not taken
     if entries.empty:
         return pd.DataFrame(columns=[*columns, "impute_method"])
     schema = ResultsSchema(method="method", task="dataset", seed="fold")
@@ -252,9 +283,12 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
     )
     narrow = entries[[*columns[:-1], "status"]]
     filled = fill(narrow, policy, schema, splits=cells[CELL].drop_duplicates(), keep=["base_method"])
-    own_train = narrow.set_index(schema.key).time_train_s
-    charged = own_train.reindex(pd.MultiIndex.from_frame(filled[schema.key])).to_numpy()
-    filled["time_train_s"] = np.where(np.isnan(charged), filled.time_train_s, charged)
+    at = pd.MultiIndex.from_frame(filled[schema.key])
+    for name in OWN_FIT_SIDE:
+        own = narrow.set_index(schema.key)[name].reindex(at).to_numpy(dtype="float64")
+        filled[name] = np.where(np.isnan(own), filled[name], own)
+    filled["time_end_to_end_s"] = filled.time_to_deploy_s + filled.time_infer_s
+    filled["cost_end_to_end_usd"] = filled.cost_to_deploy_usd + filled.cost_infer_usd
     return filled[[*columns, "impute_method"]]
 
 
@@ -264,8 +298,8 @@ class Evaluation:
 
     Attributes:
         results: One row per entry and cell (:func:`impute`), of the methods that are not incomplete, with the
-            seconds per 1,000 rows (:data:`PER_1K`) when the cells state the rows of a split, and the total of
-            fit and predict (:data:`TOTAL`). A partial method has no row on a dataset it lacks.
+            values per 1,000 rows (:data:`PER_1K`) when the cells state the rows of a split. A partial method has
+            no row on a dataset it lacks.
         entries: One row per entry: ``method``, ``base_method``, ``kind`` (``model`` or ``system``), ``tags``
             (the elements of its runs that are not the default ones, as one text), ``state``, ``cells``,
             ``imputed`` (cells), ``imputed_share``, ``unimputable`` (cells no reference has), ``partial`` (its
@@ -384,9 +418,12 @@ class Evaluation:
     def _board(self, rows: pd.DataFrame, options: dict[str, Any]) -> pd.DataFrame:
         """The leaderboard bencheval computes of some rows, with the Elo anchored to the first reference entry.
 
-        The board has the seconds of an entry and, when the rows state them, its seconds per 1,000 rows, each
-        aggregated as bencheval does, the ``kind`` and the ``tags`` of the entry, ``imputed`` (the share of the
-        entry's cells among ``rows`` that hold an imputed value) and ``normalized-error``: the entry's mean
+        The board has the times and costs of an entry (:data:`MEASURES`) and, when the rows state them, their
+        values per 1,000 rows, each aggregated as bencheval does (the mean over the datasets, and the median
+        as ``median_<column>``). A time or cost that a cell of ``rows`` lacks is not on the board, such as the
+        cost when a record ran on a machine without a price. The board also has the ``kind`` and the ``tags``
+        of the entry, ``imputed`` (the share of the entry's cells among ``rows`` that hold an imputed value)
+        and ``normalized-error``: the entry's mean
         error on a dataset between the best and the median entry of the dataset, averaged over the datasets,
         as the boards of TabArena-v0.1 and BeyondArena state it.
         """
@@ -405,7 +442,7 @@ class Evaluation:
             anchor = first[0]
             elo.update(calibration_framework=anchor, calibration_elo=self.settings.anchor_elo)
         times = [name for seconds, (per_1k, _) in PER_1K.items() for name in (seconds, per_1k) if name in rows]
-        times += [name for name in TOTAL if name in rows]
+        times = [name for name in times if rows[name].notna().all()]  # bencheval aggregates no column with a gap
         evaluator = BenchmarkEvaluator(
             method_col="method", task_col="dataset", seed_column="fold", columns_to_agg_extra=times
         )
@@ -634,11 +671,10 @@ def evaluate(
     results = impute(entries[entries.base_method.isin(done)], cells, settings)
     if {"n_train", "n_test"} <= set(cells.columns):
         counts = cells.drop_duplicates(CELL).set_index(CELL)
+        counts = counts.assign(n_rows=counts.n_train + counts.n_test)
         at = pd.MultiIndex.from_frame(results[CELL])
         for seconds, (per_1k, count) in PER_1K.items():
             results[per_1k] = results[seconds].to_numpy() / counts[count].reindex(at).to_numpy() * 1000.0
-        results[TOTAL[1]] = sum(results[per_1k] for per_1k, _ in PER_1K.values())
-    results[TOTAL[0]] = sum(results[seconds] for seconds in PER_1K)
     lacked = [(name, dataset) for name in done for dataset in states[name].lacks]
     if lacked:  # a partial method has no value on a dataset it lacks, and none is imputed
         at = pd.MultiIndex.from_frame(results[["base_method", "dataset"]])

@@ -43,6 +43,7 @@ from tabarena.store.source import (
     SplitSide,
     charged_seconds,
     for_release,
+    record_times,
     repository_of,
     sides_of,
 )
@@ -71,6 +72,7 @@ __all__ = [
     "pack",
     "put_if_absent",
     "read_manifest",
+    "record_times",
     "repository_of",
     "rescore",
     "rescore_upload",

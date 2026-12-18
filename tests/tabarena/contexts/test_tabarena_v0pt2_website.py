@@ -37,6 +37,7 @@ from tabarena.contexts.tabarena_v0pt2.website.pages import (
     WINRATE_PAGE,
     overview_frame,
     overview_label,
+    pareto_axes,
     pareto_points,
     per_dataset_page,
     per_dataset_trajectories,
@@ -167,7 +168,7 @@ def test_a_board_is_written_in_the_columns_the_space_reads(evaluation, tmp_path)
     assert set(tuned.MethodClass) == {"model"} and set(tuned.Verified) == {"➖"}
     assert set(tuned.TypeName) == {Constants.other}, "the type of a model is read from its name"
     assert set(tuned.Hardware) == {"Missing"}
-    per_1k = board["median_time_train_s_per_1k"].round(2)
+    per_1k = board["median_time_to_deploy_s_per_1k"].round(2)
     assert rows["Median Train Time (s/1K) [⬇️]"].to_dict() == pytest.approx(per_1k.to_dict())
     assert rows["Score [⬆️]"].to_dict() == pytest.approx((1 - board["normalized-error"]).round(3).to_dict())
     assert set(website_leaderboard(evaluated).Verified) == {"Unknown"}
@@ -371,15 +372,25 @@ def test_the_pages_of_a_board_have_its_points_and_its_win_rates(evaluation):
     by_entry = board.loc["ToyTuned (tuned@2)"]
     point = points.loc[("ToyTuned", "Tuned")]
     assert (point.elo, point.imp) == (by_entry.elo, pytest.approx(by_entry.improvability * 100))
-    assert (point.x_train, point.x_infer_task_mean) == (by_entry.median_time_train_s_per_1k, by_entry.time_infer_s)
+    assert (point.x_deploy, point.x_infer_task_mean) == (by_entry.median_time_to_deploy_s_per_1k, by_entry.time_infer_s)
     assert not point.api and not point.imputed
-    assert point.x_total_task_mean == pytest.approx(by_entry.time_train_s + by_entry.time_infer_s)
-    assert point.x_total == by_entry.median_time_total_s_per_1k
+    assert point.x_end_to_end_task_mean == pytest.approx(by_entry.time_to_deploy_s + by_entry.time_infer_s)
+    assert point.x_end_to_end == by_entry.median_time_end_to_end_s_per_1k
+    assert point.x_final_fit == by_entry.median_time_final_fit_s_per_1k
+    assert list(points.columns[points.columns.str.startswith("x_")][:2]) == ["x_end_to_end", "x_end_to_end_mean"]
+    assert not any(key.startswith(("x_train", "x_total")) or "machine" in key for key in points.columns)
     cells = evaluated.results[evaluated.results.method == "ToyTuned (tuned@2)"]
-    assert (cells.time_total_s == cells.time_train_s + cells.time_infer_s).all(), "the total of a cell"
-    assert np.allclose(cells.time_total_s_per_1k, cells.time_train_s_per_1k + cells.time_infer_s_per_1k)
-    per_dataset = cells.groupby("dataset").time_total_s_per_1k.mean()
-    assert by_entry.median_time_total_s_per_1k == pytest.approx(per_dataset.median()), "the median over the datasets"
+    assert np.allclose(cells.time_end_to_end_s, cells.time_to_deploy_s + cells.time_infer_s), "the total of a cell"
+    n_train, n_test = (
+        cells[f"{name}_s"] / cells[f"{name}_s_per_1k"] * 1000 for name in ("time_to_deploy", "time_infer")
+    )
+    per_1k = cells.time_end_to_end_s / (n_train + n_test) * 1000
+    assert np.allclose(cells.time_end_to_end_s_per_1k, per_1k), "per 1,000 rows of train and test"
+    per_dataset = cells.groupby("dataset").time_end_to_end_s_per_1k.mean()
+    assert by_entry.median_time_end_to_end_s_per_1k == pytest.approx(per_dataset.median()), "the median over datasets"
+    axes = pareto_axes()
+    assert axes["x_cost_deploy"]["usd"] and "USD" in axes["x_cost_deploy_task_mean"]["axisLabel"]
+    assert "usd" not in axes["x_deploy"], "a time axis states seconds"
 
     results = evaluated.view("headline", entries=shown)
     matrix = winrate_matrix(rows, results)
@@ -465,7 +476,7 @@ def test_the_trajectory_pages_are_of_the_evaluation_over_config_counts(evaluatio
     board = trajectories.leaderboard(partial=False, entries=list(held.entry), elo_kwargs={"BOOTSTRAP_ROUNDS": 1})
     point = points.set_index(["method", "n_configs"]).loc[("ToyTuned", 2)]
     on_board = board.loc["ToyTuned (tuned@2 + ensemble)"]
-    assert (point.elo, point.x_total) == (pytest.approx(on_board.elo), on_board.median_time_total_s_per_1k)
+    assert (point.elo, point.x_end_to_end) == (pytest.approx(on_board.elo), on_board.median_time_end_to_end_s_per_1k)
     assert trajectory_points(trajectories, entries=["ToyTuned (default)"]).empty, "one point is no board"
 
     curves = per_dataset_trajectories(trajectories)
@@ -474,7 +485,7 @@ def test_the_trajectory_pages_are_of_the_evaluation_over_config_counts(evaluatio
         (trajectories.results.method == "ToyTuned (tuned@2 + ensemble)") & (trajectories.results.dataset == "toy_reg")
     ]
     curve = curves.set_index(["dataset", "method", "n_configs"]).loc[("toy_reg", "ToyTuned", 2)]
-    assert (curve.err, curve.train_s) == (pytest.approx(own.metric_error.mean()), own.time_train_s.median())
+    assert (curve.err, curve.train_s) == (pytest.approx(own.metric_error.mean()), own.time_to_deploy_s.median())
     assert (curves.imp >= 0).all() and (curves.groupby("dataset").imp.min() < 100).all()
     assert set(per_dataset_trajectories(trajectories, entries=["ToyTuned (default)"]).n_configs) == {1}
 

@@ -44,18 +44,43 @@ OVERVIEW_FOLDER = "result_plots"
 """The folder of an entrant pool that holds its overview figures."""
 OVERVIEW_AXES = ("split", "size", "features")
 """The axes of the grid that an overview figure walks, one filter at a time."""
+PARETO_MEASURES = {
+    "end_to_end": ("time_end_to_end_s", ("End-to-end time", "End-to-end (deploy + infer) time", "End to end")),
+    "deploy": ("time_to_deploy_s", ("Time to deploy", "Time to deploy", "Deploy")),
+    "infer": ("time_infer_s", ("Inference time", "Inference time", "Inference")),
+    "model_fit": ("time_model_fit_s", ("Model fit time", "Model fit time", "Model fit")),
+    "final_fit": ("time_final_fit_s", ("Final fit time", "Final model fit time", "Final fit")),
+    "features_fit": ("time_features_fit_s", ("Feature time, train", "Feature time on the train rows", "Features")),
+    "model_predict": ("time_model_predict_s", ("Model predict time", "Model predict time", "Model predict")),
+    "features_predict": (
+        "time_features_predict_s",
+        ("Feature time, test", "Feature time on the test rows", "Features (test)"),
+    ),
+    "cost_end_to_end": ("cost_end_to_end_usd", ("End-to-end cost", "End-to-end cost", "End-to-end cost")),
+    "cost_deploy": ("cost_to_deploy_usd", ("Cost to deploy", "Cost to deploy", "Deploy cost")),
+    "cost_infer": ("cost_infer_usd", ("Inference cost", "Inference cost", "Inference cost")),
+}
+"""The x-axes of the Pareto and trajectory pages of v0.2, by measure: the column of a result, and the labels.
+The first, the end-to-end time per 1,000 rows, is the one a page shows at load. The machine time is no axis."""
+
+
+def pareto_axes() -> dict[str, dict]:
+    """The specs of the x-axes of :data:`PARETO_MEASURES`, for the explorer's ``axis_specs``."""
+    from tabarena.plot.interactive.pareto_explorer import x_axis_specs
+
+    kinds = {kind: labels for kind, (_, labels) in PARETO_MEASURES.items()}
+    return x_axis_specs(kinds, usd=[kind for kind, (column, _) in PARETO_MEASURES.items() if column.endswith("_usd")])
 
 
 def pareto_points(rows: pd.DataFrame) -> pd.DataFrame:
-    """The points of the Pareto page: one per row of a board, with its Elo, its improvability and its times.
+    """The points of the Pareto page: one per row of a board, with its Elo, its improvability, its times and costs.
 
-    The time axes are those the board has: the seconds to fit, to predict and of both, per 1,000 rows and per
-    task, as the median and the mean over the datasets.
+    The x-axes are those of :data:`PARETO_MEASURES` the board has, per 1,000 rows and per task, as the median
+    and the mean over the datasets (:func:`pareto_axes`).
 
     Args:
         rows: The rows of a board (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
     """
-    from tabarena.plot.interactive.pareto_explorer import X_AXIS_KEYS
     from tabarena.website.website_format import system_shade
 
     points = pd.DataFrame(
@@ -74,11 +99,13 @@ def pareto_points(rows: pd.DataFrame) -> pd.DataFrame:
             "imputed_pct": rows.imputed.fillna(0.0) * 100,
         }
     )
-    for key in X_AXIS_KEYS:
-        _, kind, *rest = key.split("_")
-        column = ("" if "mean" in rest else "median_") + f"time_{kind}_s" + ("" if "task" in rest else "_per_1k")
-        if column in rows:
-            points[key] = rows[column].to_numpy()
+    for kind, (column, _) in PARETO_MEASURES.items():
+        for per_task in (False, True):
+            for mean in (False, True):
+                name = ("" if mean else "median_") + column + ("" if per_task else "_per_1k")
+                if name in rows:
+                    key = f"x_{kind}" + ("_task" if per_task else "") + ("_mean" if mean else "")
+                    points[key] = rows[name].to_numpy()
     return points
 
 
@@ -151,6 +178,7 @@ def website_pages(
                 title=label,
                 page_title=title("Pareto explorer"),
                 drop_incomplete=False,  # a row without one of the times is on the axes of the times it has
+                axis_specs=pareto_axes(),
             )
         build_winrate_explorer_html(
             matrix,
@@ -256,7 +284,7 @@ def per_dataset_trajectories(
     Returns:
         Per ``dataset``, ``method`` (the display name) and ``n_configs``: ``err``, the mean error over the
         splits, ``imp``, the mean improvability in percent against the best point of a split, and ``train_s``,
-        the median seconds to fit. A point without an own result on a dataset has no row there.
+        the median time to deploy in seconds. A point without an own result on a dataset has no row there.
     """
     from bencheval.metrics import improvability_per_task
     from tabarena.contexts.tabarena_v0pt2.website.leaderboard import method_facts
@@ -271,7 +299,7 @@ def per_dataset_trajectories(
         n_configs=results.method.map(chosen.n_configs),
     )
     by_point = held.groupby(["dataset", "name", "n_configs"], as_index=False).agg(
-        err=("metric_error", "mean"), imp=("imp", "mean"), train_s=("time_train_s", "median")
+        err=("metric_error", "mean"), imp=("imp", "mean"), train_s=("time_to_deploy_s", "median")
     )
     return by_point.rename(columns={"name": "method"}).sort_values(
         ["dataset", "method", "n_configs"], ignore_index=True
@@ -321,6 +349,7 @@ def trajectory_page(
         title=label,
         page_title=f"{arena} tuning trajectories" + (f" — {label}" if label else ""),
         drop_incomplete=False,
+        axis_specs=pareto_axes(),
     )
 
 
@@ -360,7 +389,11 @@ def per_dataset_page(
 
     of = catalog.set_index("name")
     held = results[results.method.isin(set(rows.entry))]
-    held = held.assign(problem_type=held.dataset.map(of.problem_type), metric=held.dataset.map(of.metric))
+    held = held.assign(
+        problem_type=held.dataset.map(of.problem_type),
+        metric=held.dataset.map(of.metric),
+        time_train_s=held.time_to_deploy_s,  # the browser of TabArena-v0.1 reads the time to deploy as train time
+    )
     methods = pd.DataFrame(
         {
             "method": rows.entry,

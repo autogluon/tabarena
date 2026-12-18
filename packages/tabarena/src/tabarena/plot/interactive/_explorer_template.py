@@ -350,6 +350,11 @@ __BASE_JS__
   const xAxisByKey = {};
   for (const a of X_AXES) xAxisByKey[a.key] = a;
   function xAxis() { return xAxisByKey[xKey]; }
+  // A cost axis (`usd` in its spec) states dollars where a time axis states seconds.
+  function fmtX(v) {
+    if (!xAxis().usd) return fmtTime(v);
+    return v == null || !isFinite(v) ? "—" : "$" + (v >= 1 ? v.toFixed(2) : v.toPrecision(2));
+  }
 
   function mval(p, metric) { return p[metric.key]; }
 
@@ -820,7 +825,7 @@ __BASE_JS__
     for (const m of METRICS) {
       html += `<div>${m.label}: <b>${fmtMetric(m, mval(p, m))}</b></div>`;
     }
-    html += `<div>${xAxis().short}: <b>${fmtTime(p[xKey])}</b></div>`;
+    html += `<div>${xAxis().short}: <b>${fmtX(p[xKey])}</b></div>`;
     if (p.imputed) html += `<div class="t-imp">Imputed on ${fmtNum(p.imputed_pct, 0)}% of datasets</div>`;
     tip.show(html + PICK_HINT, ev);
   }

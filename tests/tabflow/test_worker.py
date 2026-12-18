@@ -25,6 +25,7 @@ from tabflow.progress import progress
 from tabflow.worker import (
     GPU_PROBE,
     check_gpus,
+    cloud_machine_type,
     fork_certified,
     has_scheduler_id,
     hold_machine,
@@ -433,7 +434,26 @@ def test_what_a_worker_knows_about_itself_and_its_methods(flow, monkeypatch):
 
     profile = machine_profile(0.02)
     assert profile["id"].startswith(profile["hostname"])
-    assert profile["cpus"] >= 1
+    assert profile["cpus"] >= 1 and isinstance(profile["instance_type"], str)
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self) -> bytes:
+            return b"projects/123/machineTypes/t2d-standard-16"
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: Answer())
+    assert cloud_machine_type() == "t2d-standard-16"
+
+    def unreachable(request, timeout):
+        raise OSError("no metadata server")
+
+    monkeypatch.setattr("urllib.request.urlopen", unreachable)
+    assert cloud_machine_type() == "", "a machine outside Google Cloud states none"
 
     monkeypatch.delenv("SKYPILOT_TASK_ID", raising=False)
     monkeypatch.delenv("SLURM_ARRAY_JOB_ID", raising=False)

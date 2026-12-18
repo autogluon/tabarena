@@ -350,7 +350,16 @@ def _evaluate(args: argparse.Namespace) -> int:
         board = evaluation.leaderboard()
         board.to_csv(out / "leaderboard.csv")
         pd.set_option("display.width", 200, "display.max_columns", 20)
-        columns = ("elo", "elo+", "elo-", "improvability", "imputed", "n_datasets", "time_total_s")
+        columns = (
+            "elo",
+            "elo+",
+            "elo-",
+            "improvability",
+            "imputed",
+            "n_datasets",
+            "time_end_to_end_s",
+            "cost_end_to_end_usd",
+        )
         print(board[[name for name in columns if name in board]].to_string())
         _figure(board, out / "leaderboard.png", f"TabArena-v0.2 smoke run\n{args.release}")
         if not args.no_website:
