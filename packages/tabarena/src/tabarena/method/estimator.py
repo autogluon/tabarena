@@ -183,8 +183,14 @@ class TabArenaEstimator:
         seeds = self.seed if isinstance(self.seed, Seeds) else Seeds.derive(int(self.seed), 0, 0, self.config)
         method.warmup(frame.info.problem_type)
         ctx = FitContext.local(seeds, time_limit=self.time_limit, metric=frame.info.metric)
-        rows = pipe.sampler(frame.train_index(), budget=frame.info.row_budget, seed=seeds.data, ctx=ctx)
-        steps, train = pipe.features.fit_transform(frame.train(rows))
+        from tabarena.pipeline import feature_rows
+
+        index = frame.train_index()
+        rows = pipe.sampler(index, budget=frame.info.row_budget, seed=seeds.data, ctx=ctx)
+        fit_rows, model_rows = feature_rows(pipe.sampler, rows, index.default_rows)
+        steps, train = pipe.features.fit_transform(frame.train(fit_rows))
+        if model_rows is not None:
+            train = train.take(model_rows)
         return frame, method, seeds, ctx, steps, train
 
     # -------------------------------------------------------------------------------------------- predict

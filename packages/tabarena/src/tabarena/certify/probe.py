@@ -21,7 +21,7 @@ import numpy as np
 from data_foundry.task import Predictions, RowScorer
 
 from tabarena.method import FitContext, build, method_entry, settings_of
-from tabarena.pipeline import check_validation, hold_to_range
+from tabarena.pipeline import check_validation, feature_rows, hold_to_range
 from tabarena.pipeline.element import ref_of
 from tabarena.run import Budget, RunEnv, RunRecord, Seeds, WorkItem, read_arrays, read_record, run_item
 from tabarena.run.row_ids import RowIds, fit_on_opaque_rows
@@ -380,11 +380,17 @@ class Probe:
         drawn = drawn if seeds is None else seeds(drawn)
         method.warmup(task.info.problem_type)
         ctx = FitContext.local(drawn, time_limit=self.budget.fit_s, metric=task.info.metric)
-        picked = pipe.sampler(split.train_index(), budget=task.info.row_budget, seed=drawn.data, ctx=ctx)
-        train = split.train(picked)
-        if rows is not None:
+        index = split.train_index()
+        picked = pipe.sampler(index, budget=task.info.row_budget, seed=drawn.data, ctx=ctx)
+        fit_rows, model_rows = feature_rows(pipe.sampler, picked, index.default_rows)
+        train = split.train(fit_rows)
+        if rows is not None and model_rows is None:
             train = train.take(rows(len(train)))
+        elif rows is not None:
+            model_rows = model_rows[rows(len(model_rows))]
         steps, train = pipe.features.fit_transform(train)
+        if model_rows is not None:  # the steps are fitted on the draw of Data Foundry, the model on fewer rows
+            train = train.take(model_rows)
         seen = train
         if scorer_log is not None:  # the method's calls are counted; the post-processing below scores uncounted
             seen = dataclasses.replace(train, scorer=CountingScorer.around(train.scorer, scorer_log))

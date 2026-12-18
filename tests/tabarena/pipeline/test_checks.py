@@ -102,8 +102,9 @@ def _trains():
 def test_default_samplers_pass_the_suite():
     check_row_sampler(ContainerSample(), _sampler_cases())
     check_row_sampler(StratifiedSubsample(max_rows=250), _sampler_cases())
-    # bounds around the size of two units: whole units when two fit, rows across the units when none do
-    grouped = [(_index(toy_train(1_000, groups=50), unit=True), None)]
+    # bounds around the size of two units: whole units when two fit, rows across the units when none do (the draw
+    # of Data Foundry keeps the units whole, and the sampler draws within it)
+    grouped = [(_index(toy_train(1_000, groups=50), unit=True, default=np.arange(1_000)), None)]
     for bound in (19, 20, 30, 45):
         check_row_sampler(StratifiedSubsample(max_rows=bound), grouped)
     # one set of whole units fits: every seed gives it
@@ -127,7 +128,12 @@ def test_a_sampler_with_a_class_bound_passes_the_suite_on_both_sides_of_it():
     many = toy_train(1200, problem="multiclass", classes=12)
     grouped = toy_train(1200, problem="multiclass", classes=12, groups=60)
     check_row_sampler(
-        rule, [(_index(many), None), (_index(many), _budget(300)), (_index(grouped, unit=True), _budget(300))]
+        rule,
+        [
+            (_index(many), None),
+            (_index(many), _budget(300)),
+            (_index(grouped, unit=True, default=np.flatnonzero(grouped.groups.to_numpy() < 15)), _budget(300)),
+        ],
     )
     assert len(rule(_index(many), budget=None, seed=1, ctx=None)) == 250
 
