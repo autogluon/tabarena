@@ -62,7 +62,7 @@ def hosted(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def context(hosted) -> TabArenaV0pt2Context:
-    return TabArenaV0pt2Context(RELEASE)
+    return TabArenaV0pt2Context(RELEASE, n_configs=PLANNED)
 
 
 def test_a_method_gets_its_default_its_tuned_and_its_ensembled_entry_per_split(hosted, context):
@@ -143,7 +143,7 @@ def test_a_split_without_a_finished_config_is_failed_and_one_without_a_record_is
 
 def test_a_view_with_a_config_that_has_no_record_is_not_complete(tmp_path, monkeypatch):
     hosted = tuned_run(tmp_path, monkeypatch, leave_out=(1,))
-    context = TabArenaV0pt2Context(RELEASE)
+    context = TabArenaV0pt2Context(RELEASE, n_configs=PLANNED)
     tuner = Tuner(RecordSource(hosted.store(), "ToyTuned", dataset="toy_binary"), context.specs(), planned=PLANNED)
 
     by_count = tuner.entries(k=PLANNED).set_index("variant")
