@@ -493,7 +493,13 @@ Order the steps so every config keeps as much of the data as it can, from the le
 1. Fit the folds one after the other (`SEQUENTIAL_FOLDS` from `tabarena.models._fallbacks`, the config key
    `set.parallel_folds: False`). A model that fits its folds in parallel holds one copy of the data per fold;
    in sequence it holds one. The model computes the same, only slower, so this is the first step of every
-   model that fits folds in parallel.
+   model that fits folds in parallel. AutoGluon already does this by itself when the model's memory estimate is
+   right: the parallel fold strategy fits as many folds at once as the estimates of the model and the data
+   leave room for in host memory (and in GPU memory, for a model that estimates it), down to one at a time.
+   An item that runs out of memory with folds in parallel therefore means the estimate is too low. Fix the
+   estimate in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`) as the first remedy, measured
+   against the record's peak memory; the explicit step stays as the fallback for the estimates that are still
+   off.
 2. Cap the hyperparameters that make a config expensive (`CapsMixin`, the config keys `caps` and `floors`):
    `{"caps": {"max_depth": 7}}` lowers a depth above 7 to 7 and leaves a smaller one as it is, `floors` raises
    a value below the bound. A config that leaves the hyperparameter out is compared against the library's
