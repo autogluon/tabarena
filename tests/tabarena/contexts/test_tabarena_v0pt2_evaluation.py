@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -20,7 +22,7 @@ from tabarena.contexts.tabarena_v0pt2.website.leaderboard import website_leaderb
 from tabarena.contexts.tabarena_v0pt2.website.pages import PER_DATASET_PAGE
 from tabarena.plot.interactive.leaderboard_table import leaderboard_table_points
 from tabarena.run import Budget, WorkItem, record_failure
-from tabarena.store import ResultStore, write_references
+from tabarena.store import ResultStore, layout, write_references
 from tabarena.website.page_pack import PAGES_FILE, read_page_pack
 from tests.tabarena.store.conftest import host
 from tests.tabarena.store.helpers import ARENA, RELEASE, _source, register_toys, release, run
@@ -388,3 +390,16 @@ def test_a_cell_no_reference_has_keeps_its_entry_out_of_the_views_that_hold_it()
     lenient = impute(entries.replace({"metric_error": {0.5: 0.05}}), cells, EvaluationSettings(reference=("R",)))
     lenient = lenient.set_index(["method", "dataset", "fold"])
     assert lenient.loc[("A", "d", 2)].metric_error == pytest.approx(0.3), "0.3 of the reference against a mean of 0.3"
+
+
+def test_an_evaluation_of_tuned_entries_fails_first_on_a_store_without_reference_files(ran, tmp_path):
+    tmp, _ = ran
+    store = _store(tmp, "no-references")
+    bare = tmp_path / "bucket"
+    shutil.copytree(store.root, bare, ignore=shutil.ignore_patterns(layout.REFERENCE))
+    with pytest.raises(FileNotFoundError, match=r"no reference file for 4 of the 4 splits the tuned entries score"):
+        _context().evaluate(ResultStore(bare, ARENA), ["ToySystem"], subset=TWO_SPLITS)
+    single = TabArenaV0pt2Context(RELEASE, n_configs=1).evaluate(
+        ResultStore(bare, ARENA), ["ToySystem"], subset=TWO_SPLITS
+    )
+    assert set(single.results.base_method) == {"ToySystem"}, "a default entry is the score its record states"
