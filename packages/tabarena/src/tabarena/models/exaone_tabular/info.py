@@ -91,8 +91,14 @@ exaone_tabular_v15_descriptor = ModelDescriptor(
 exaone_tabular_v15_method_metadata = exaone_tabular_v15_descriptor.method_metadata(
     method="EXAONE-Tabular-1.5",
     ag_key=EXAONETabularV15Model.ag_key,
+    config_default="EXAONE-Tabular-1.5_c1_default_BAG_L1",
     can_hpo=False,
-    verified=False,
+    date="2026-12-18",
+    verified=True,
+    cache_type="r2",
+    validation_protocol="8x1",
+    suite="tabarena-2026-12-18",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 exaone_tabular_v15_info = ModelInfo(

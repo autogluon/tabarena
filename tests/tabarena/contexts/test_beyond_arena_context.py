@@ -47,10 +47,10 @@ class TestPresets:
         ctx = BeyondArenaContext()
         method_names = {m.method for m in ctx.method_metadata_collection.method_metadata_lst}
         assert {"LinearModel", "RandomForest", "CatBoost", "TA-TabM", "TA-TabPFN-2.6", "TA-TabPFN-3.5"} <= method_names
-        # The group-feature fix rerun (issue #800) moved every roster method to one suite: its hosted results with the
-        # four affected tasks replaced by the rerun.
+        # The group-feature fix rerun (issue #800) moved every roster method of that time to one suite: its hosted
+        # results with the four affected tasks replaced by the rerun. Later runs include the fix in their own suite.
         suites = {m.suite for m in ctx.method_metadata_collection.method_metadata_lst}
-        assert suites == {BEYONDARENA_GROUPLAST_SUITE}
+        assert suites == {BEYONDARENA_GROUPLAST_SUITE, "beyondarena-2026-12-18"}
         assert len(ctx.task_metadata_collection) > 0
 
     def test_only_beyondarena_preset_supported(self):

@@ -22,7 +22,7 @@ from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION
 from tabarena.models._method_metadata_collection import MethodMetadataCollection
 from tabarena.models.catboost.info import catboost_descriptor
 from tabarena.models.causilo.info import causilo15_descriptor, causilo_descriptor
-from tabarena.models.exaone_tabular.info import exaone_tabular_descriptor
+from tabarena.models.exaone_tabular.info import exaone_tabular_descriptor, exaone_tabular_v15_descriptor
 from tabarena.models.extra_trees.info import extra_trees_descriptor
 from tabarena.models.firepfn.info import firepfn_descriptor
 from tabarena.models.iltm.info import iltm_descriptor
@@ -369,6 +369,17 @@ beyond_lightpfn_2_metadata = lightpfn_2_descriptor.method_metadata(
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-08", "date": "2026-12-08", "verified": True},
 )
 
+# -- EXAONE-Tabular-1.5, run 2026-12-18 (`beyondarena_exaone15_17122026` in BENCHMARK_LOG.md) -------------------------
+# The official protocol on every core2k split, up to the 1M-row tables, with the runtime at 4e9b5fba
+# (autogluon/tabarena#798): 32 members in two groups in the fold models and the refit, fit time limits of 16 h on the
+# medium and large tables and the 4 h default on the others. The run includes the group-feature fix (#801).
+beyond_exaone_tabular_15_metadata = exaone_tabular_v15_descriptor.method_metadata(
+    method="TA-EXAONE-Tabular-1.5",
+    ag_key="TA-EXAONE-TABULAR-1.5",
+    config_default="TA-EXAONE-Tabular-1.5_c1_BAG_L1",
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-18", "date": "2026-12-18", "verified": True},
+)
+
 # The roster as hosted before the group-feature fix below.
 _beyond_method_metadata_before_grouplast_lst: list[MethodMetadata] = [
     # Systems: TabPFN-3.5-Thinking at effort max, run 2026-11-19 with the 8 h time limit for systems
@@ -436,7 +447,9 @@ def with_grouplast_fix(method_metadata: MethodMetadata, *, rerun_only: bool = Fa
 
 
 beyond_method_metadata_lst: list[MethodMetadata] = [
-    with_grouplast_fix(m) for m in _beyond_method_metadata_before_grouplast_lst
+    *(with_grouplast_fix(m) for m in _beyond_method_metadata_before_grouplast_lst),
+    # Runs that already include the group-feature fix
+    beyond_exaone_tabular_15_metadata,
 ]
 
 beyond_method_metadata_collection = MethodMetadataCollection(
