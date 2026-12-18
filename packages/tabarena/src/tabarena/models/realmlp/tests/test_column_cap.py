@@ -62,5 +62,15 @@ def test_the_memory_estimate_counts_the_kept_columns():
     from tabarena.models.realmlp.model import RealMLPModel
 
     X, _ = _wide(cols=60)
-    capped = RealMLPModel._estimate_memory_usage_static(X=X, hyperparameters={"max_cols": 10})
-    assert capped == RealMLPModel._estimate_memory_usage_static(X=X.iloc[:, :10], hyperparameters={})
+    kwargs = {"problem_type": "regression", "num_classes": 1}
+    capped = RealMLPModel.estimate_memory_usage_static(X=X, hyperparameters={"max_cols": 10}, **kwargs)
+    assert capped == RealMLPModel.estimate_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, **kwargs)
+    gpu = RealMLPModel.estimate_gpu_memory_usage_static(X=X, hyperparameters={"max_cols": 10}, **kwargs)
+    assert gpu == capped  # the estimate counts pytabkit's tensors, which sit on the card
+
+
+def test_the_gpu_estimate_places_the_folds_and_never_skips_a_fit(tmp_path):
+    from tabarena.models.realmlp.model import RealMLPModel
+
+    assert RealMLPModel.can_estimate_gpu_memory_usage_static()
+    assert _model(tmp_path)._get_default_auxiliary_params()["max_gpu_memory_usage_ratio"] is None

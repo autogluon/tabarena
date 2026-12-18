@@ -520,7 +520,10 @@ Order the steps so every config keeps as much of the data as it can, from the le
    the estimates of the model and the data leave room for in host memory (and in GPU memory, for a model that
    estimates it), down to one at a time. An item that runs out of memory with folds in parallel therefore means
    the estimate is too low: fix it in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`),
-   measured against the record's peak memory. Fitting the folds one after the other (`SEQUENTIAL_FOLDS`, the
+   measured against the record's peak memory. A GPU model without a GPU estimate gets every fold on one card;
+   when its host estimate already counts its tensors on the card (TabM, RealMLP), `GpuFoldsMixin` from
+   `tabarena.models._fallbacks` makes it the GPU estimate too, which only spreads the folds and never skips a
+   fit. Fitting the folds one after the other (`SEQUENTIAL_FOLDS`, the
    config key `set.parallel_folds: False`) is a last resort for a new model: add it as a step only when the
    estimate cannot be made right (the library's memory depends on something AutoGluon does not see, a bug in
    the library, or a wrapper that overrides the fold strategy), and say which in the comment. The models of the

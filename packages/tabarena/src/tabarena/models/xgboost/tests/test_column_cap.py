@@ -67,6 +67,7 @@ def test_the_memory_estimate_counts_the_kept_columns():
     from tabarena.models.xgboost.model import XGBoostModel
 
     X, _ = _wide(cols=60)
-    capped = XGBoostModel._estimate_memory_usage_static(X=X, hyperparameters={"max_cols": 10}, num_classes=1)
-    assert capped == XGBoostModel._estimate_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, num_classes=1)
-    assert capped < XGBoostModel._estimate_memory_usage_static(X=X, hyperparameters={}, num_classes=1)
+    kwargs = {"problem_type": "regression", "num_classes": 1}
+    capped = XGBoostModel.estimate_memory_usage_static(X=X, hyperparameters={"max_cols": 10}, **kwargs)
+    assert capped == XGBoostModel.estimate_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, **kwargs)
+    assert capped < XGBoostModel.estimate_memory_usage_static(X=X, hyperparameters={}, **kwargs)

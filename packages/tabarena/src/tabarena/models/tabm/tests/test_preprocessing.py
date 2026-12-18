@@ -1,5 +1,5 @@
 """TabM's preprocessing: near-constant columns are dropped, new data is clipped to the training range, and a
-column cap of a fallback step can drop a bool feature.
+column cap of a fallback step can drop a bool feature, and the memory estimate places the folds on the GPU.
 """
 
 from __future__ import annotations
@@ -69,3 +69,18 @@ def test_a_column_cap_that_drops_a_bool_feature_fits_on_the_kept_columns(tmp_pat
 
     assert model._features_bool == []
     assert model.predict_proba(X.iloc[:5]).shape == (5,)
+    assert model._feature_metadata.get_features() == ["x"]  # the metadata names the kept columns only
+
+
+def test_the_memory_estimate_is_also_the_gpu_estimate_that_places_the_folds(tmp_path):
+    from tabarena.models.tabm.model import TabMModel
+
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.normal(size=(1_000, 50)), columns=[f"x{i}" for i in range(50)])
+    kwargs = {"X": X, "hyperparameters": {"max_cols": 10}, "problem_type": "regression", "num_classes": 1}
+    assert TabMModel.can_estimate_gpu_memory_usage_static()
+    gpu = TabMModel.estimate_gpu_memory_usage_static(**kwargs)
+    assert gpu == TabMModel.estimate_memory_usage_static(**kwargs)
+    assert gpu == TabMModel.estimate_memory_usage_static(**{**kwargs, "X": X.iloc[:, :10], "hyperparameters": {}})
+    model = TabMModel(path=str(tmp_path) + "/", name="TabM", problem_type="regression")
+    assert model._get_default_auxiliary_params()["max_gpu_memory_usage_ratio"] is None  # it never skips a fit

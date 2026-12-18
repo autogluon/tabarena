@@ -8,18 +8,13 @@ from typing import ClassVar, Literal
 
 import numpy as np
 import pandas as pd
-from autogluon.core.constants import BINARY, MULTICLASS
 from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 from sklearn.impute import SimpleImputer
 
-from tabarena.models._fallbacks import SEQUENTIAL_FOLDS, ladder, row_cap
-from tabarena.utils.wrapper_utils import univariate_top_columns
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, GpuFoldsMixin, ladder, row_cap
 
 logger = logging.getLogger(__name__)
-
-#: The hyperparameter that caps the columns; the wrapper reads it and RealMLP never sees it.
-MAX_COLS = "max_cols"
 
 
 @contextmanager
@@ -34,7 +29,7 @@ def set_logger_level(logger_name: str, level: int):
 
 
 # pip install pytabkit
-class RealMLPModel(AbstractTorchModel):
+class RealMLPModel(ColumnCapMixin, GpuFoldsMixin, AbstractTorchModel):
     """RealMLP is an improved multilayer perception (MLP) model
     through a bag of tricks and better default hyperparameters.
 
@@ -45,10 +40,9 @@ class RealMLPModel(AbstractTorchModel):
     Codebase: https://github.com/dholzmueller/pytabkit
     License: Apache-2.0
 
-    A fit runs on all columns. The hyperparameter ``max_cols`` caps them: above ``max_cols`` columns the fit keeps
-    the ``max_cols`` columns of the highest univariate F-score against the labels, on the train rows it is given
-    (each bag fold its own), and the query rows get the same columns. The cap is a reduction, so only the fallback
-    steps set it (:attr:`fallbacks`, the attempts after one that failed on memory or time).
+    A fit runs on all columns; the fallback steps cap them (``max_cols``, :class:`ColumnCapMixin`). The memory
+    estimate is pytabkit's estimate of the tensors on the card, so it also places the folds of a bag on the GPU
+    (:class:`GpuFoldsMixin`).
     """
 
     ag_key = "TA-REALMLP"
@@ -88,7 +82,6 @@ class RealMLPModel(AbstractTorchModel):
         self._bool_to_cat = None
         self._cat_col_names = None
         self._category_mapping = None
-        self._keep_cols = None
 
     def get_model_cls(self, default_hyperparameters: Literal["td", "td_s"] = "td"):
         from pytabkit import (
@@ -154,13 +147,6 @@ class RealMLPModel(AbstractTorchModel):
             )
 
         hyp = self._get_model_params()
-        max_cols = hyp.pop(MAX_COLS, None)
-        self._keep_cols = None
-        if max_cols is not None and X.shape[1] > max_cols:
-            self._keep_cols = univariate_top_columns(
-                X, y.to_numpy(), max_cols, classification=self.problem_type in (BINARY, MULTICLASS)
-            )
-            logger.log(20, f"\tRealMLP keeps {max_cols} of {X.shape[1]} columns by univariate F-score")
 
         default_hyperparameters = hyp.pop("default_hyperparameters", "td")
 
@@ -203,7 +189,7 @@ class RealMLPModel(AbstractTorchModel):
         impute_bool = hyp.pop("impute_bool", True)
         name_categories = hyp.pop("name_categories", True)
 
-        n_features = len(X.columns) if self._keep_cols is None else len(self._keep_cols)
+        n_features = min(X.shape[1], self._max_cols() or X.shape[1])  # the columns a column cap keeps
         hyp = self._set_predict_batch_size(hyp=hyp, n_features=n_features)
         self._hp_override_large_features(hyp=hyp, n_features=n_features)
         self.model = model_cls(
@@ -278,10 +264,7 @@ class RealMLPModel(AbstractTorchModel):
     ) -> pd.DataFrame:
         """Imputes missing values via the mean and adds indicator columns for numerical features.
         Converts indicator columns to categorical features to avoid them being treated as numerical by RealMLP.
-        With a column cap, only the kept columns go on.
         """
-        if getattr(self, "_keep_cols", None) is not None:
-            X = X[self._keep_cols]
         X = super()._preprocess(X, y=y, **kwargs)
 
         # FIXME: is copy needed?
@@ -305,11 +288,6 @@ class RealMLPModel(AbstractTorchModel):
                 )
                 imputed = set(self._features_to_impute)
                 self._features_to_keep = [f for f in self._feature_metadata.get_features() if f not in imputed]
-            if self._keep_cols is not None:  # the feature metadata names every input column
-                kept = set(X.columns)
-                self._features_bool = [f for f in self._features_bool if f in kept]
-                self._features_to_impute = [f for f in self._features_to_impute if f in kept]
-                self._features_to_keep = [f for f in self._features_to_keep if f in kept]
             if self._features_to_impute:
                 self._imputer = SimpleImputer(strategy="mean", add_indicator=True)
                 self._imputer.fit(X=X[self._features_to_impute])
@@ -394,10 +372,8 @@ class RealMLPModel(AbstractTorchModel):
         from pytabkit.models.data.data import DictDataset, TensorInfo
         from pytabkit.models.sklearn.default_params import DefaultParams
 
-        hyperparameters = dict(hyperparameters or {})
-        max_cols = hyperparameters.pop(MAX_COLS, None)
-        if max_cols is not None and X.shape[1] > max_cols:
-            X = X.iloc[:, :max_cols]
+        if hyperparameters is None:
+            hyperparameters = {}
         if num_classes is None:
             num_classes = 1
         params = copy.copy(
