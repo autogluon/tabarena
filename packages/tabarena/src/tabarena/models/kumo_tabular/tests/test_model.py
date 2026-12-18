@@ -12,7 +12,7 @@ def test_no_index_when_the_context_fits():
     assert context_subsample_index(n_rows=100, num_estimators=4, max_context_size=None, seed=0) is None
 
 
-def test_each_fallback_step_shrinks_the_context_and_the_columns():
+def test_the_fallback_steps_halve_the_members_then_cap_the_columns_then_the_context():
     from tabarena.method.settings import class_settings, fallback_config
     from tabarena.models._fallbacks import MAX_COLS
     from tabarena.models.kumo_tabular.model import (
@@ -21,15 +21,21 @@ def test_each_fallback_step_shrinks_the_context_and_the_columns():
         KumoTabularSmallModel,
     )
 
-    for cls in (KumoTabularModel, KumoTabularMediumModel, KumoTabularSmallModel):
+    for cls, members in ((KumoTabularModel, 8), (KumoTabularMediumModel, 4), (KumoTabularSmallModel, 4)):
         settings = class_settings(cls)
         assert fallback_config(settings, {"cache_context": False}, 0) == {"cache_context": False}
         first = 1 if cls is KumoTabularModel else 2  # the medium and small models first fit without the cache
         if first == 2:
             assert fallback_config(settings, {}, 1)["cache_context"] is False
-        steps = [fallback_config(settings, {}, level) for level in (first, first + 1)]
-        assert [(step["max_context_size"], step[MAX_COLS]) for step in steps] == [(100_000, 1_000), (50_000, 500)]
-        assert all("cache_context" not in step for step in steps)  # the context steps keep the KV cache
+        steps = [fallback_config(settings, {}, level) for level in range(first, first + 4)]
+        shapes = [(s["num_estimators"], s.get(MAX_COLS), s.get("max_context_size")) for s in steps]
+        assert shapes == [
+            (members, None, None),
+            (members, 1_000, None),
+            (members, 1_000, 100_000),
+            (members, 500, 50_000),
+        ]
+        assert all("cache_context" not in step for step in steps)  # the cached steps keep the KV cache
 
 
 def test_members_use_every_row_about_equally_often():

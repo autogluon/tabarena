@@ -45,17 +45,26 @@ def to_signed_integers(X: pd.DataFrame) -> pd.DataFrame:
 #: The fallback step that fits without a KV cache, the model fitted on all rows included: no row is dropped and the
 #: predictions match the cached ones up to rounding, but the prediction encodes the whole context again.
 _UNCACHED_STEP: dict = {"cache_context": False, "ag.refit_hyperparameters": {"cache_context": False}}
-#: The fallback steps that shrink the context, the least reduction first: each member reads its own random sample
-#: of this many training rows (``max_context_size``, :func:`context_subsample_index`), so the members together
-#: still read every row, and a wider table keeps its ``max_cols`` columns of the highest F-score. On the first
-#: TabArena-v0.2 trial (RTX PRO 6000, 96 GB card, 180 GB host) the largest context that passed held 3.18e9 cells
-#: (16 members x 200k x 995); 16 x 100k x 1,000 is half that. The KV cache of a cached fit grows with the context
-#: rows, the members and, above 10 classes, the code tasks of ``ECOC``: force_2020 (11 classes) needs about 165 GB
-#: of host memory at 100k rows on the large model and about 82 GB at 50k.
-_CONTEXT_STEPS: tuple[dict, ...] = ladder(
-    {"max_context_size": 100_000, MAX_COLS: 1_000},
-    {"max_context_size": 50_000, MAX_COLS: 500},
-)
+
+
+def _context_steps(members: int) -> tuple[dict, ...]:
+    """The fallback steps of a cached fit, the least reduction first: ``members`` members, then the columns, then
+    the context.
+
+    Fewer members is a cheaper model on the same rows: each member reads its own random sample of
+    ``max_context_size`` training rows (:func:`context_subsample_index`), so 8 members of 200k rows still read every
+    row of a 1M-row task. A wider table then keeps its ``max_cols`` columns of the highest F-score, and last each
+    member reads fewer rows. On the first TabArena-v0.2 trial (RTX PRO 6000, 96 GB card, 180 GB host) the
+    largest context that passed held 3.18e9 cells (16 members x 200k x 995). The KV cache grows with the context rows, the
+    members and, above 10 classes, the code tasks of ``ECOC``: force_2020 (11 classes) needs about 165 GB of host
+    memory with 8 members of 200k rows, 82 GB with 8 of 100k.
+    """
+    return ladder(
+        {"num_estimators": members},
+        {MAX_COLS: 1_000},
+        {"max_context_size": 100_000},
+        {"max_context_size": 50_000, MAX_COLS: 500},
+    )
 
 
 def context_subsample_index(n_rows: int, num_estimators: int, max_context_size: int | None, seed: int | None):
@@ -158,10 +167,10 @@ class KumoTabularModel(ColumnCapMixin, AbstractTorchModel):
     #: The library's default for the large model; NVIDIA's adapter uses 8 for the smaller two.
     default_num_estimators: ClassVar[int] = 16
     default_max_context_size: ClassVar[int] = 200_000
-    #: The configs of the attempts after one that ran out of memory or time (``_CONTEXT_STEPS``). The large model
+    #: The configs of the attempts after one that ran out of memory or time (:func:`_context_steps`). The large model
     #: keeps its KV cache: its prediction without the cache ran out of the 4 h predict limit on force_2020 (each
     #: query pass encodes the context of 8 code tasks).
-    fallbacks: ClassVar[tuple[dict, ...]] = _CONTEXT_STEPS
+    fallbacks: ClassVar[tuple[dict, ...]] = _context_steps(8)
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         """Fit preprocessing and cache the context, or keep only the context rows (``cache_context=False``).
@@ -435,7 +444,7 @@ class KumoTabularMediumModel(KumoTabularModel):
     default_num_estimators = 8
     #: A fit without the KV cache first: it passed force_2020 (11 classes) on a 96 GB card, where the cache
     #: needs about 165 GB of host memory.
-    fallbacks: ClassVar[tuple[dict, ...]] = (_UNCACHED_STEP, *_CONTEXT_STEPS)
+    fallbacks: ClassVar[tuple[dict, ...]] = (_UNCACHED_STEP, *_context_steps(4))
 
 
 class KumoTabularSmallModel(KumoTabularModel):
@@ -455,4 +464,4 @@ class KumoTabularSmallModel(KumoTabularModel):
     default_num_estimators = 8
     #: A fit without the KV cache first: it passed force_2020 (11 classes) on a 96 GB card, where the cache
     #: needs about 315 GB of host memory.
-    fallbacks: ClassVar[tuple[dict, ...]] = (_UNCACHED_STEP, *_CONTEXT_STEPS)
+    fallbacks: ClassVar[tuple[dict, ...]] = (_UNCACHED_STEP, *_context_steps(4))
