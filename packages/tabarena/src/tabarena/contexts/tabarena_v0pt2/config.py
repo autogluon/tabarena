@@ -7,6 +7,7 @@ named after the run, and its results never mix with the leaderboard's.
 
 A config is a subclass of :class:`~tabarena.contexts.tabarena_v0pt2.run_config.RunConfig` and sets every field
 that has no default (a config that leaves one unset raises an error naming it).
+``TabArenaV0pt2Alpha.settings()`` plans the leaderboard's run and prints its launches.
 """
 
 from __future__ import annotations

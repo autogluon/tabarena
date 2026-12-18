@@ -24,6 +24,7 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
     hours,
     minutes,
 )
+from tabarena.contexts.tabarena_v0pt2.runs import LEADERBOARD, MACHINES, RunSettings
 from tabarena.contexts.tabarena_v0pt2.studies import STUDY_PLANS, StudyPlan, against_board, post_effect, seed_spread
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
@@ -41,6 +42,8 @@ __all__ = [
     "AS_METHOD",
     "FEATURE_CACHE",
     "GRID_AXES",
+    "LEADERBOARD",
+    "MACHINES",
     "NOTSET",
     "POLICY",
     "RTX_PRO_6000",
@@ -57,6 +60,7 @@ __all__ = [
     "Method",
     "MethodState",
     "RunConfig",
+    "RunSettings",
     "ScaledLimit",
     "StudyPlan",
     "Subset",

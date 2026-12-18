@@ -1,4 +1,4 @@
-"""The config of a TabArena-v0.2 run: the leaderboard's config, its parts, and a run with other choices."""
+"""The config of a TabArena-v0.2 run and its settings: the leaderboard's config, its parts, what a run plans."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import (
     AS_METHOD,
+    LEADERBOARD,
+    MACHINES,
     POLICY,
     RTX_PRO_6000,
     SAME_AS_FIT,
     Hardware,
     Method,
     RunConfig,
+    RunSettings,
     ScaledLimit,
     TabArenaV0pt2Alpha,
     TabArenaV0pt2Context,
@@ -19,8 +22,11 @@ from tabarena.contexts.tabarena_v0pt2 import (
     config,
     hours,
 )
+from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
+from tabarena.method import MethodEntry, register_method
 from tabarena.pipeline import DEFAULT_FEATURES, DefaultValidation, NoValidation
 from tabarena.run import BudgetPolicy
+from tests.tabarena.run.helpers import ToySystem
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
 
 SHIPPED = [
@@ -28,6 +34,7 @@ SHIPPED = [
     for value in vars(config).values()
     if isinstance(value, type) and issubclass(value, RunConfig) and value.__module__ == config.__name__
 ]
+FIVE = DefaultValidation(folds=5)
 FIVE_FOLDS = {"XGBoost", "Linear", "RandomForest", "ExtraTrees", "RealMLP", "LightGBM", "CatBoost", "TabM", "TabPack"}
 
 
@@ -148,3 +155,83 @@ def test_a_context_that_names_another_run_is_the_arena_under_it(tmp_path, monkey
     context = Shorter.context(certificates=tmp_path / "certificates")
     assert (context.release, context.n_configs) == (RELEASE, {"ToySystem": 2})
     assert Shorter.policy().fit_max_s == 3600.0
+
+
+# ------------------------------------------------------------------------------------------- the run settings
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"roster": {}}, "at least one method"),
+        ({"roster": {"LightGBM": 1}}, "names a Method"),
+        ({"seed_replicates": (1,)}, "seed replicate 0"),
+        ({"hardware": {("cpu", "default"): Hardware(cpus=16, memory_gb=64)}}, "lacks"),
+    ],
+)
+def test_run_settings_refuse_what_would_make_them_no_run(changes, match):
+    with pytest.raises((ValueError, TypeError), match=match):
+        LEADERBOARD.replace(**changes)
+
+
+def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
+    run = TabArenaV0pt2Alpha
+    assert (LEADERBOARD.name, LEADERBOARD.subset, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "lite", "")
+    assert (LEADERBOARD.policy, LEADERBOARD.hardware, LEADERBOARD.configs()) == (
+        run.policy(),
+        run.hardware(),
+        run.configs(),
+    )
+    assert LEADERBOARD.evaluation == EvaluationSettings(reference=("XGBoost (default)",))
+    assert LEADERBOARD.overrides("XGBoost") == run.method_pipeline("XGBoost")
+    assert LEADERBOARD.overrides("TabPFN-3.5")["validation"] == NoValidation()
+    assert LEADERBOARD.hardware == MACHINES
+    assert LEADERBOARD.replace(subset="full").study == "", "every split of the same config is still the leaderboard"
+
+
+def test_a_run_that_departs_from_the_leaderboard_plans_as_a_study_named_after_it(tmp_path, monkeypatch):
+    from tabarena.pipeline import Holdout
+
+    register_toys()
+    release(tmp_path, monkeypatch)
+    same = RunSettings(name="toy", release=RELEASE, roster={"ToySystem": Method(configs=1, validation=AS_METHOD)})
+    assert same.study == "", "a method the leaderboard does not name runs with the elements of every method"
+    certificates = tmp_path / "certificates"
+    batch = same.plan(same.context(certificates=certificates), uncertified="a test")
+    assert {item.study_name for item in batch.items} == {""}
+    assert all(item.study == {"calibration": None, "decision": None} for item in batch.items)
+
+    for run in (
+        same.replace(name="toy-budget", policy=BudgetPolicy(a=1.0, b=0.5)),
+        same.replace(name="toy-pipeline", pipeline={"validation": Holdout(fraction=0.25)}),
+        same.replace(name="toy-validation", roster={"ToySystem": Method(configs=1, validation=None)}),
+        same.replace(name="toy-seeds", seed_replicates=(0, 1)),
+    ):
+        assert run.study == run.name
+        batch = run.plan(run.context(certificates=certificates), uncertified="a test")
+        assert {item.study_name for item in batch.items} == {run.name}
+
+
+def test_a_run_plans_each_method_with_its_own_validation_under_one_study(tmp_path, monkeypatch):
+    register_toys()
+    release(tmp_path, monkeypatch)
+    register_method(MethodEntry("Generated", ToySystem, lambda position: {"folds": 3 + position}), replace=True)
+    roster = {"ToySystem": Method(configs=2, validation=None), "Generated": Method(configs=3, validation=FIVE)}
+    run = RunSettings(name="toy", release=RELEASE, roster=roster, pipeline={"calibration": None})
+
+    batch = run.plan(run.context(certificates=tmp_path / "certificates"), uncertified="a test")
+
+    counts = {method: {item.config for item in batch.items if item.method == method} for method in run.roster}
+    assert counts == {"ToySystem": {0, 1}, "Generated": {0, 1, 2}}
+    assert len(batch.items) == 3 * 3 * (2 + 3), "three tasks, three splits each"
+    assert {item.study_name for item in batch.items} == {"toy"}
+    studies = {item.method: item.study for item in batch.items}
+    assert {method: study["calibration"] for method, study in studies.items()} == {"ToySystem": None, "Generated": None}
+    assert studies["ToySystem"]["validation"]["id"] == "no_validation"
+    assert (studies["Generated"]["validation"]["id"], studies["Generated"]["validation"]["params"]["folds"]) == (
+        "default_validation",
+        5,
+    )
+    assert set(batch.uncertified) == {"ToySystem", "Generated"}
+    lines = run.launch_commands(batch, "gs://bucket/run", "/mirror")
+    assert len(lines) == 2
+    assert all("--instance-type t2d-standard-16" in line and "--require-features" in line for line in lines)
+    assert lines[0].endswith("# 27 items") and "--method Generated" in lines[0]
