@@ -81,7 +81,7 @@ def test_a_study_override_is_stored_as_references_whatever_form_it_is_given_in(r
     as_element = plan("Toy@1", ["ToySystem"], study={"validation": Holdout(fraction=0.25), "decision": None}, **options)
     as_ref = plan("Toy@1", ["ToySystem"], study={"validation": ref_of(Holdout(fraction=0.25))}, **options)
 
-    stored = {"id": "holdout", "version": 1, "params": {"fraction": 0.25}}
+    stored = {"id": "holdout", "version": 2, "params": {"fraction": 0.25}}
     assert {str(item.study) for item in as_element.items} == {str({"validation": stored, "decision": None})}
     assert all(item.study == {"validation": stored} for item in as_ref.items)
     assert all(type(item).from_dict(item.to_dict()) == item for item in as_element.items)

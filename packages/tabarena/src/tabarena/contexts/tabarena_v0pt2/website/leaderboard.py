@@ -105,8 +105,9 @@ VARIANTS = {"default": "default", "tuned": "tuned", "tuned_ensemble": "tuned + e
 """Per variant of an entry, how a website row of one tuning view names it after the name of the method. The table
 spells the last one ``tuned + ensembled``, as the tables of TabArena-v0.1 do
 (:func:`tabarena.website.website_format.format_columns`)."""
-WEBSITE_TIMES = {"time_train_s": "median_time_train_s_per_1K", "time_infer_s": "median_time_infer_s_per_1K"}
-"""Per time column of a result, the column of a website table that holds its median seconds per 1,000 rows."""
+WEBSITE_TIMES = {"time_to_deploy_s": "median_time_train_s_per_1K", "time_infer_s": "median_time_infer_s_per_1K"}
+"""Per time column of a result, the column of a website table that holds its median seconds per 1,000 rows. The
+Space reads the time to deploy under the name of the train time of the tables of TabArena-v0.1."""
 
 
 def _metadata(name: str) -> Any | None:
@@ -227,9 +228,9 @@ def website_rows(
     facts = method_facts(base.unique()) if facts is None else facts
     held = facts.reindex(base.to_numpy())
     rows = board.rename_axis("entry").reset_index()
-    for seconds, (per_1k, _) in PER_1K.items():
-        median = f"median_{per_1k}"  # bencheval's median over the datasets, next to its mean
-        rows[WEBSITE_TIMES[seconds]] = rows[median] if median in rows else float("nan")
+    for seconds, column in WEBSITE_TIMES.items():
+        median = f"median_{PER_1K[seconds][0]}"  # bencheval's median over the datasets, next to its mean
+        rows[column] = rows[median] if median in rows else float("nan")
     system = (rows.kind == "system").to_numpy()
     families = [
         Constants.system if is_system else get_model_family(family)

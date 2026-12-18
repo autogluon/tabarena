@@ -106,7 +106,7 @@ class ValidationSplitter(Protocol):
 # --- the built-in splitters ---------------------------------------------------------------------------------
 
 
-@element("default_validation", version=1)
+@element("default_validation", version=2)
 @dataclass(frozen=True)
 class DefaultValidation:
     """Default inner folds: stratified, grouped, or blocked in time, by the task's regime."""
@@ -161,15 +161,19 @@ class DefaultValidation:
                     lambda gap: blocked_folds(train, k=k, gap=gap, keep_apart=entity, **rare), gap
                 )
         elif _whole_keys(train) is not None:
-            splits = group_kfold(train, k=k, repeats=repeats, stratified=outer.stratified, seed=seed, **rare)
+            splits = _entities_kept_apart(
+                group_kfold(train, k=k, repeats=repeats, stratified=outer.stratified, seed=seed, **rare), train, entity
+            )
         else:
-            splits = stratified_kfold(train, k=k, repeats=repeats, seed=seed, **rare)
+            splits = _entities_kept_apart(
+                stratified_kfold(train, k=k, repeats=repeats, seed=seed, **rare), train, entity
+            )
         if self.stop_fraction is None:
             return splits
         return _with_stop_rows(splits, train, fraction=self.stop_fraction, seed=seed)
 
 
-@element("kfold", version=1)
+@element("kfold", version=2)
 @dataclass(frozen=True)
 class KFold:
     """``k`` folds and ``repeats`` repeats, cut by the task's regime and with the rules of the default."""
@@ -181,12 +185,13 @@ class KFold:
         return DefaultValidation().split(train, k=self.k, repeats=self.repeats, seed=seed)
 
 
-@element("holdout", version=1)
+@element("holdout", version=2)
 @dataclass(frozen=True)
 class Holdout:
     """One validation side of about ``fraction`` of the rows: the newest rows on temporal tasks, whole
-    groups on grouped ones, stratified rows otherwise. Rare classes follow the default rule, and as in the
-    default no gap is left between the fit rows and the validated ones.
+    groups on grouped ones, stratified rows otherwise, with the rows of a validated entity out of the fit side as
+    in the default folds. Rare classes follow the default rule, and as in the default no gap is left between the
+    fit rows and the validated ones.
     """
 
     fraction: float
@@ -211,7 +216,8 @@ class Holdout:
             stratify=train.info.problem_type != "regression",
         )
         folds = _folds_around(usable, [rows[picked]], train)
-        return InnerSplits(folds, n_folds=1, n_rows=n, kind="holdout", dropped=_none_if_empty(lone))
+        splits = InnerSplits(folds, n_folds=1, n_rows=n, kind="holdout", dropped=_none_if_empty(lone))
+        return _entities_kept_apart(splits, train, cols.entity)
 
 
 @element("no_validation", version=1)
@@ -431,6 +437,9 @@ def check_inner_splits(folds: InnerSplits | None, train: TrainData) -> None:
         ValueError: A position is outside the train rows or repeated, a fold's sides overlap, a row is
             validated twice in one repeat, a dropped row is in a fold, a group or unit sits on both
             sides of a fold, or a forward window fits rows that are not older than its validation rows.
+
+    Which kind of split a method uses is its own choice, random folds on a temporal task included; the record
+    states the kind.
     """
     if folds is None:
         return
@@ -443,7 +452,8 @@ def check_inner_splits(folds: InnerSplits | None, train: TrainData) -> None:
     if folds.dropped is not None:
         dropped[folds.dropped] = True
     keys = [_codes(s) for s in (train.groups, train.units) if s is not None]
-    times = None if train.time is None or folds.kind != "forward" else train.time.to_numpy()
+    # the order of the times, which compares datetimes with a zone too; a row without a time is NaN
+    times = None if train.time is None or folds.kind != "forward" else train.time.rank(method="dense").to_numpy()
     validated = np.zeros((max(folds.repeats, 1), n), dtype=bool)
     for i, fold in enumerate(folds.folds):
         sides = [fold.fit, fold.validate] + ([] if fold.stop is None else [fold.stop])
@@ -466,7 +476,7 @@ def check_inner_splits(folds: InnerSplits | None, train: TrainData) -> None:
         for key in keys:
             if np.isin(key[fold.fit], key[fold.validate]).any():
                 raise ValueError(f"Fold {i} has a group or unit on both sides.")
-        if times is not None and not times[fold.fit].max() < times[fold.validate].min():
+        if times is not None and not np.nanmax(times[fold.fit]) < np.nanmin(times[fold.validate]):
             raise ValueError(f"Forward window {i} fits rows that are not older than its validation rows.")
 
 
@@ -583,6 +593,18 @@ def _keys_apart(fit: np.ndarray, validate: np.ndarray, train: TrainData) -> np.n
             codes = _codes(key)
             fit = fit & ~np.isin(codes, codes[validate])
     return fit
+
+
+def _entities_kept_apart(splits: InnerSplits, train: TrainData, keep_apart: str | None) -> InnerSplits:
+    """The folds without the fit rows whose entity is among the validation rows of their fold."""
+    if keep_apart is None or train.entities is None:
+        return splits
+    folds = []
+    for fold in splits.folds:
+        fit = np.zeros(len(train.y), dtype=bool)
+        fit[fold.fit] = True
+        folds.append(dataclasses.replace(fold, fit=_entities_apart(fit, fold.validate, train, keep_apart)))
+    return dataclasses.replace(splits, folds=tuple(folds))
 
 
 def _entities_apart(fit: np.ndarray, validate: np.ndarray, train: TrainData, keep_apart: str | None) -> np.ndarray:

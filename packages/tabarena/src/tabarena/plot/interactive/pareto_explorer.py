@@ -15,6 +15,8 @@ from tabarena.plot.interactive._explorer_shared import render_explorer_html
 from tabarena.plot.interactive._explorer_template import EXPLORER_TEMPLATE
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
+
     import pandas as pd
 
 #: Variant display order used to sort each method's points so the connector
@@ -110,20 +112,48 @@ _TIME_KINDS = {
 }
 
 
-def _x_axis_spec(kind: str, per_task: bool, mean: bool) -> dict:
+def _x_axis_spec(
+    kind: str, per_task: bool, mean: bool, kinds: Mapping[str, tuple[str, str, str]] = _TIME_KINDS, usd: bool = False
+) -> dict:
     """The spec of one time axis: ``kind`` of `_TIME_KINDS`, per task or per 1K samples, mean or median over datasets.
 
     Keys are ``x_<kind>`` (median per 1K samples) plus ``_task`` (per task) and ``_mean`` (mean over datasets).
+    ``kinds`` holds the stems of ``kind``; ``usd`` makes the axis a cost in dollars, which the spec states as
+    ``usd`` and the page shows in dollars.
     """
-    label, axis_stem, short_stem = _TIME_KINDS[kind]
+    label, axis_stem, short_stem = kinds[kind]
     stat = "mean" if mean else "median"
     unit, unit_short = ("per task", "s/task") if per_task else ("per 1K samples", "s/1K")
-    return {
+    if usd:
+        unit_short = unit_short.replace("s/", "USD/")
+    spec = {
         "key": f"x_{kind}" + ("_task" if per_task else "") + ("_mean" if mean else ""),
         "label": f"{label} ({unit}, {stat})",  # the closed selector shows the option alone, not its group
         "group": f"{stat.capitalize()}, {unit}",
-        "axisLabel": f"{axis_stem} {unit} (s), {stat} over datasets — log scale",
+        "axisLabel": f"{axis_stem} {unit} ({'USD' if usd else 's'}), {stat} over datasets — log scale",
         "short": f"{short_stem} ({unit_short}, {stat})",
+    }
+    return {**spec, "usd": True} if usd else spec
+
+
+def x_axis_specs(kinds: Mapping[str, tuple[str, str, str]], *, usd: Collection[str] = ()) -> dict[str, dict]:
+    """Time axes of other measures than the built-in ones, for ``axis_specs`` of :func:`build_pareto_explorer_html`.
+
+    Args:
+        kinds: Per measure, its selector label, axis-label stem and short stem, as in `_TIME_KINDS`.
+        usd: The measures that are costs in dollars.
+
+    Returns:
+        The specs by key, ``x_<measure>`` with ``_task`` and ``_mean`` as the built-in axes have them, in their
+        order: per 1K samples before per task, the median before the mean, the measures in the order of
+        ``kinds``.
+    """
+    return {
+        spec["key"]: spec
+        for per_task in (False, True)
+        for mean in (False, True)
+        for kind in kinds
+        for spec in [_x_axis_spec(kind, per_task, mean, kinds, kind in usd)]
     }
 
 
@@ -203,6 +233,7 @@ def build_pareto_explorer_html(
     method_names: dict[str, str] | None = None,
     drop_incomplete: bool = True,
     page_title: str = "TabArena Pareto explorer",
+    axis_specs: Mapping[str, dict] | None = None,
 ) -> Path:
     """Render the interactive explorer HTML for a set of method points.
 
@@ -261,6 +292,10 @@ def build_pareto_explorer_html(
         ``False`` keeps them: each view then draws the points that have a value
         on both of its axes, so a method missing one metric still shows on
         the others.
+    axis_specs
+        Further x-axes by key (:func:`x_axis_specs`), offered next to the
+        built-in ones; a key of a built-in axis takes its place. ``None``
+        (the default) offers the built-in axes alone.
     """
     if chips_side not in ("left", "right"):
         raise ValueError(f"Unknown chips_side: {chips_side!r}")
@@ -272,7 +307,7 @@ def build_pareto_explorer_html(
     missing = [k for k in metric_keys if k not in points.columns]
     if not metric_keys or missing:
         raise ValueError(f"points must contain at least one metric column; missing={missing}, available={metric_keys}")
-    x_specs = {**_X_AXIS_SPECS, **_METRIC_X_AXIS_SPECS}
+    x_specs = {**_X_AXIS_SPECS, **_METRIC_X_AXIS_SPECS, **(axis_specs or {})}
     if x_keys is None:
         x_keys = [k for k in x_specs if k in points.columns]
     missing_x = [k for k in x_keys if k not in points.columns]

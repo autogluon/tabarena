@@ -230,6 +230,22 @@ def slurm_job_state(owner: str, *, run: Callable[..., Any] = subprocess.run) -> 
     return words[0] if out.returncode == 0 and words else None
 
 
+GCE_MACHINE_TYPE = "http://metadata.google.internal/computeMetadata/v1/instance/machine-type"
+"""Where a VM of Google Cloud states its machine type."""
+
+
+def cloud_machine_type(timeout_s: float = 1.0) -> str:
+    """The machine type of the Google Cloud VM this runs on, such as ``t2d-standard-16``; empty on any other machine."""
+    import urllib.request
+
+    request = urllib.request.Request(GCE_MACHINE_TYPE, headers={"Metadata-Flavor": "Google"})  # noqa: S310
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:  # noqa: S310
+            return response.read().decode().rsplit("/", 1)[-1].strip()
+    except (OSError, ValueError):
+        return ""
+
+
 def machine_profile(seconds: float = 10.0) -> dict[str, Any]:
     """The machine as a record points to it: its CPU, its size, and a micro-benchmark of ``seconds`` seconds.
 
@@ -263,6 +279,7 @@ def machine_profile(seconds: float = 10.0) -> dict[str, Any]:
         "memory_gb": machine.memory_gb,
         "gpus": machine.gpus,
         "gpu_memory_gb": machine.gpu_memory_gb,
+        "instance_type": cloud_machine_type(),
         "python_loops_per_s": rate(lambda: sum(i * i for i in range(20_000))),
         "matrix_products_per_s": rate(lambda: matrix @ matrix),
     }
