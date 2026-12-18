@@ -20,6 +20,8 @@ from tabarena.store import layout
 from tabarena.store.pack import KINDS_KEY, ROW, prefix_of
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from tabarena.certify.certificate import Certificate
     from tabarena.run.arrays import CoreArrays
 
@@ -377,6 +379,27 @@ class ResultStore:
             raise KeyError(f"the record of {item.dataset} names no release, so it has no reference file.")
         key = layout.reference_key(release, item.dataset, item.fit_key, item.repeat, item.fold)
         return SplitReference.read(self._fetch(key))
+
+    def missing_references(self, splits: Iterable[tuple[str, str, str, int, int]]) -> list[str]:
+        """The keys of the reference files this store does not hold; no file is fetched.
+
+        Args:
+            splits: Splits as ``(release, dataset, fit_key, repeat, fold)``.
+        """
+        missing = []
+        for split in sorted(set(splits)):
+            key = layout.reference_key(*split)
+            if self.local:
+                held = (Path(self.root) / key).is_file()
+            elif (self.cache / key).is_file():
+                held = True
+            elif self._bucket is not None:
+                held = self._bucket.head(key) is not None
+            else:
+                held = self.fs.exists(f"{self.root.rstrip('/')}/{key}")
+            if not held:
+                missing.append(key)
+        return missing
 
     def rescored(
         self, method: str, dataset: str, fit_key: str, score_fp: str, *, upload: str | None = None

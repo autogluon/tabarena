@@ -23,7 +23,7 @@ from tabarena.run.recorder import INFO_FILE, RECORD_FILE
 from tabarena.store import layout
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
 MANIFEST_SCHEMA = 1
 KINDS_KEY = b"tabarena_kinds"
@@ -389,7 +389,8 @@ def write_references(release: str, out: str | Path, *, datasets: Sequence[str] |
     """Write the reference file of every outer split of a release, under the keys a result store reads.
 
     A reference file holds the labels and role columns of a split and no feature. It is a function of the
-    release, so it is written once per release and shared by every method.
+    release, so it is written once per release and shared by every method. The tuned and ensembled entries of an
+    evaluation score against them; :func:`tabarena.store.r2.upload` writes those of the splits it uploads.
 
     Args:
         release: The release, as ``"<line>@<version>"``.
@@ -401,14 +402,55 @@ def write_references(release: str, out: str | Path, *, datasets: Sequence[str] |
     """
     from data_foundry.release import get_release
 
-    released, written = get_release(release), 0
-    for dataset in released.manifest.names if datasets is None else datasets:
-        task = released.task(dataset)
-        for facts in task.spec.split_facts:
-            key = layout.reference_key(release, dataset, task.fit_key, facts.repeat, facts.fold)
-            task.split(facts.repeat, facts.fold).reference().write(Path(out) / key)
-            written += 1
+    released = get_release(release)
+    splits = [
+        (release, dataset, task.fit_key, facts.repeat, facts.fold)
+        for dataset in (released.manifest.names if datasets is None else datasets)
+        for task in [released.task(dataset)]
+        for facts in task.spec.split_facts
+    ]
+    return write_split_references(splits, out)
+
+
+def write_split_references(splits: Iterable[tuple[str, str, str, int, int]], out: str | Path) -> int:
+    """Write the reference files of some splits, each a ``(release, dataset, fit_key, repeat, fold)``.
+
+    Raises:
+        ValueError: A split names a fit key that is not the one of its dataset in its release.
+    """
+    from data_foundry.release import get_release
+
+    released: dict[str, Any] = {}
+    written = 0
+    for release, dataset, fit_key, repeat, fold in sorted(set(splits)):
+        if release not in released:
+            released[release] = get_release(release)
+        task = released[release].task(dataset)
+        if task.fit_key != fit_key:
+            raise ValueError(f"{dataset} of {release} has the build {task.fit_key}, not {fit_key}.")
+        key = layout.reference_key(release, dataset, fit_key, int(repeat), int(fold))
+        task.split(repeat, fold).reference().write(Path(out) / key)
+        written += 1
     return written
+
+
+def split_references(run_dir: str | Path) -> list[tuple[str, str, str, int, int]]:
+    """The splits whose labels score the results :func:`pack` wrote to ``run_dir``.
+
+    One ``(release, dataset, fit_key, repeat, fold)`` per split with a successful record that names its release.
+    """
+    run_dir = Path(run_dir)
+    found: set[tuple[str, str, str, int, int]] = set()
+    for file in read_manifest(run_dir)["files"]:
+        if not file.startswith(f"{layout.RECORDS}/"):
+            continue
+        frame = pd.read_parquet(run_dir / file, columns=["release", "dataset", "fit_key", "repeat", "fold", "status"])
+        frame = frame[(frame.status == "ok") & frame.release.notna()]
+        found |= {
+            (str(r.release), str(r.dataset), str(r.fit_key), int(r.repeat), int(r.fold))
+            for r in frame.itertuples(index=False)
+        }
+    return sorted(found)
 
 
 def _log(folder: Path) -> str | None:
