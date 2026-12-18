@@ -74,12 +74,16 @@ def test_a_temporal_task_keeps_its_newest_year():
     assert (times.iloc[_draw(random, 200)] < cutoff).any()
 
 
-def test_a_numeric_time_without_a_calendar_keeps_the_newest_step():
+def test_a_numeric_time_without_a_unit_keeps_the_newest_half():
     df = _daily(600)
-    df["t"] = np.arange(600) // 10  # 60 steps of 10 rows
+    df["t"] = np.arange(600) // 10  # 60 steps of 10 rows, no unit
     rows = _index(df, time="t")
-    assert np.array_equal(_draw(rows, 30), np.arange(570, 600)), "the newest step, extended back to the sample"
-    assert (df["t"].iloc[_draw(rows, 5)] == 59).all(), "a random sample of the newest step"
+    for seed in range(5):
+        picked = _draw(rows, 30, seed)
+        assert len(picked) == 30 and (picked >= 300).all(), "a sample of the newest half"
+    assert not np.array_equal(_draw(rows, 30, 1), _draw(rows, 30, 2)), "a random sample of the half"
+    assert not np.array_equal(_draw(rows, 30, 1), np.arange(570, 600)), "not only the newest rows"
+    assert np.array_equal(_draw(rows, 400), np.arange(200, 600)), "the half holds fewer: the newest rows"
 
 
 def test_a_grouped_task_keeps_its_groups_whole():
