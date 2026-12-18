@@ -35,7 +35,7 @@ FIVE_FOLDS = {"XGBoost", "Linear", "RandomForest", "ExtraTrees", "RealMLP", "Lig
 def test_a_machine_with_a_gpu_names_its_card_and_asks_for_its_whole_host():
     with pytest.raises(ValueError, match="names its accelerator"):
         Hardware(cpus=16, memory_gb=64, gpus=1)
-    assert RTX_PRO_6000.launch_flags() == "--cpus 48 --memory-gb 180 --gpus 1 --accelerator RTXPRO6000"
+    assert RTX_PRO_6000.launch_flags() == "--instance-type g4-standard-48 --gpus 1 --accelerator RTXPRO6000"
     machines = FirstRun.hardware()
     assert machines[("cpu", "default")].launch_flags() == "--instance-type t2d-standard-16"
     assert machines[("gpu", "large")] == machines[("gpu", "default")] == RTX_PRO_6000

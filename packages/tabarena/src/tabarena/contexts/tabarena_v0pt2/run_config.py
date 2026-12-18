@@ -171,10 +171,10 @@ T2D_STANDARD_16 = Hardware(cpus=16, memory_gb=64, instance_type="t2d-standard-16
 """16 physical cores (one per virtual CPU) and 64 GB."""
 T2D_STANDARD_32 = Hardware(cpus=32, memory_gb=128, instance_type="t2d-standard-32")
 """32 physical cores (one per virtual CPU) and 128 GB."""
-RTX_PRO_6000 = Hardware(cpus=48, memory_gb=180, gpus=1, accelerator="RTXPRO6000")
-"""One RTX PRO 6000 (96 GB) on its whole host: GCP serves one card only as ``g4-standard-48``, 48 virtual CPUs
-(24 physical cores) and 180 GB, whatever smaller minimums a launch names. The launch asks for that host, so the
-machine a record names is the one the item ran on."""
+RTX_PRO_6000 = Hardware(cpus=48, memory_gb=180, gpus=1, accelerator="RTXPRO6000", instance_type="g4-standard-48")
+"""One RTX PRO 6000 (96 GB) on its whole host, ``g4-standard-48``: 48 virtual CPUs (24 physical cores) and 180 GB.
+GCP serves one card only on this host, and the launch pins it by name, so the GPU runs stay on the machine the
+first runs used."""
 
 
 # ------------------------------------------------------------------------------------------------------- the run
