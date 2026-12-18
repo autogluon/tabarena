@@ -225,7 +225,7 @@ def test_features_on_a_backend_is_one_job_that_keeps_its_entries_in_the_store(fl
     RunStore.open(store).save_batch(flow.batch(flow.item(method="FlowToy")))
     sky = ["--backend", "skypilot", "--cpus", "8", "--dry-run", "--folder", str(launch)]
     assert main(["features", "--store", str(store), "--mirror", str(mirror), *sky]) == 0
-    (task_file,) = launch.glob("features-*.yaml")
+    (task_file,) = launch.glob("feat-*.yaml")
     task = yaml.safe_load(task_file.read_text())
     assert task["resources"] == {"use_spot": True, "cpus": "8+", "memory": "64+"}
     ran = f"-P -m tabflow features --store {store} --mirror {mirror} --backend local --keep"
@@ -651,7 +651,7 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
     args = ["certify", "--store", str(store), "--method", "TabICLv2"]
     sky = ["--backend", "skypilot", "--gpus", "1", "--on-demand", "--dry-run", "--folder", str(tmp_path / "launch")]
     assert main([*args, *sky]) == 0
-    (task_file,) = (tmp_path / "launch").glob("certify-*.yaml")
+    (task_file,) = (tmp_path / "launch").glob("cert-*.yaml")
     task = yaml.safe_load(task_file.read_text())
     assert task["resources"] == {"use_spot": False, "accelerators": {"L4": 1}, "cpus": "16+", "memory": "64+"}
     assert (
@@ -664,7 +664,7 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
     assert not (store / "launches").exists()  # a dry run starts nothing and records nothing
     # the card that is named is the card of the machine, and a card without a GPU is refused
     assert main([*args, *sky[:-1], str(tmp_path / "large"), "--accelerator", "RTXPRO6000"]) == 0
-    (task_file,) = (tmp_path / "large").glob("certify-*.yaml")
+    (task_file,) = (tmp_path / "large").glob("cert-*.yaml")
     assert yaml.safe_load(task_file.read_text())["resources"]["accelerators"] == {"RTXPRO6000": 1}
     no_gpu = ["--backend", "skypilot", "--dry-run", "--accelerator", "RTXPRO6000", "--folder", str(tmp_path / "no")]
     assert main([*args, *no_gpu]) == 2
@@ -697,7 +697,7 @@ def test_certify_sends_the_tasks_the_contamination_tier_probes_to_the_machine(tm
     assert mirrored.task("toy_c").spec.name == "toy_c"
     with pytest.raises(FileNotFoundError, match="a mirror holds the datasets that were copied to it"):
         mirrored.task("toy_b")
-    (task_file,) = launch.glob("certify-*.yaml")
+    (task_file,) = launch.glob("cert-*.yaml")
     command = yaml.safe_load(task_file.read_text())["run"].strip()
     assert command.endswith(
         f"--mirror {launch / 'mirror'} --tier contamination --config 0 --release {TOY_RELEASE} --datasets toy_a toy_c"

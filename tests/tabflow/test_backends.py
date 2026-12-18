@@ -17,7 +17,14 @@ from tabflow import (
     Launch,
     submit,
 )
-from tabflow.backends import card_problem, commands, render_skypilot, render_slurm, run_local_workers
+from tabflow.backends import (
+    SKY_NAME_LIMIT,
+    card_problem,
+    commands,
+    render_skypilot,
+    render_slurm,
+    run_local_workers,
+)
 
 
 def _launch(**changes) -> Launch:
@@ -227,3 +234,12 @@ def test_a_card_needs_kernels_of_its_generation_in_the_installed_torch(monkeypat
     # fork an item any more, as a worker cannot
     asks = "from tabflow.backends import torch_kernels as k; f = k(); assert f is None or (f[0] and all(a >= 30 for a in f[1] or ())), f"
     subprocess.run([sys.executable, "-P", "-c", asks], check=True)  # noqa: S603
+
+
+def test_a_skypilot_launch_name_leaves_room_for_the_job_id_in_the_cluster_name():
+    name = Launch(store="gs://b/r", mirror=None, backend="skypilot").name
+    assert len(f"{name}-12345678-a2c58dae") <= 35, "GCP's limit, past which SkyPilot cuts the job id away"
+    assert len(name) <= SKY_NAME_LIMIT
+    with pytest.raises(ValueError, match="share machines"):
+        _launch(backend="skypilot", name="tabflow-20261217-105109")
+    assert _launch(backend="slurm", name="tabflow-20261217-105109").name == "tabflow-20261217-105109"

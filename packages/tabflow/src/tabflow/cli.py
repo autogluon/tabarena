@@ -213,7 +213,7 @@ def _features(args: argparse.Namespace) -> int:
     if args.backend != "local":
         if _refused_card(args):
             return 2
-        name = time.strftime("features-%Y%m%d-%H%M%S")
+        name = time.strftime("feat-%m%d-%H%M%S")
 
         def command(mirror: str | None) -> list[str]:
             return ["features", "--store", args.store, "--mirror", str(mirror), "--backend", "local", "--keep"]
@@ -515,7 +515,7 @@ def _certify(args: argparse.Namespace) -> int:
                 store.storage.put(path, f"{CERTIFICATES}/{method}/{path.name}")
         return code
 
-    name = time.strftime("certify-%Y%m%d-%H%M%S")
+    name = time.strftime("cert-%m%d-%H%M%S")
     folder, mirror = args.folder or f"tabflow_launches/{name}", args.mirror
     if _refused_card(args):
         return 2

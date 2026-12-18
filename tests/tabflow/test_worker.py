@@ -27,10 +27,13 @@ from tabflow.worker import (
     check_gpus,
     fork_certified,
     has_scheduler_id,
+    hold_machine,
+    machine_lock_path,
     machine_profile,
     preload,
     same_worker,
     slurm_job_state,
+    wait_for_machine,
     worker_id,
 )
 from tests.tabflow.conftest import FAST
@@ -444,3 +447,27 @@ def test_what_a_worker_knows_about_itself_and_its_methods(flow, monkeypatch):
     assert worker_id(7) == "slurm-41_7#7"
     monkeypatch.setenv("SKYPILOT_TASK_ID", "sky-managed-1_job_2-0")
     assert worker_id() == "sky-managed-1_job_2-0#0"
+
+
+def test_a_second_worker_on_a_machine_takes_no_items_and_waits_for_the_first(flow, monkeypatch):
+    lock = flow.tmp / "machine.lock"
+    first, holder = hold_machine(lock, "sky-job_1-0#0")
+    assert first is not None and holder == "sky-job_1-0#0"
+    assert hold_machine(lock, "sky-job_2-0#0") == (None, "sky-job_1-0#0")
+
+    item = flow.item()
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    assert _work(flow, Queue(flow.store, flow.batch(item), owner="second"), machine_lock=lock, stop=stop) == 143
+    assert flow.store.status(item) == "missing"
+
+    threading.Timer(0.2, os.close, (first,)).start()
+    wait_for_machine(lock, threading.Event(), poll_s=0.05)
+    assert _work(flow, Queue(flow.store, flow.batch(item), owner="third"), machine_lock=lock) == 0
+    assert flow.store.status(item) == "done"
+    assert hold_machine(lock, "fourth")[0] is not None, "a worker lets go of the machine when it ends"
+
+    monkeypatch.delenv("SKYPILOT_TASK_ID", raising=False)
+    assert machine_lock_path() is None, "local and SLURM workers share machines on purpose"
+    monkeypatch.setenv("SKYPILOT_TASK_ID", "sky-managed-1_job_2-0")
+    assert machine_lock_path() is not None
