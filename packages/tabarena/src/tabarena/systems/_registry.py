@@ -68,7 +68,8 @@ def discover_systems() -> dict[str, SystemInfo]:
                     f"(from tabarena.systems.{name}.info::{attr_name})",
                 )
             registry[key] = obj
-            _FOLDERS[key] = Path(info_module.__file__).parent
+            if getattr(info_module, "__file__", None):  # a module built in memory has no folder
+                _FOLDERS[key] = Path(info_module.__file__).parent
 
     _raise_if_all_skipped("tabarena.systems", skipped, registry)
     _REGISTRY = registry
