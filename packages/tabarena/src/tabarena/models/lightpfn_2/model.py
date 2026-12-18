@@ -7,6 +7,8 @@ from autogluon.core.constants import REGRESSION
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import ladder
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -137,9 +139,9 @@ class LightPFN2Model(AbstractTorchModel):
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the least
     #: reduction first: the contexts in host memory (no reduction), then also at most 200,000 context rows, the
     #: library's flat size that its automatic size raises to up to 500,000 rows on a large card.
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {HOST_CONTEXTS: True},
-        {HOST_CONTEXTS: True, "max_context": 200_000},
+        {"max_context": 200_000},
     )
     # The dummy fit builds the shared networks and their fp16 view; the Triton kernels compile in `warmup`.
     warmup_dummy_fit_kwargs: ClassVar[dict] = {"n_rows": 25_000}

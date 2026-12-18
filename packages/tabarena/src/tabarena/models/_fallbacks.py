@@ -1,11 +1,22 @@
-"""Compute reductions that a model's fallback steps set: fewer rows through the sampler, fewer columns in the model.
+"""What a model tries when it does not fit: its fallback steps, and the reductions the steps are made of.
 
-A model fits on all of its data first. Its fallback steps (``MethodSettings.fallbacks``) are the configs of the
-attempts after one that failed on memory or on time, the least reduction first, and they are the same for every
-dataset. :func:`row_cap` is a step's ``pipe.sampler`` key: the fit takes a stratified sample of the train rows
-(whole sampling units where the task names one), so a long table shrinks. :class:`ColumnCapMixin` gives a model
-the ``max_cols`` hyperparameter: a wider table keeps its columns of the highest univariate F-score on the rows the
-fit is given (each bag fold its own), and the query rows get the same columns, so a wide table shrinks.
+Every item first runs the method as its config states it, on all rows and columns. When that attempt runs out of
+memory or time (``RESOURCE_CAUSES``), the next attempt takes the model's first fallback step, and so on down the
+model's ladder, the way a practitioner who meets a table their model cannot fit tries less and less compute until
+it fits: fit the folds one after the other, then cap the hyperparameters that make a config expensive, then drop
+columns, then subsample rows. A model that fits every table never takes a step. The steps belong to the model and
+not to the dataset: the model class states them once (``fallbacks``, :attr:`MethodSettings.fallbacks`), the least
+reduction first, they are the same for every dataset, and each step engages only above a shape (a column cap
+leaves a narrower table as it is), so a table that fits keeps all of its data. The record of an attempt states the
+step it ran (``item.fallback``), and a new step is a new version of the method.
+
+:func:`ladder` writes the steps as what each one adds to the step before. The reductions, in the order a ladder
+takes them: :data:`SEQUENTIAL_FOLDS` fits the folds of a bag one after the other, so one copy of the data is in
+memory instead of one per fold (the last resort for a memory estimate that is still too low, see the
+benchmark-model skill); :class:`CapsMixin` gives a model the ``caps`` and ``floors`` hyperparameters, bounds that
+lower or raise only the configs past them; :class:`ColumnCapMixin` gives a model the ``max_cols`` hyperparameter,
+which fits a wider table on its columns of the highest univariate F-score; and :func:`row_cap` is a step's
+``pipe.sampler`` key, a stratified sample of the train rows (whole sampling units where the task names one).
 """
 
 from __future__ import annotations
@@ -39,6 +50,29 @@ def row_cap(max_rows: int, max_cells: int) -> dict[str, Any]:
     """
     params = {"max_rows": max_rows, "max_cells": max_cells, "min_rows": 1, "above_classes": None}
     return {"pipe.sampler": {"id": "stratified_subsample", "version": 1, "params": params}}
+
+
+def ladder(*steps: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """Fallback steps written as what each one adds to the step before.
+
+    Step ``k`` is steps ``1`` to ``k`` merged: a key a later step names replaces its value from an earlier step,
+    and ``caps`` and ``floors`` merge by hyperparameter, so a step that caps another hyperparameter keeps the
+    caps before it. A model whose later step drops a reduction of an earlier one states its steps whole instead.
+
+    Example:
+        ``ladder(SEQUENTIAL_FOLDS, {CAPS: {"max_depth": 7}}, row_cap(250_000, 500_000_000))`` fits the folds
+        in sequence, then also caps the depth at 7, then also fits on a sample of at most 250,000 rows.
+    """
+    out: list[dict[str, Any]] = []
+    current: dict[str, Any] = {}
+    for step in steps:
+        merged = {**current, **step}
+        for key in (CAPS, FLOORS):
+            if key in current and key in step:
+                merged[key] = {**current[key], **step[key]}
+        out.append(merged)
+        current = merged
+    return tuple(out)
 
 
 class ColumnCapMixin:

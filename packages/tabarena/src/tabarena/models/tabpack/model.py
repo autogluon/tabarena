@@ -11,7 +11,7 @@ import pandas as pd
 from autogluon.core.utils.exceptions import TimeLimitExceeded
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, ColumnCapMixin, row_cap
+from tabarena.models._fallbacks import MAX_COLS, ColumnCapMixin, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ class TabPackModel(ColumnCapMixin, AbstractTorchModel):
     #: 100M cells, then 2,000 columns, 100,000 rows and 40M cells. On the 96 GB card the fit ran out of memory on
     #: kdd_cup_09_appetency (33,333 x 12,696), numerai_v5_2_1m (1M x 2,377) and gse40279_methylation_age
     #: (506 x 473,035), and the prediction on sarcoma (134 x 25,817).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {MAX_COLS: 5_000, **row_cap(250_000, 100_000_000)},
         {MAX_COLS: 2_000, **row_cap(100_000, 40_000_000)},
     )
