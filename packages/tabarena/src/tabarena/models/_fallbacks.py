@@ -16,7 +16,8 @@ memory instead of one per fold (the last resort for a memory estimate that is st
 benchmark-model skill); :class:`CapsMixin` gives a model the ``caps`` and ``floors`` hyperparameters, bounds that
 lower or raise only the configs past them; :class:`ColumnCapMixin` gives a model the ``max_cols`` hyperparameter,
 which fits a wider table on its columns of the highest univariate F-score; and :func:`row_cap` is a step's
-``pipe.sampler`` key, a stratified sample of the train rows (whole sampling units where the task names one).
+``pipe.sampler`` key, a sample of the train rows within Data Foundry's draw that keeps whole groups and the
+newest rows of a temporal task.
 """
 
 from __future__ import annotations
@@ -43,13 +44,16 @@ _UNSET = object()
 
 
 def row_cap(max_rows: int, max_cells: int) -> dict[str, Any]:
-    """The config key that fits on at most ``max_rows`` rows and ``max_cells`` cells of the train side.
+    """The config key that fits the model on at most ``max_rows`` rows and ``max_cells`` cells of the train side.
 
     The cells count the feature columns of the task as it ships them. The value is the reference of the
     pipeline's ``stratified_subsample`` sampler, written out so that a model module does not import the pipeline.
+    The sample is drawn within the rows Data Foundry drew for the row budget, with the task's groups and time
+    kept: the feature steps are fitted on Data Foundry's rows and read the cache every method shares, and only
+    the model gets fewer.
     """
     params = {"max_rows": max_rows, "max_cells": max_cells, "min_rows": 1, "above_classes": None}
-    return {"pipe.sampler": {"id": "stratified_subsample", "version": 1, "params": params}}
+    return {"pipe.sampler": {"id": "stratified_subsample", "version": 2, "params": params}}
 
 
 def ladder(*steps: dict[str, Any]) -> tuple[dict[str, Any], ...]:
