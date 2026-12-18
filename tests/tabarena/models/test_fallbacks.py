@@ -11,6 +11,7 @@ from tabarena.models._fallbacks import (
     SEQUENTIAL_FOLDS,
     CapsMixin,
     ColumnCapMixin,
+    GpuFoldsMixin,
     ladder,
     row_cap,
 )
@@ -32,6 +33,14 @@ class _Records(AbstractModel):
 
 class _Capped(ColumnCapMixin, _Records):
     pass
+
+
+class _OnCard(ColumnCapMixin, GpuFoldsMixin, _Records):
+    """A GPU model whose host estimate counts its tensors: 1,000 bytes per cell."""
+
+    @classmethod
+    def _estimate_memory_usage_static(cls, *, X, **kwargs) -> int:
+        return 1_000 * X.shape[0] * X.shape[1]
 
 
 class _Bounded(CapsMixin, _Records):
@@ -78,6 +87,25 @@ def test_the_memory_estimate_counts_the_kept_columns(tmp_path):
         model.initialize(X=X, y=y)
 
     assert capped.estimate_memory_usage(X=X) < plain.estimate_memory_usage(X=X)
+
+
+def test_the_feature_metadata_names_the_kept_columns_after_a_capped_fit(tmp_path):
+    X, y = _data()
+    model = _Capped(path=str(tmp_path), name="capped", problem_type="regression", hyperparameters={MAX_COLS: 3})
+    model.fit(X=X, y=y)
+    assert model._feature_metadata.get_features() == ["c3", "c7", "c10"]
+
+
+def test_the_gpu_estimate_of_a_model_on_the_card_counts_the_kept_columns_and_never_skips_a_fit(tmp_path):
+    X, y = _data(n_cols=40)
+    static = {"X": X, "problem_type": "regression", "num_classes": 1}
+    assert _OnCard.can_estimate_gpu_memory_usage_static()
+    assert _OnCard.estimate_gpu_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == 1_000 * 200 * 4
+    assert _OnCard.estimate_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == 1_000 * 200 * 4
+    model = _OnCard(path=str(tmp_path), name="g", problem_type="regression", hyperparameters={MAX_COLS: 4})
+    model.initialize(X=X, y=y)
+    assert model.estimate_gpu_memory_usage(X=X) == 1_000 * 200 * 4
+    assert model.params_aux["max_gpu_memory_usage_ratio"] is None
 
 
 def _fit_params(tmp_path, hyperparameters: dict) -> dict:

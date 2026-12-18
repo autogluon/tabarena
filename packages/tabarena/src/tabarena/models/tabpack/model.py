@@ -323,8 +323,7 @@ class TabPackModel(ColumnCapMixin, AbstractTorchModel):
 
             cat_features = self._feature_metadata.get_features(valid_raw_types=["category"])
             cat_features += self._feature_metadata.get_features(required_special_types=["bool"])
-            # The feature metadata names every column of the task; a column cap (fallback steps) keeps fewer.
-            self._cat_features = [f for f in dict.fromkeys(cat_features) if f in X.columns]
+            self._cat_features = list(dict.fromkeys(cat_features))
             self._kept_categories = self._select_categories(X, max_total_categories)
             self._num_features = [f for f in X.columns if f not in self._cat_features]
             if self._num_features:

@@ -14,14 +14,14 @@ from typing import ClassVar
 import pandas as pd
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, GpuFoldsMixin, ladder, row_cap
 
 from ._internal.tabm_utils import get_tabm_auto_batch_size
 
 logger = logging.getLogger(__name__)
 
 
-class TabMModel(ColumnCapMixin, AbstractTorchModel):
+class TabMModel(ColumnCapMixin, GpuFoldsMixin, AbstractTorchModel):
     """TabM is an efficient ensemble of MLPs that is trained simultaneously with mostly shared parameters.
 
     TabM is one of the top performing methods overall on TabArena-v0.1: https://tabarena.ai
@@ -153,9 +153,7 @@ class TabMModel(ColumnCapMixin, AbstractTorchModel):
 
         if is_train:
             self._bool_to_cat = bool_to_cat
-            # The feature metadata names every column of the task; a column cap (fallback steps) keeps fewer.
-            bool_features = self._feature_metadata.get_features(required_special_types=["bool"])
-            self._features_bool = [f for f in bool_features if f in X.columns]
+            self._features_bool = self._feature_metadata.get_features(required_special_types=["bool"])
         if self._bool_to_cat and self._features_bool:
             # FIXME: Use CategoryFeatureGenerator? Or tell the model which is category
             X = X.copy(deep=True)
@@ -192,9 +190,12 @@ class TabMModel(ColumnCapMixin, AbstractTorchModel):
     ) -> int:
         """Heuristic estimate of the peak tensor footprint of a TabM fit.
 
-        Covers parameters + optimizer state + forward/backward activations. On GPU fits
-        these tensors live in VRAM, so benchmark runs pair this estimate with a VRAM-sized
-        memory budget (``fake_memory_for_estimates``) to cap parallel bagging folds by VRAM.
+        Covers parameters + optimizer state + forward/backward activations, plus a 5 GB margin. On GPU fits
+        these tensors live in VRAM, so the estimate is also the GPU estimate that places the folds of a bag
+        (:class:`GpuFoldsMixin`). On the split1 tables whose five parallel folds ran out of the 96 GB card, at
+        640,000 rows a fold, it comes to about 33 GB a fold for numerai_v5_2_1m (2,377 columns: two folds at
+        once) and 25 GB for maps_router_eta_1m (988 columns: three), and above the card for cooking_time_1m
+        and ieee_fraud_detection by the category levels their task specs count (one fold at a time).
         """
         if num_classes is None:
             num_classes = 1

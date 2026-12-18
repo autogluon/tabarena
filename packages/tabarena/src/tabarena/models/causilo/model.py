@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, ClassVar
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import ColumnCapMixin
 from tabarena.models._weights import SharedWeightsClassSettings
 
 if TYPE_CHECKING:
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class CausiloModelBase(AbstractTorchModel):
+class CausiloModelBase(ColumnCapMixin, AbstractTorchModel):
     """Pretrained tabular classification and regression by Nums AI Inc.
 
     Paper: Causilo Technical Report (https://arxiv.org/abs/2609.22866)
@@ -32,13 +33,11 @@ class CausiloModelBase(AbstractTorchModel):
     library has no time budget for prediction, whose cost grows with context rows times query rows
     (the out-of-fold predictions inside a bagged fit included).
 
-    Size caps of the wrapper, as hyperparameters named like LimiX-2's (``max_cols``, ``max_cells``). They
-    reduce the table a fit sees; TabArena's ``MethodSettings`` limits of the same kind skip a task instead.
-    A training table wider than ``max_cols`` keeps the columns with the highest univariate F-score on the
-    fitted rows, then a table above ``max_cells`` keeps a stratified sample of its rows. The query rows are
-    never dropped. Both are off by default: every item first fits on all of its data, and the caps come in
-    only through ``fallbacks``, the steps an attempt after a failure on memory or time runs at. The library
-    has no column cap, and above its GPU budget a fit fails instead of shrinking.
+    Size caps, as hyperparameters: a training table wider than ``max_cols`` keeps its columns of the highest
+    univariate F-score (:class:`ColumnCapMixin`), then a table above ``max_cells`` keeps a stratified sample of
+    its rows. The query rows are never dropped. Both are off by default: every item first fits on all of its
+    data, and the caps come in only through ``fallbacks``, the steps an attempt after a failure on memory or
+    time runs at. The library has no column cap, and above its GPU budget a fit fails instead of shrinking.
     """
 
     ag_key = "NOTSET"
@@ -80,7 +79,7 @@ class CausiloModelBase(AbstractTorchModel):
         params = self._get_model_params().copy()
         if self.fixed_random_state is not None:
             params[self.seed_name] = self.fixed_random_state
-        max_cols, max_cells = params.pop("max_cols", None), params.pop("max_cells", None)
+        max_cells = params.pop("max_cells", None)
         requested_device = params.pop("device", "auto")
         if requested_device == "cpu":
             device = "cpu"
@@ -100,12 +99,8 @@ class CausiloModelBase(AbstractTorchModel):
             self.model = cls(device=library_device, model_version=self.model_version, **params)
             self._prepare_estimator(self.model)
             seed = params.get(self.seed_name)
-            X, y = self._within_caps(
-                self.preprocess(X, is_train=True),
-                y,
-                max_cols=max_cols,
-                max_cells=max_cells,
-                seed=seed if isinstance(seed, int) else 0,
+            X, y = self._within_cells(
+                self.preprocess(X, is_train=True), y, max_cells=max_cells, seed=seed if isinstance(seed, int) else 0
             )
             self.model.fit(X, y)
         finally:
@@ -114,24 +109,18 @@ class CausiloModelBase(AbstractTorchModel):
     def _prepare_estimator(self, estimator) -> None:
         """Hook between constructing the library's estimator and fitting it."""
 
-    def _within_caps(
-        self, X: pd.DataFrame, y: pd.Series, *, max_cols: int | None, max_cells: int | None, seed: int
+    def _within_cells(
+        self, X: pd.DataFrame, y: pd.Series, *, max_cells: int | None, seed: int
     ) -> tuple[pd.DataFrame, pd.Series]:
-        """The training table within ``max_cols`` columns and ``max_cells`` cells; unchanged within both.
-
-        The columns go first (highest univariate F-score against the labels), then the rows (a stratified
-        sample for classification, a uniform one for regression). The kept columns are stored for predict.
+        """The training table within ``max_cells`` cells (a stratified sample of rows for classification, a
+        uniform one for regression); unchanged within it. ``X`` has the columns the column cap kept.
         """
-        from tabarena.utils.wrapper_utils import rows_within_budget, stratified_row_subsample, univariate_top_columns
+        from tabarena.utils.wrapper_utils import rows_within_budget, stratified_row_subsample
 
-        classification = self.problem_type != "regression"
-        n_rows, n_cols = X.shape
-        self._keep_cols = None
-        if max_cols is not None and n_cols > max_cols:
-            self._keep_cols = univariate_top_columns(X, y.to_numpy(), max_cols, classification=classification)
-            X = X[self._keep_cols]
+        n_rows, n_cols = len(X), self._cols_before_cap or X.shape[1]
         n_keep = n_rows if max_cells is None else rows_within_budget(n_rows, X.shape[1], max_cells)
         if n_keep < n_rows:
+            classification = self.problem_type != "regression"
             keep = stratified_row_subsample(y.to_numpy(), n_keep, classification=classification, seed=seed)
             X, y = X.iloc[keep], y.iloc[keep]
         self._size_caps = {"rows": [n_rows, len(X)], "features": [n_cols, X.shape[1]]}
@@ -139,7 +128,7 @@ class CausiloModelBase(AbstractTorchModel):
             logger.log(
                 20,
                 f"\t{self.ag_name}: training table {n_rows} x {n_cols} cut to {len(X)} x {X.shape[1]} "
-                f"(max_cols={max_cols}, max_cells={max_cells}).",
+                f"(max_cols={self._max_cols()}, max_cells={max_cells}).",
             )
         return X, y
 
@@ -148,9 +137,6 @@ class CausiloModelBase(AbstractTorchModel):
         import torch
 
         X = self.preprocess(X, **kwargs)
-        keep = getattr(self, "_keep_cols", None)
-        if keep is not None:
-            X = X[keep]
         previous_threads = torch.get_num_threads()
         try:
             torch.set_num_threads(self._inference_threads)
