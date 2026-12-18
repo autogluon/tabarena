@@ -265,6 +265,11 @@ tababax = [
 # runs on a CUDA GPU only. It requires Python >= 3.12, so the extra stays out of `extended` and `all`.
 firepfn = ["FirePFN==0.0.3"]
 
+# AutoPrognosis CPU classification system. Keep in sync with systems/autoprognosis/info.py.
+autoprognosis = [
+  "autoprognosis-icml[full] @ git+https://github.com/ahmedmalaa/AutoPrognosis.git@df7dd964e6a12743d1219e501d41bef7f2d4fa3b",
+]
+
 # hyperbox: pure-Rust CPU GBDT system; keep in sync with `pip_extra` in systems/hyperbox/info.py.
 hyperbox = ["hyperbox-gbdt==0.1.3"]
 
