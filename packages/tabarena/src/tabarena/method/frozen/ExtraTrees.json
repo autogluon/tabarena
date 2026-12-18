@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "6b08a2486b0930c2",
+   "fingerprint": "ee41658be835445f",
    "frozen": {
     "configs": {
      "count": 25,
@@ -127,7 +127,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -158,8 +158,8 @@
      "weights": []
     }
    },
-   "frozen_on": "2026-12-17",
-   "note": "classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203)",
+   "frozen_on": "2026-12-18",
+   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203)",
    "version": "1"
   }
  ]

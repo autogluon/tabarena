@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "9a1b4f41926aedb4",
+   "fingerprint": "3e8d9ccb25bcd91d",
    "frozen": {
     "configs": {
      "count": 2,
@@ -56,7 +56,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -83,7 +83,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "The settings as TabArena-v0.2 starts with them.",
+   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds",
    "version": "1"
   }
  ]
