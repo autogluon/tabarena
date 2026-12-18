@@ -395,6 +395,7 @@ class TabArenaV0pt2Context:
         apart = scored_other_rows(store, evaluated, datasets=set(cells.dataset))
         if apart:
             raise ValueError("The methods of an evaluation are scored on the same test rows:\n  " + first_apart(apart))
+        self._check_references(store, evaluated, set(cells.dataset), tuning=ks is not None)
         frames = [
             self.entries(store, method, subset=subset, workers=workers, ks=ks)
             for method, state in states.items()
@@ -404,6 +405,45 @@ class TabArenaV0pt2Context:
         at = pd.MultiIndex.from_frame(entries[["dataset", "fold"]])
         entries = entries[at.isin(pd.MultiIndex.from_frame(cells[["dataset", "fold"]]))]
         return evaluate(entries, states, cells, settings)
+
+    def _check_references(
+        self, store: ResultStore, methods: Sequence[str], datasets: set[str], *, tuning: bool
+    ) -> None:
+        """Fail before any entry is computed when the store lacks a reference file that a tuned entry reads.
+
+        A default entry is the score its record states. The tuned and ensembled entries of a method with more
+        than one config, and every tuning trajectory, score the predictions of several configs against the
+        labels of the split, which the reference files hold.
+
+        Raises:
+            FileNotFoundError: The store does not hold the reference file of a split such an entry scores.
+        """
+        import pandas as pd
+
+        splits = set()
+        for method in methods:
+            if not tuning and self.configs_of(method) < 2:
+                continue
+            frame = store.records(method, governs=True, status="ok")
+            frame = frame[frame.dataset.isin(datasets)]
+            splits |= {
+                (
+                    self.release if pd.isna(r.release) else str(r.release),
+                    r.dataset,
+                    r.fit_key,
+                    int(r.repeat),
+                    int(r.fold),
+                )
+                for r in frame.itertuples(index=False)
+            }
+        missing = store.missing_references(splits)
+        if missing:
+            raise FileNotFoundError(
+                f"The store holds no reference file for {len(missing):,} of the {len(splits):,} splits the tuned "
+                f"entries score, the first {missing[0]}. An upload writes the ones of its splits; for results "
+                "uploaded without them, write them with tabarena.store.write_references(<release>, <folder>) into "
+                "a folder store, or upload them to a bucket with tabarena.store.r2.upload_references."
+            )
 
     def website_leaderboard(
         self, store: ResultStore, evaluation: Evaluation, view: str = "headline", **options: Any

@@ -596,6 +596,14 @@ split and method), the `tuning-impact-elo*` bar plots,
 improvability against train and inference time; the new model carries a boxed label in each) and the
 two `pareto_front_explorer*.html` pages. The log ends with `Position of this run's methods`.
 
+A TabArena-v0.2 run is evaluated from a result store: `tabarena.store.pack` per method, `upload` into
+R2 or into a folder (`folder_bucket`), then `TabArenaV0pt2Context.evaluate`. The tuned and ensembled
+entries of a method with more than one config score against the reference file of each split (its
+labels and role columns), so the store has to hold them. `upload` writes the ones of the splits it
+uploads, and the evaluation stops before it computes anything when one is missing, naming the first.
+For results uploaded with `references=False`, write them with
+`tabarena.store.write_references(<release>, <folder>)` into the folder store first.
+
 Report to the maintainer, in this order:
 
 1. Where the new model landed: one line per subset from the position block (position out of N,
