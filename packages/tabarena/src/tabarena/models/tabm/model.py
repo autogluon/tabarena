@@ -153,9 +153,9 @@ class TabMModel(ColumnCapMixin, AbstractTorchModel):
 
         if is_train:
             self._bool_to_cat = bool_to_cat
-            self._features_bool = self._feature_metadata.get_features(
-                required_special_types=["bool"],
-            )
+            # The feature metadata names every column of the task; a column cap (fallback steps) keeps fewer.
+            bool_features = self._feature_metadata.get_features(required_special_types=["bool"])
+            self._features_bool = [f for f in bool_features if f in X.columns]
         if self._bool_to_cat and self._features_bool:
             # FIXME: Use CategoryFeatureGenerator? Or tell the model which is category
             X = X.copy(deep=True)
