@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from tabarena.models._method_metadata import MethodMetadata, ModelDescriptor
 from tabarena.models._model_info import ModelInfo
-from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular
+from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular, gen_exaone_tabular_v15
 from tabarena.models.exaone_tabular.model import EXAONETabularModel
+from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15Model
 
 #: Intrinsic facts shared by every run of the model (the BeyondArena entries build on it).
 exaone_tabular_descriptor = ModelDescriptor(
@@ -62,6 +63,8 @@ exaone_tabular_new_method_metadata = MethodMetadata.config(
 
 
 exaone_tabular_info = ModelInfo(
+    # The original weights and the v1.5 weights require incompatible versions of the package.
+    superseded=True,
     model_cls=EXAONETabularModel,
     search_space=gen_exaone_tabular,
     method_metadata=exaone_tabular_new_method_metadata,
@@ -69,4 +72,39 @@ exaone_tabular_info = ModelInfo(
         "exaonetabular @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@8638e07d09fad154249bd75ba4786181491f7025",
     ),
     prefetch_weights=EXAONETabularModel.prefetch_weights,
+)
+
+EXAONE_V15_PIP_EXTRA = (
+    "exaonetabular[kernels] @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@4e9b5fba73cf1bd3832cb93a9552b46a3448921a",
+)
+
+exaone_tabular_v15_descriptor = ModelDescriptor(
+    display_name="EXAONE-Tabular-1.5",
+    compute="gpu",
+    is_bag=False,
+    reference_url="https://github.com/LGAI-Research/EXAONE-Tabular",
+    organization="LG AI Research",
+    commercial_use=False,
+    license="EXAONE AI Model License 1.2 - NC",
+)
+
+exaone_tabular_v15_method_metadata = exaone_tabular_v15_descriptor.method_metadata(
+    method="EXAONE-Tabular-1.5",
+    ag_key=EXAONETabularV15Model.ag_key,
+    config_default="EXAONE-Tabular-1.5_c1_default_BAG_L1",
+    can_hpo=False,
+    date="2026-12-18",
+    verified=True,
+    cache_type="r2",
+    validation_protocol="8x1",
+    suite="tabarena-2026-12-18",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
+)
+
+exaone_tabular_v15_info = ModelInfo(
+    model_cls=EXAONETabularV15Model,
+    search_space=gen_exaone_tabular_v15,
+    method_metadata=exaone_tabular_v15_method_metadata,
+    pip_extra=EXAONE_V15_PIP_EXTRA,
+    prefetch_weights=EXAONETabularV15Model.prefetch_weights,
 )
