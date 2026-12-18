@@ -11,7 +11,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "05b568290ab3b899",
+   "fingerprint": "1b358c8e412e073f",
    "frozen": {
     "configs": {
      "count": 2,
@@ -133,7 +133,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
