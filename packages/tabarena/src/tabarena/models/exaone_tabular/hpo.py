@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tabarena.models.exaone_tabular.model import EXAONETabularModel
-from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15FastModel, EXAONETabularV15Model
+from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15Model
 from tabarena.utils.config_utils import ConfigGenerator
 
 gen_exaone_tabular = ConfigGenerator(
@@ -18,13 +18,6 @@ def default_v15_config() -> dict:
 
 gen_exaone_tabular_v15 = ConfigGenerator(
     model_cls=EXAONETabularV15Model,
-    search_space={},
-    manual_configs=[default_v15_config()],
-)
-
-
-gen_exaone_tabular_v15_fast = ConfigGenerator(
-    model_cls=EXAONETabularV15FastModel,
     search_space={},
     manual_configs=[default_v15_config()],
 )

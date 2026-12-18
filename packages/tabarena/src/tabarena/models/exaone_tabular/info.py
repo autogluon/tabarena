@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from tabarena.models._method_metadata import MethodMetadata, ModelDescriptor
 from tabarena.models._model_info import ModelInfo
-from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular, gen_exaone_tabular_v15, gen_exaone_tabular_v15_fast
+from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular, gen_exaone_tabular_v15
 from tabarena.models.exaone_tabular.model import EXAONETabularModel
-from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15FastModel, EXAONETabularV15Model
+from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15Model
 
 #: Intrinsic facts shared by every run of the model (the BeyondArena entries build on it).
 exaone_tabular_descriptor = ModelDescriptor(
@@ -74,7 +74,6 @@ exaone_tabular_info = ModelInfo(
     prefetch_weights=EXAONETabularModel.prefetch_weights,
 )
 
-# The Base and Fast presets use the same inference package.
 EXAONE_V15_PIP_EXTRA = (
     "exaonetabular[kernels] @ git+https://github.com/LGAI-Research/EXAONE-Tabular.git@4e9b5fba73cf1bd3832cb93a9552b46a3448921a",
 )
@@ -102,20 +101,4 @@ exaone_tabular_v15_info = ModelInfo(
     method_metadata=exaone_tabular_v15_method_metadata,
     pip_extra=EXAONE_V15_PIP_EXTRA,
     prefetch_weights=EXAONETabularV15Model.prefetch_weights,
-)
-
-exaone_tabular_v15_fast_method_metadata = exaone_tabular_v15_descriptor.method_metadata(
-    method="EXAONE-Tabular-1.5-Fast",
-    display_name="EXAONE-Tabular-1.5-Fast",
-    ag_key=EXAONETabularV15FastModel.ag_key,
-    can_hpo=False,
-    verified=False,
-)
-
-exaone_tabular_v15_fast_info = ModelInfo(
-    model_cls=EXAONETabularV15FastModel,
-    search_space=gen_exaone_tabular_v15_fast,
-    method_metadata=exaone_tabular_v15_fast_method_metadata,
-    pip_extra=EXAONE_V15_PIP_EXTRA,
-    prefetch_weights=EXAONETabularV15FastModel.prefetch_weights,
 )

@@ -1,4 +1,4 @@
-"""Checks specific to the EXAONE Tabular 1.5 and Fast wrappers."""
+"""Checks specific to the EXAONE Tabular 1.5 wrapper."""
 
 from __future__ import annotations
 
@@ -12,23 +12,16 @@ import pandas as pd
 import pytest
 
 from tabarena.models.exaone_tabular import model_v15
-from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular_v15, gen_exaone_tabular_v15_fast
-from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15FastModel, EXAONETabularV15Model
+from tabarena.models.exaone_tabular.hpo import gen_exaone_tabular_v15
+from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15Model
 
 MODELS = pytest.mark.parametrize(
     ("model_cls", "config"),
     [
         (EXAONETabularV15Model, gen_exaone_tabular_v15.manual_configs[0]),
-        (EXAONETabularV15FastModel, gen_exaone_tabular_v15_fast.manual_configs[0]),
     ],
-    ids=["base", "fast"],
+    ids=["base"],
 )
-
-
-def test_class_settings_are_independent():
-    base = EXAONETabularV15Model.get_class_settings()
-    fast = EXAONETabularV15FastModel.get_class_settings()
-    assert base is not fast
 
 
 @MODELS
@@ -185,9 +178,7 @@ def test_batch_independence(model_cls, config, problem_type, fp32, monkeypatch):
         assert diffs[key] <= (1e-5 if fp32 else 0.003), result
 
 
-@pytest.mark.parametrize(
-    ("model_cls", "suffix"), [(EXAONETabularV15Model, "default"), (EXAONETabularV15FastModel, "fast")]
-)
+@pytest.mark.parametrize(("model_cls", "suffix"), [(EXAONETabularV15Model, "default")])
 def test_prefetch_pinned_checkpoints(model_cls, suffix, tmp_path, monkeypatch):
     from huggingface_hub.errors import LocalEntryNotFoundError
 

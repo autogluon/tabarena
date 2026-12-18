@@ -28,16 +28,6 @@ _CHECKPOINTS = {
             "cd15ab02de48ec26d33ba4ed50b970b01f95dd7ad3c90f755a093dc0ef7f7834",
         ),
     },
-    "fast": {
-        "classification": (
-            "v1.5/exaone-tabular-classifier-v1.5_fast.safetensors",
-            "3021e2b234eea5e58ae7c75ff7af76bbb142d6a041654b390a80c8bba981060e",
-        ),
-        "regression": (
-            "v1.5/exaone-tabular-regressor-v1.5_fast.safetensors",
-            "69735c81f5fbb2f8ef021c3261a8ab03318deb923a6d085a3e8813af3f5c3800",
-        ),
-    },
 }
 
 
@@ -302,14 +292,3 @@ class EXAONETabularV15Model(AbstractTorchModel):
             self._shared_state = state["_shared_state"]
         self.device = device
         self._prepared = None
-
-
-class EXAONETabularV15FastModel(EXAONETabularV15Model):
-    """EXAONE Tabular 1.5 Fast uses one robust-scaled member for both folds and refit."""
-
-    ag_key = "TA-EXAONE-TABULAR-1.5-FAST"
-    ag_name = "TA-EXAONE-Tabular-1.5-Fast"
-    preset = "fast"
-    hub_weights = _hub_weights(preset)
-    default_ensemble: ClassVar[dict] = {"n_members": 1, "n_groups": 1}
-    cheap_hyperparameters: ClassVar[dict] = {**default_ensemble, "adaptive_ensemble": False, "keep_context": False}

@@ -129,7 +129,6 @@ SMOKE_OVERRIDES: dict[str, ModelSmokeTest] = {
     # These CUDA-only models use FP16. Batch-size changes exceed FitHelper's 1e-5
     # tolerance. The same probes pass in FP32. The model tests check both paths.
     "EXAONE-Tabular-1.5": ModelSmokeTest(verify_single_prediction_equivalent_to_multi=False),
-    "EXAONE-Tabular-1.5-Fast": ModelSmokeTest(verify_single_prediction_equivalent_to_multi=False),
     "EXAONE-Tabular": ModelSmokeTest({"ensemble_count": 1}),
     # Default n_estimators=8 forward passes through the foundation model per fold (the wrapper
     # turns candidate enhancement off); drop to 1 for a fast smoke fit.
