@@ -54,7 +54,8 @@ def check_row_sampler(
     one that was taken, or every unit is small against the sample. Where only larger units were left out, the
     sample can be the only set of whole units that fits, and every seed then gives it. The rows Data Foundry
     drew are the same for every seed under any sampler: a sampler with a rule gives them on the tasks its rule
-    leaves alone (``StratifiedSubsample.above_classes``).
+    leaves alone (``StratifiedSubsample.above_classes``). A sampler that states ``within_draw`` returns rows of
+    the draw of Data Foundry only.
     """
     for rows, budget in cases:
 
@@ -68,6 +69,8 @@ def check_row_sampler(
         assert picked.min() >= 0, "positions lie inside the train side"
         assert picked.max() < n, "positions lie inside the train side"
         assert len(picked) <= cap, f"{len(picked)} rows for a row budget of {cap}"
+        if getattr(sampler, "within_draw", False):
+            assert np.isin(picked, np.asarray(rows.default_rows)).all(), "a draw within Data Foundry's is of its rows"
         _seeded(lambda: draw(1), "the sampler")
         sizes = taken = None
         if rows.sampling_unit is not None:

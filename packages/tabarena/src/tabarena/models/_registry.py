@@ -117,7 +117,8 @@ def discover_models() -> dict[str, ModelInfo]:
                     f"(from tabarena.models.{name}.info::{attr_name})",
                 )
             registry[key] = obj
-            _FOLDERS[key] = Path(info_module.__file__).parent
+            if getattr(info_module, "__file__", None):  # a module built in memory has no folder
+                _FOLDERS[key] = Path(info_module.__file__).parent
 
     _raise_if_all_skipped("tabarena.models", skipped, registry)
     _REGISTRY = registry

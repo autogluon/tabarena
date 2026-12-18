@@ -29,10 +29,12 @@ from tabarena.method.history import method_version
 from tabarena.method.weights import HUB_FOLDER, fetch_weights, pinned
 from tabarena.pipeline import (
     SAMPLE_BOUND,
+    ContainerSample,
     FeatureCache,
     build_dataset_entries,
     build_split_entries,
     check_validation,
+    feature_rows,
     hold_to_range,
     ref_of,
 )
@@ -116,11 +118,14 @@ def run_item(
                 if record.own_draw and len(rows) < len(index.default_rows):
                     record.size_rules.append(SAMPLE_BOUND)
             with record.timed("read"):
-                train = split.train(rows)
+                fit_rows, model_rows = feature_rows(pipe.sampler, rows, index.default_rows)
+                train = split.train(fit_rows)
                 release_read_memory()
             with record.timed("fit", limit=record.left("fit")):
                 with record.timed("features", limit=budget.limit("features")):
                     steps, train = pipe.features.fit_transform(train, cache=record.cache)
+                    if model_rows is not None:  # the steps are fitted on the draw of Data Foundry, the model on fewer
+                        train = train.take(model_rows)
                     record.features(steps)
                 with record.timed("model"):
                     fitted, _ = fit_on_opaque_rows(lambda handed: method.fit(handed, ctx=ctx), train, seeds.data)
@@ -310,10 +315,11 @@ def features_lacking(
     looks at the files of the mirror and computes no step, so it finds a step without an entry for the rows of
     an item: a cache that was not built or fetched for the batch, the entries of another version of the step,
     entries of the whole test side for a study that samples it, or entries of other train rows than the
-    sampler of the item's method draws (the rows the container gives, for a method with a size rule on a task
-    its rule samples). Both samples are drawn here as the run draws them, from the labels and the role keys of
-    the split, without a feature, in the context of this machine: a sampler that reads the cores, the memory
-    or the card of its context is not known here as its worker knows it. An entry for other parameters or
+    feature steps of the item's method are fitted on (the rows the container gives, for a method whose sampler
+    draws rows of its own and not within the draw of the container). Both samples are drawn here as the run
+    draws them, from the labels and the role keys of the split, without a feature, in the context of this
+    machine: a sampler that reads the cores, the memory or the card of its context is not known here as its
+    worker knows it. An entry for other parameters or
     other steps before it than the item asks for shows on the machine only. A value or
     row step has an entry only where it is the first to read every one of its columns
     (:meth:`~tabarena.pipeline.elements.features.FeatureSteps.dataset_cached`), and is looked at only there. A split
@@ -420,14 +426,17 @@ def _sampler_context(seeds: Seeds, machine: Machine, scratch: Path, task: Task) 
 
 
 def _fit_rows_hash(sampler: Callable, index: TrainIndex, task: Task, seeds: Seeds, ctx: FitContext) -> tuple[str, bool]:
-    """The hash that names the train rows a sampler draws from an index in the feature cache, without reading them.
+    """The hash that names the train rows the feature steps of a fit are fitted on, without reading them.
 
-    A split hands a fit its rows in ascending row position, whatever the order a sampler gives them in.
+    They are the rows the sampler draws, or the draw of Data Foundry for a sampler that draws within it
+    (:func:`~tabarena.pipeline.feature_rows`). A split hands a fit its rows in ascending row position, whatever
+    the order a sampler gives them in.
 
     Returns:
         The hash, and whether the rows are a draw of the sampler's own and not the rows the container gives.
     """
-    rows = np.sort(np.asarray(sampler(index, budget=task.info.row_budget, seed=seeds.data, ctx=ctx)))
+    drawn = sampler(index, budget=task.info.row_budget, seed=seeds.data, ctx=ctx)
+    rows = np.sort(np.asarray(feature_rows(sampler, drawn, index.default_rows)[0]))
     return rows_hash(index.y.index[rows]), not np.array_equal(rows, np.sort(np.asarray(index.default_rows)))
 
 
@@ -452,9 +461,14 @@ def _split_cache(cache: FeatureCache, task: Task, item: WorkItem, data_seed: int
 
 
 def _steps_elements(pipe: Pipeline) -> str:
-    """The sampler and the feature steps of a pipeline, as one string."""
+    """The sampler and the feature steps of a pipeline, as one string.
+
+    A sampler that draws within the draw of Data Foundry fits the feature steps on that draw, as the default
+    sampler does, and is named as the default sampler: their notes and entries are the same.
+    """
     refs = pipe.refs()
-    return json.dumps([dataclasses.asdict(refs["sampler"]), dataclasses.asdict(refs["features"])], sort_keys=True)
+    sampler = ref_of(ContainerSample()) if getattr(pipe.sampler, "within_draw", False) else refs["sampler"]
+    return json.dumps([dataclasses.asdict(sampler), dataclasses.asdict(refs["features"])], sort_keys=True)
 
 
 def _steps_context(elements: str, data_seed: int) -> str:
@@ -507,11 +521,12 @@ def build_features(batch: WorkBatch, mirror: str | Path, *, say: Callable[[str],
     """Compute the feature cache entries the items of a batch can read and store them in ``<mirror>/features``.
 
     An entry is computed for every cached feature step, per task and outer split of the batch, on the rows the
-    sampler of the item draws and on the test rows it predicts: the whole test side, or the sample its plan
-    names. The data seed of a split is the same for every method and config, so methods
-    that share a sampler and the steps share the entries, and so does every later run of the same study. An
-    entry that exists is left as it is. An entry stores the seconds its step took here, which a run that reads
-    it counts on its clocks: build on the kind of machine the items run on (``tabflow features --backend``).
+    feature steps of the item are fitted on (:func:`~tabarena.pipeline.feature_rows`) and on the test rows it
+    predicts: the whole test side, or the sample its plan names. The data seed of a split is the same for every
+    method and config, so methods whose feature steps are fitted on the same rows share the entries, and so does
+    every later run of the same study. An entry that exists is left as it is. An entry stores the seconds its
+    step took here, which a run that reads it counts on its clocks: build on the kind of machine the items run on
+    (``tabflow features --backend``).
 
     Args:
         batch: The planned items.
@@ -560,7 +575,9 @@ def build_features(batch: WorkBatch, mirror: str | Path, *, say: Callable[[str],
         if "split" in scopes:
             split = task.split(item.repeat, item.fold)
             ctx = _sampler_context(seeds, machine, mirror, task)
-            rows = pipe.sampler(split.train_index(), budget=task.info.row_budget, seed=seeds.data, ctx=ctx)
+            index = split.train_index()
+            drawn = pipe.sampler(index, budget=task.info.row_budget, seed=seeds.data, ctx=ctx)
+            rows = feature_rows(pipe.sampler, drawn, index.default_rows)[0]
             context = _steps_context(elements, seeds.data)
             test_rows, bound = _test_sample(item, split, seeds.data, bound)
             test = split.test(test_rows)
