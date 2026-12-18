@@ -1,8 +1,9 @@
 """The settings of a method, frozen per version.
 
 A model or system class states the settings of its method as they are now, and a record stores the settings its
-run resolved. The code alone therefore loses what a method was before a change. A history file per method keeps
-it: one entry per version with what the method declares about its computation (:data:`COMPUTATION`), the
+run resolved. The code alone therefore loses what a method was before a change. A history per method keeps
+it, in the ``frozen.json`` of the model or system folder that registers the method (one file for every method of the
+folder, by name): one entry per version with what the method declares about its computation (:data:`COMPUTATION`), the
 pipeline elements, the default config and a hash of the config list the version was frozen with. The last entry
 is the current version, which every record of the method states. A declaration that differs from the last entry
 is a new version that nobody froze yet (:func:`stale`), and the test of the histories fails on it as a lock file
@@ -53,8 +54,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Any
 
+HISTORY_FILE = "frozen.json"
+"""The file of a model or system folder that holds the histories of the methods the folder registers, by name."""
 FOLDER = Path(__file__).parent / "frozen"
-"""The histories of the methods of TabArena's registries: ``<method>.json``."""
+"""Where the history of a method that no folder of TabArena's registries registers is kept: ``<method>.json``."""
 COMPUTATION = (
     "problem_types",
     "max_rows",
@@ -260,24 +263,64 @@ def fingerprint(what: dict) -> str:
     return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _home(name: str) -> Path | None:
+    """The folder of the model or system package that registers ``name``; ``None`` for a method of no registry."""
+    with contextlib.suppress(Exception):  # read for failure records too, whatever state the registries are in
+        from tabarena.models._registry import model_folder
+        from tabarena.systems._registry import system_folder
+
+        return model_folder(name) or system_folder(name)
+    return None
+
+
 def history_file(name: str, folder: str | Path | None = None) -> Path:
-    """The history file of the method ``name``, in ``folder`` or in :data:`FOLDER`; one file for every name of it."""
+    """The file that holds the history of the method ``name``; one for every name of it.
+
+    In ``folder``, a file of the method's own (``<method>.json``). Without one, the :data:`HISTORY_FILE` of the
+    model or system folder that registers the method, which holds the histories of every method of that folder,
+    or for a method that no folder registers a file of its own in :data:`FOLDER`.
+    """
     name = registry_name(name)
+    home = _home(name) if folder is None else None
+    if home is not None:
+        return home / HISTORY_FILE
     return Path(FOLDER if folder is None else folder) / f"{re.sub(r'[^A-Za-z0-9._+-]', '_', name)}.json"
+
+
+def _shared(file: Path) -> bool:
+    return file.name == HISTORY_FILE
+
+
+def _history_content(name: str, folder: str | Path | None = None) -> dict | None:
+    """The history of ``name`` as its file holds it (``method``, ``versions``, ``derived_from``); ``None`` without."""
+    file = history_file(name, folder)
+    if not file.exists():
+        return None
+    content = json.loads(file.read_text())
+    return content.get(registry_name(name)) if _shared(file) else content
+
+
+def _write_history(name: str, folder: str | Path | None, content: dict) -> None:
+    """Write the history of ``name``, keeping the other histories of a shared file."""
+    file = history_file(name, folder)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    if _shared(file):
+        whole = json.loads(file.read_text()) if file.exists() else {}
+        whole[registry_name(name)] = content
+        content = dict(sorted(whole.items()))
+    file.write_text(json.dumps(content, indent=1, sort_keys=True) + "\n")
 
 
 def read_history(name: str, folder: str | Path | None = None) -> list[Version]:
     """The versions of the method ``name``, oldest first; none for a method without a history."""
-    file = history_file(name, folder)
-    if not file.exists():
-        return []
-    return [Version(**entry) for entry in json.loads(file.read_text())["versions"]]
+    content = _history_content(name, folder)
+    return [] if content is None else [Version(**entry) for entry in content["versions"]]
 
 
 def derived_from(name: str, folder: str | Path | None = None) -> Origin | None:
     """The method that ``name`` was made from; ``None`` for a method that was not made from another."""
-    file = history_file(name, folder)
-    stated = json.loads(file.read_text()).get("derived_from") if file.exists() else None
+    content = _history_content(name, folder)
+    stated = content.get("derived_from") if content else None
     return Origin(**stated) if stated else None
 
 
@@ -310,7 +353,7 @@ def current_version(name: str, folder: str | Path | None = None) -> str:
 def method_version(name: str, settings: Any = None) -> str:
     """The version a record of the method ``name`` states.
 
-    The one its settings state, else the one its history in :data:`FOLDER` ends with. A record written without
+    The one its settings state, else the one its history (:func:`history_file`) ends with. A record written without
     the settings (a failure before the method was built) reads the history first, and the class of a method
     without one. Empty for a method that has neither.
     """
@@ -438,8 +481,7 @@ def freeze(
     versions, now = read_history(name, folder), frozen(name)
     if code_change and not note:
         raise FreezeRefusedError("A version for a change in the code needs a note of what changed.")
-    file = history_file(name, folder)
-    origin = json.loads(file.read_text()).get("derived_from") if file.exists() else None
+    origin = (_history_content(name, folder) or {}).get("derived_from")
     if derived_from is not None:
         parent = registry_name(derived_from)
         if versions:
@@ -472,11 +514,10 @@ def freeze(
     new = Version(version, today or time.strftime("%Y-%m-%d"), note, fingerprint(now), now, environment())
     if not write:
         return new
-    file.parent.mkdir(parents=True, exist_ok=True)
     content = {"method": registry_name(name), "versions": [dataclasses.asdict(v) for v in (*versions, new)]}
     if origin:
         content["derived_from"] = origin
-    file.write_text(json.dumps(content, indent=1, sort_keys=True) + "\n")
+    _write_history(name, folder, content)
     return new
 
 
