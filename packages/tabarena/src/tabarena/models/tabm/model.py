@@ -30,6 +30,7 @@ class TabMModel(AbstractTorchModel):
     License: Apache-2.0
     """
 
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
     ag_key = "TA-TABM"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabarena.models.tabm._internal._tabm_internal",)
     #: Knobs that make the warm-up's dummy fit cheap: training runs until early stopping (``n_epochs``

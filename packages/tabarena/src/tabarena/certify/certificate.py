@@ -8,6 +8,7 @@ again from what is installed, so a certificate holds exactly until one of them c
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import datetime
 import hashlib
@@ -23,17 +24,47 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from tabarena.method import method_entry, settings_of
 
-CERTIFY_VERSION = 2
+CERTIFY_VERSION = 3
 """Changes when the checks change what they accept, so every certificate is made again."""
 ENV_CERTIFICATES = "TABARENA_CERTIFICATES"
 """The folder certificates are kept in; ``<TabArena cache>/certificates`` when not set."""
-TIERS = ("fast", "large", "contamination")
+TIERS = ("fast", "contamination")
 PASSING = ("pass", "skip")
 """The statuses of a gate that let a method be scheduled."""
 
 
 def _sha256(path: str | Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    """The hash of a file; of a Python file, the hash of its code without comments and docstrings.
+
+    A change to a comment or a docstring leaves what the code computes as it was, so it keeps a certificate.
+    A file that does not parse is hashed as its bytes.
+    """
+    data = Path(path).read_bytes()
+    if str(path).endswith(".py"):
+        try:
+            tree = ast.parse(data)
+        except (SyntaxError, ValueError):
+            pass
+        else:
+            return hashlib.sha256(ast.dump(_without_docstrings(tree)).encode()).hexdigest()
+    return hashlib.sha256(data).hexdigest()
+
+
+def _without_docstrings(tree: ast.AST) -> ast.AST:
+    """``tree`` without its string statements: docstrings of modules, classes and functions, and the strings under
+    attributes that document them (ast keeps no comments).
+    """
+    for node in ast.walk(tree):
+        for name in ("body", "orelse", "finalbody"):
+            body = getattr(node, name, None)
+            if isinstance(body, list) and body and isinstance(body[0], ast.stmt):
+                kept = [stmt for stmt in body if not _is_string(stmt)]
+                setattr(node, name, kept or [ast.Pass()])
+    return tree
+
+
+def _is_string(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
 
 
 def _jsonable(value: Any) -> Any:
@@ -97,7 +128,7 @@ class CheckResult(BaseModel):
 
     name: str
     kind: Literal["gate", "property"]
-    tier: Literal["fast", "large", "contamination"]
+    tier: Literal["fast", "contamination"]
     status: Literal["pass", "fail", "skip", "error", "recorded"]
     value: Any = None
     detail: dict[str, Any] = Field(default_factory=dict)
@@ -122,7 +153,7 @@ class Certificate(BaseModel):
     """What the runs showed and no input states: the files a fit fetched with their sha256, the versions an API
     reported, the lock hash and the machine."""
     probe: dict[str, Any] = Field(default_factory=dict)
-    """How the checks ran the method: inner folds, budgets, the task of the large tier."""
+    """How the checks ran the method: inner folds, budgets and the release of the contamination tier."""
     created: str = ""
 
     def tiers(self) -> list[str]:

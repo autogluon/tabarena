@@ -19,6 +19,7 @@ from tabarena.store import (
     verify_remote,
     write_pointer,
 )
+from tabarena.store.pack import split_references
 from tabarena.store.r2 import copy_small_tiers, etag_of, put_same_or_absent, read_pointer
 
 from .helpers import ARENA, FakeS3
@@ -88,7 +89,9 @@ def test_an_upload_goes_to_a_new_prefix_and_becomes_live_after_the_check(hosted,
     }
     assert bucket.client.keys("results", "pointers/") == [f"pointers/{ARENA}/ToySystem/{layout.stamp(NOW)}.json"]
     small = [name for name in hosted.manifest["files"] if name.split("/")[0] in layout.SMALL_TIERS]
-    assert backup.client.keys("backup") == sorted(ref.key(name) for name in [*small, "manifest.json"])
+    references = [layout.reference_key(*split) for split in split_references(hosted.packed)]
+    assert references, "the splits' reference files go to both buckets"
+    assert backup.client.keys("backup") == sorted([*(ref.key(name) for name in [*small, "manifest.json"]), *references])
     assert not any("children/" in key for key in backup.client.keys("backup"))
 
     again = upload(hosted.packed, arena=ARENA, method="ToySystem", bucket=bucket, now=NOW + 60)

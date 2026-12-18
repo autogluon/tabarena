@@ -124,7 +124,7 @@ The interval is a bootstrap over tasks with 100 resamples and the seed 0
 
 with the best and the worst error of the task and seed. It is 0 for the best method and 1 for the worst,
 and 0 for every method of a task where all errors are equal. It depends on which methods are on the
-board: one very bad method compresses all the others towards 0.
+leaderboard: one very bad method compresses all the others towards 0.
 
 `bencheval.metrics.normalized_error_per_task` replaces the worst error by a baseline and is not a
 leaderboard column:

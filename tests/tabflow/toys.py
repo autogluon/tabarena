@@ -83,6 +83,15 @@ class ForkToy(FlowToy):
     )
 
 
+class FallbackToy(ForkToy):
+    """The same system with one fallback step, which an attempt after a failure on memory or time runs."""
+
+    settings: ClassVar[MethodSettings] = MethodSettings(
+        name="FallbackToy", pipeline=SYSTEM_PIPELINE, seed_param=None, fork_certified=True,
+        fallbacks=({"step": "smaller"},),
+    )  # fmt: skip
+
+
 def configs(pid_file: str = "") -> tuple[dict, ...]:
     """The configs of the toys by position."""
     return (
@@ -101,6 +110,7 @@ def register(pid_file: str = "") -> None:
     """Register both toys; ``pid_file`` is where an orphan's process id is written."""
     register_method(MethodEntry("FlowToy", FlowToy, configs(pid_file)), replace=True)
     register_method(MethodEntry("ForkToy", ForkToy, configs(pid_file)), replace=True)
+    register_method(MethodEntry("FallbackToy", FallbackToy, configs(pid_file)), replace=True)
 
 
 register(os.environ.get("TABFLOW_TEST_PID_FILE", ""))

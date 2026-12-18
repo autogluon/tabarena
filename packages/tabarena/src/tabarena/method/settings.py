@@ -55,9 +55,17 @@ except ImportError:  # an AutoGluon without ModelSpec: the same type, defined he
             return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
 
 
+RESOURCE_CAUSES = ("oom_host", "oom_gpu", "hard_kill_timeout", "predict_timeout", "graceful_time_limit")
+"""The exit causes of an attempt that ran out of memory or of time: the next attempt takes the method's next
+fallback step (:attr:`MethodSettings.fallbacks`)."""
 PIPE_PREFIX = "pipe."
-CONFIG_ELEMENTS = ("calibration", "decision")
-"""The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps."""
+SET_PREFIX = "set."
+SET_KEYS = ("parallel_folds",)
+"""The settings a config may change through ``set.`` keys. A fallback step fits the folds of a bag one after the
+other (``set.parallel_folds: False``), so one copy of the data is in memory at a time."""
+CONFIG_ELEMENTS = ("calibration", "decision", "sampler")
+"""The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps. A fallback step sets
+the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference)."""
 LIMITS = ("max_rows", "max_features", "max_cells", "max_classes")
 
 
@@ -68,7 +76,8 @@ class MethodSettings(ModelSpec):
     physical_cores_only: bool = True
     seed_param: str | None = "random_state"
     uses_sample_weight: bool = False
-    """Whether the fit takes a sample weight. Without it, the weighting element resamples the rows."""
+    """Whether the fit takes a sample weight. Without it, the weighting element resamples the rows. A model class
+    that takes them although AutoGluon does not know it states ``uses_sample_weight = True``."""
     concurrency: int = 1
     """API methods: calls the provider allows at once."""
     fit_metric: str | None = "task"
@@ -90,10 +99,20 @@ class MethodSettings(ModelSpec):
     """The Hub repositories the method reads, each at a commit. A run with a mirror reads these and nothing else
     from the Hub (:mod:`tabarena.method.weights`). A model class states them as ``hub_weights``: a tuple of
     :class:`HubWeights` or of dicts with their fields."""
+    needs_validation: bool = False
+    """Whether the fit splits its own validation rows off the training rows when it gets none, as a random hold-out
+    for early stopping does. Such a split ignores the task's groups and time, so the method never runs under
+    ``NoValidation``: its settings refuse that pipeline. A model class states it as ``needs_validation = True``."""
     state_growth: Literal["none", "rows"] = "none"
     """Whether the fitted state grows with the train rows: ``rows`` for a model that keeps them or grows a node
     per row (a forest, nearest neighbours, a model that predicts from its train rows in context)."""
     pipeline: Pipeline = DEFAULT_PIPELINE
+    fallbacks: tuple[dict, ...] = ()
+    """Less compute, in steps: config changes an attempt runs with after the attempt before it failed on memory or
+    on time (:data:`RESOURCE_CAUSES`). Every item runs the method as it is first; the attempt after such a failure
+    takes the next step, so a reduction only reaches the items that failed without it. A step is a whole set of
+    config keys (a context cap, fewer columns), and a later step states what it keeps of an earlier one. A model
+    class states them as ``fallbacks``."""
 
     def over_limits(self, *, rows: int, features: int, classes: int | None) -> list[str]:
         """The size limits a fit of this size breaks, as ``name: value > limit`` texts."""
@@ -131,6 +150,7 @@ AUTOGLUON_MODELS: dict[str, dict[str, Any]] = {
     "FASTAI": {"warmup_modules": ("fastai.tabular.all",), "cheap_hyperparameters": {"epochs": 2}},
     "EBM": {
         "uses_sample_weight": True,
+        "needs_validation": True,  # without bags interpret early-stops on a random 15% of the training rows
         "warmup_modules": ("interpret.glassbox",),
         "cheap_hyperparameters": {"max_rounds": 20},
     },
@@ -154,8 +174,20 @@ AUTOGLUON_MODELS: dict[str, dict[str, Any]] = {
 """The benchmark-only settings of the model classes AutoGluon owns, by ``ag_key``. A TabArena wrapper states its own."""
 
 
+UNREAD_AUTOGLUON_LIMITS = ("max_features",)
+"""Limits an AutoGluon model class states that the benchmark does not take over. A column limit there is stock
+AutoGluon's or an earlier guess, not measured on the benchmark, and it would only skip wide tasks. A method that
+fails on many columns states its own cap in its settings."""
+
+
 def _autogluon_facts(model_cls: type) -> dict[str, Any]:
-    """The facts of an AutoGluon model class, read where the class states them."""
+    """The facts of an AutoGluon model class, read where the class states them, without :data:`UNREAD_AUTOGLUON_LIMITS`."""
+    facts = _stated_autogluon_facts(model_cls)
+    return {**facts, **dict.fromkeys(set(UNREAD_AUTOGLUON_LIMITS) & set(facts))}
+
+
+def _stated_autogluon_facts(model_cls: type) -> dict[str, Any]:
+    """The facts of an AutoGluon model class as it states them."""
     if hasattr(model_cls, "get_ag_spec"):
         return model_cls.get_ag_spec().to_dict()
     bag = dict(model_cls._get_default_ag_args_ensemble()) if hasattr(model_cls, "_get_default_ag_args_ensemble") else {}
@@ -239,13 +271,21 @@ def class_settings(method_cls: type) -> MethodSettings:
     pipeline = declared_pipeline(method_cls)
     if pipeline is not None:
         extra["pipeline"] = pipeline
+    if _stated(method_cls, "needs_validation"):
+        extra["needs_validation"] = True
+    if _stated(method_cls, "uses_sample_weight"):
+        extra["uses_sample_weight"] = True
+    fallbacks = _stated(method_cls, "fallbacks")
+    if fallbacks:
+        extra["fallbacks"] = tuple(dict(step) for step in fallbacks)
     return MethodSettings(**{k: v for k, v in {**facts, **extra}.items() if k in known})
 
 
 def split_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A config as its hyperparameters and its ``pipe.`` keys (without the prefix)."""
+    """A config as its hyperparameters and its ``pipe.`` keys (without the prefix); ``set.`` keys are in neither."""
     pipe = {k[len(PIPE_PREFIX) :]: v for k, v in config.items() if isinstance(k, str) and k.startswith(PIPE_PREFIX)}
-    return {k: v for k, v in config.items() if not (isinstance(k, str) and k.startswith(PIPE_PREFIX))}, pipe
+    prefixes = (PIPE_PREFIX, SET_PREFIX)
+    return {k: v for k, v in config.items() if not (isinstance(k, str) and k.startswith(prefixes))}, pipe
 
 
 def _pipe_params(pipeline: Pipeline, pipe: dict[str, Any]) -> dict[str, Any]:
@@ -264,12 +304,25 @@ def _pipe_params(pipeline: Pipeline, pipe: dict[str, Any]) -> dict[str, Any]:
             target, path = getattr(pipeline, name), name
         else:
             raise ValueError(
-                f"pipe.{key}: a config sets feature steps ({', '.join(steps)}), calibration and decision only."
+                f"pipe.{key}: a config sets feature steps ({', '.join(steps)}), {', '.join(CONFIG_ELEMENTS)} only."
             )
         if field_name and (target is None or field_name not in {f.name for f in dataclasses.fields(target)}):
             raise ValueError(f"pipe.{key}: {type(target).__name__} has no parameter {field_name!r}.")
         out[f"{path}.{field_name}" if field_name else path] = value
     return out
+
+
+def fallback_config(settings: MethodSettings, config: dict[str, Any], level: int) -> dict[str, Any]:
+    """The config an attempt at fallback ``level`` runs: the config itself at 0, with the step ``level`` on top.
+
+    Raises:
+        ValueError: The method has fewer steps than ``level``.
+    """
+    if level == 0:
+        return dict(config)
+    if not 0 < level <= len(settings.fallbacks):
+        raise ValueError(f"Fallback step {level} of a method with {len(settings.fallbacks)} steps.")
+    return {**config, **settings.fallbacks[level - 1]}
 
 
 def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: dict | None = None) -> MethodSettings:
@@ -278,7 +331,8 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
     Args:
         method_cls: An AutoGluon model class or a system class.
         config: The config; its ``pipe.<step or element>.<field>`` keys set parameters of feature steps,
-            calibration and the decision rule.
+            calibration, the decision rule and the sampler, and its ``set.<setting>`` keys change the settings
+            of :data:`SET_KEYS`.
         study: An ablation override: a pipeline element name to an element, its reference, or ``None``.
 
     Raises:
@@ -296,6 +350,22 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
         if unknown:
             raise ValueError(f"A study replaces pipeline elements; {unknown} are none.")
         pipeline = pipeline.with_params(dict(study))
+    changed = {
+        k[len(SET_PREFIX) :]: v for k, v in (config or {}).items() if isinstance(k, str) and k.startswith(SET_PREFIX)
+    }
+    unknown = sorted(set(changed) - set(SET_KEYS))
+    if unknown:
+        raise ValueError(
+            f"A config changes the settings {list(SET_KEYS)} through set. keys; {unknown} are none of them."
+        )
+    if changed:
+        settings = dataclasses.replace(settings, **changed)
+    if settings.needs_validation and type(pipeline.validation).__name__ == "NoValidation":
+        raise ValueError(
+            f"{method_cls.__name__} splits its own validation rows off the training rows when it gets none, which "
+            "ignores the task's groups and time (`needs_validation`): run it with a validation element, such as "
+            "DefaultValidation."
+        )
     return dataclasses.replace(settings, pipeline=pipeline)
 
 

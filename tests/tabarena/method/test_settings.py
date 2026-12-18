@@ -42,3 +42,56 @@ def test_a_model_class_states_pipeline_elements_as_data_and_its_settings_hold_th
 
     with pytest.raises(ValueError, match="Both states `settings` and `pipeline_elements`"):
         class_settings(Both)
+
+
+def test_a_column_limit_of_autogluon_is_not_taken_over_and_one_the_method_states_is():
+    class Stock:
+        ag_key, ag_name = "STOCK", "Stock"
+
+        def __init__(self, problem_type: str):
+            pass
+
+        def _get_default_auxiliary_params(self) -> dict:
+            return {"max_rows": 10_000, "max_features": 500, "max_classes": 10}
+
+        def _get_tags(self) -> dict:
+            return {}
+
+    stock = class_settings(Stock)
+    assert stock.max_features is None, "a column limit of AutoGluon would only skip the wide tasks"
+    assert (stock.max_rows, stock.max_classes) == (10_000, 10)
+
+    class Measured:
+        settings = MethodSettings(key="MEASURED", max_features=2_000)
+
+    assert class_settings(Measured).max_features == 2_000
+
+
+def test_a_fallback_step_fits_on_fewer_rows_through_the_sampler_of_its_config():
+    from tabarena.method.settings import fallback_config
+
+    step = dataclasses.asdict(ref_of(StratifiedSubsample(max_rows=500_000, max_cells=1_000_000_000)))
+
+    class Capped:
+        ag_key, ag_name = "CAPPED", "Capped"
+        fallbacks = ({"pipe.sampler": step},)
+
+    config = fallback_config(class_settings(Capped), {"n_estimators": 10}, 1)
+    settings = settings_of(Capped, config)
+    assert settings.pipeline.sampler == StratifiedSubsample(max_rows=500_000, max_cells=1_000_000_000)
+    assert settings_of(Capped, {"n_estimators": 10}).pipeline.sampler == DEFAULT_PIPELINE.sampler
+
+
+def test_a_set_key_of_a_fallback_step_changes_the_settings_and_never_reaches_the_model():
+    from tabarena.method.settings import fallback_config, split_config
+
+    class Sequential:
+        ag_key, ag_name = "SEQUENTIAL", "Sequential"
+        fallbacks = ({"set.parallel_folds": False},)
+
+    config = fallback_config(class_settings(Sequential), {"n_estimators": 10}, 1)
+    assert settings_of(Sequential, config).parallel_folds is False
+    assert settings_of(Sequential, {"n_estimators": 10}).parallel_folds is True
+    assert split_config(config)[0] == {"n_estimators": 10}
+    with pytest.raises(ValueError, match="set. keys"):
+        settings_of(Sequential, {"set.gpus": 2})

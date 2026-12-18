@@ -21,9 +21,10 @@ import numpy as np
 from data_foundry.task import Predictions, RowScorer
 
 from tabarena.method import FitContext, build, method_entry, settings_of
-from tabarena.pipeline import check_validation, hold_to_range
+from tabarena.pipeline import check_validation, feature_rows, hold_to_range
 from tabarena.pipeline.element import ref_of
 from tabarena.run import Budget, RunEnv, RunRecord, Seeds, WorkItem, read_arrays, read_record, run_item
+from tabarena.run.row_ids import RowIds, fit_on_opaque_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -70,6 +71,10 @@ def distance(a: Predictions, b: Predictions) -> float:
 def moved(gap: float, noise: float = 0.0, *, floor: float = FLOAT_NOISE) -> bool:
     """Whether a distance is a change: above rounding and above the method's own noise."""
     return gap > max(floor, NOISE_FACTOR * noise)
+
+
+HUB_MIRROR_ENV = "TABARENA_CERTIFY_HUB"
+"""The Hub cache of a run mirror the probe runs read their declared weights from, when set."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -150,6 +155,8 @@ class Direct:
     post: Any
     ctx: FitContext
     seconds: float
+    train_ids: RowIds | None = None
+    """The ids the train rows were handed under; the task scorer's calls in the fit name these."""
 
     def predict(self, rows: np.ndarray | None = None, *, final: bool = False) -> Predictions:
         """The prediction of test rows (positions into the test side; all by default), raw or after the kept
@@ -164,6 +171,10 @@ class Direct:
                 if hasattr(getattr(test, f.name), "iloc") and len(getattr(test, f.name)) == len(test.X)
             }
             test = dataclasses.replace(test, **taken)
+        return self.predict_on(test, final=final)
+
+    def predict_on(self, test: TestData, *, final: bool = False) -> Predictions:
+        """The prediction of a test side the check made, such as the test rows with decoys among them."""
         raw = self.fitted.predict(self.steps.transform(test))
         return self.post.transform(raw) if final else raw
 
@@ -239,15 +250,24 @@ class Probe:
     def _env(self, tag: str) -> RunEnv:
         return RunEnv(out=self.folder / "runs" / tag, scratch=self.folder / "scratch", hub=self._hub())
 
+    def hub(self) -> Path | None:
+        """The Hub cache the runs read the method's declared weights from; ``None`` for a method that declares none."""
+        return self._hub()
+
     def _hub(self) -> Path | None:
-        """The Hub cache of the runs: the commits the method declares, fetched once, as ``prepare`` does for a run."""
+        """The Hub cache of the runs: the commits the method declares, fetched once, as ``prepare`` does for a run.
+
+        A run mirror's Hub cache (:data:`HUB_MIRROR_ENV`) is used when one is set, so a machine without access to a
+        gated repository reads the commits a launch shipped, as an item does.
+        """
         weights = self.own_settings.weights
         if not weights:
             return None
         from tabarena.method.weights import HUB_FOLDER, fetch_weights
 
-        fetch_weights(weights, self.folder / HUB_FOLDER)
-        return self.folder / HUB_FOLDER
+        hub = Path(os.environ.get(HUB_MIRROR_ENV) or self.folder / HUB_FOLDER)
+        fetch_weights(weights, hub)  # fetches only the commits the cache lacks
+        return hub
 
     def _outcome(self, item: WorkItem, env: RunEnv, record: RunRecord | None, started: float, **more: Any) -> Outcome:
         folder = env.item_dir(item.method, item.key)
@@ -324,6 +344,7 @@ class Probe:
         rows: Callable[[int], np.ndarray] | None = None,
         scorer_log: Path | None = None,
         seeds: Callable[[Seeds], Seeds] | None = None,
+        pipeline: dict | None = None,
     ) -> Direct:
         """Fit the config on a train side with the steps of a run, and keep the fitted object.
 
@@ -333,25 +354,51 @@ class Probe:
             rows: Given the number of sampled train rows, the positions to fit on; all of them by default.
             scorer_log: A file the task scorer writes its calls to.
             seeds: A change to the seeds the split derives.
+            pipeline: Pipeline elements the fit replaces, by element name, as a run's ``pipeline`` does.
         """
+        from tabarena.method.weights import pinned
+
+        with pinned(self.own_settings.weights, self._hub()):  # the declared weights, read as an item reads them
+            return self._fit(task, fold=fold, rows=rows, scorer_log=scorer_log, seeds=seeds, pipeline=pipeline)
+
+    def _fit(
+        self,
+        task: Task,
+        *,
+        fold: int,
+        rows: Callable[[int], np.ndarray] | None,
+        scorer_log: Path | None,
+        seeds: Callable[[Seeds], Seeds] | None,
+        pipeline: dict | None = None,
+    ) -> Direct:
         started = time.perf_counter()
         split = task.split(0, fold)
-        method = build(self.method, self.config, self.study())
+        study = {**(self.study() or {}), **(pipeline or {})} or None
+        method = build(self.method, self.config, study)
         pipe = method.settings.pipeline
         drawn = Seeds.derive(task.seed, 0, fold, self.config)
         drawn = drawn if seeds is None else seeds(drawn)
         method.warmup(task.info.problem_type)
         ctx = FitContext.local(drawn, time_limit=self.budget.fit_s, metric=task.info.metric)
-        picked = pipe.sampler(split.train_index(), budget=task.info.row_budget, seed=drawn.data, ctx=ctx)
-        train = split.train(picked)
-        if rows is not None:
+        index = split.train_index()
+        picked = pipe.sampler(index, budget=task.info.row_budget, seed=drawn.data, ctx=ctx)
+        fit_rows, model_rows = feature_rows(pipe.sampler, picked, index.default_rows)
+        train = split.train(fit_rows)
+        if rows is not None and model_rows is None:
             train = train.take(rows(len(train)))
+        elif rows is not None:
+            model_rows = model_rows[rows(len(model_rows))]
         steps, train = pipe.features.fit_transform(train)
+        if model_rows is not None:  # the steps are fitted on the draw of Data Foundry, the model on fewer rows
+            train = train.take(model_rows)
         seen = train
         if scorer_log is not None:  # the method's calls are counted; the post-processing below scores uncounted
             seen = dataclasses.replace(train, scorer=CountingScorer.around(train.scorer, scorer_log))
-        fitted = hold_to_range(method.fit(seen, ctx=ctx), train)
+        # as a run hands them: in a random order under ids (the counting scorer logs the ids)
+        fitted, ids = fit_on_opaque_rows(lambda handed: method.fit(handed, ctx=ctx), seen, drawn.data)
+        fitted = hold_to_range(fitted, train)
         check_validation(fitted.validation, train)
         post = pipe.fit_post(fitted.validation, train, seed=drawn.data)
         fitted.prepare_predict()
-        return Direct(method, train, split.test(), steps, fitted, post, ctx, time.perf_counter() - started)
+        seconds = time.perf_counter() - started
+        return Direct(method, train, split.test(), steps, fitted, post, ctx, seconds, train_ids=ids)

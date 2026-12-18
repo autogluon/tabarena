@@ -218,6 +218,10 @@ duplicate of themselves, and a `FAIL` names the kind of cause. A library with a 
 wrapped in its inductive one; one without an inductive mode stops the run until its authors add one
 (autogluon/tabarena#720). A pin bump that claims a fix gets the same tool and the full review again:
 LimiX `977c3de` fixed its preprocessing and still failed three probes through paths outside the diff.
+On a TabArena-v0.2 run the same rule holds per group: certify's `respects_groups` gate (part of the
+fast tier) fails a method whose predictions move with rows of other groups, with later rows under
+`past_rows`, with the row order or with the group names (add-model's `references/model_patterns.md`,
+item 6, the paragraph on grouped tasks).
 
 For a checkpoint whose training data is not purely synthetic, or one that replaces a checkpoint
 with a `leakage_evidence` entry, run `python -P -m tabarena.tools.audit_contamination --model <Method>`
@@ -457,6 +461,7 @@ and classify:
 | `LocalEntryNotFoundError`, `PretrainedWeightsUnavailableError`, `WeightsUnavailableError` | the job ran with `offline_weights` and a checkpoint was not in the shared cache | re-run `setup` (its head-node prefetch fills the cache) or set `offline_weights=False` on the plan for that run |
 | `##### item FAILED` lines with `##### bundle summary: ok=N failed=M` | one item of the bundle failed; the array task continues with its siblings and exits non-zero at the end | count the `results.pkl` files, not the task state: a `FAILED` task may have completed most of its items, and only the failed ones are missing |
 | a pool stuck below its size with workers in `STARTING` after their setup log ends `SUCCEEDED`, the controller log (`sky jobs pool logs --controller --no-follow --tail 300 <pool>`) repeating `Found 2 node(s) with the same cluster name tag`, `sky_progress.sh --pool <pool>` printing `DUPLICATE VM` | two workers share one GCP cluster name because the pool name is too long (Step 5); the prober fails on every pass and promotes no worker | do not delete one of the VMs, it may belong to the other worker; cancel the launch's worker jobs, take the pool down, re-run `setup` with a pool name of at most 22 characters and launch again (finished items stay cached) |
+| a tabflow worker job ending with exit code 4 and `already runs on this machine` in `sky jobs logs <id>`; before the guard, two heartbeat owners with the same `host` name and boot id at once | two managed jobs of one launch got the same cluster on GCP: SkyPilot cuts `<launch name>-<job id>` to 35 characters and a 2-character hash, so a launch name longer than 17 characters loses the job id (the same cause as the pool row above). The second worker shares the first one's memory, so an out-of-memory failure next to it is no evidence against the method. The second worker takes no items, waits until the first has ended, and ends | nothing for the job itself. Keep tabflow's default launch names (`tf-MMDD-HHMMSS`; `Launch` refuses a longer SkyPilot name), and rerun an out-of-memory failure that ran next to another worker before changing the method |
 | an item running far past a finished sibling's time, `#RECOVERIES > 0` for its job in `sky jobs queue --all`, `resuming own claim` in `sky jobs logs <id>` | the worker was replaced (a spot preemption, or a pool re-apply, see Step 5) and the item restarted from scratch; not a stall | nothing, apart from noting the restart in the log entry; compare the fit times of finished siblings before calling an item stuck |
 | `OSError: [Errno 28] No space left on device` in `save_child` / `save_pkl`, or a Ray `OutOfMemoryError` with one runner holding most of the node's RAM, on small tables too | the fitted model saves far larger than its cache: on an AutoGluon that pickled tensors, slices of one batched tensor each wrote the whole storage (FTFM, ftfm_21102026: 8x, 34 GB for a 22k-row table); with `model_tensors.pt`, a slice that keeps a much larger tensor alive. AutoGluon saves and sizes the model, so disk and RAM fill together | cancel the launch; on one VM, run a failed item and sample `df`, the item scratch (`du`) and the runner's RSS; compare the refit model's `model.pkl` and `model_tensors.pt` with the expected cache size (`python -P -m tabarena.tools.audit_pickle --model <Method>` in the run venv). Fix in the wrapper (copy such a slice into its own storage after `fit`, see add-model's "Context caches: only in the refit model"), rerun the failed tables on that VM, then relaunch the full run under a new `benchmark_name` |
 | `(raylet) Task run_bash_command_with_log_and_return_pid failed due to oom. There are infinite oom retries remaining` in `sky jobs logs <id>`, the node near 95% of its RAM, only on the largest tables, the item restarting from scratch every few minutes | the wrapper keeps a fitted state that grows with the training rows (a context or KV cache) inside `model.pkl`, and AutoGluon's pickled-size estimate and save copy it (Seldon on GiveMeSomeCredit, #701) | cancel the launch: the retries never end. Confirm with `python -P -m tabarena.tools.audit_pickle --model <Method>` in the run venv, make the state reach AutoGluon's `model_tensors.pt` (an AutoGluon that writes it, the state held as torch tensors), and rerun every item of the model, not only the failed ones: the copy also inflated the training time of every item that passed |
@@ -477,7 +482,7 @@ leaderboard with imputed cells for the new model is not a result to report: it i
 that still have to run. This holds for test and smoke runs without exception (no method is imputed
 there), and for a real run until the maintainer decides otherwise for a named item. The first
 smoke run of TabArena-v0.2 is the example of what not to do: 39 failed items were closed in the
-triage as `unfixable` by Claude, and two foundation models stood on top of a board with a third of
+triage as `unfixable` by Claude, and two foundation models stood on top of a leaderboard with a third of
 their cells imputed. Every one of those failures had a fix:
 
 | Failure | Fix |
@@ -532,6 +537,14 @@ split and method), the `tuning-impact-elo*` bar plots,
 `winrate_matrix.*` plus `winrate_explorer.html`, the four `pareto_front_*` figures (Elo and
 improvability against train and inference time; the new model carries a boxed label in each) and the
 two `pareto_front_explorer*.html` pages. The log ends with `Position of this run's methods`.
+
+A TabArena-v0.2 run is evaluated from a result store: `tabarena.store.pack` per method, `upload` into
+R2 or into a folder (`folder_bucket`), then `TabArenaV0pt2Context.evaluate`. The tuned and ensembled
+entries of a method with more than one config score against the reference file of each split (its
+labels and role columns), so the store has to hold them. `upload` writes the ones of the splits it
+uploads, and the evaluation stops before it computes anything when one is missing, naming the first.
+For results uploaded with `references=False`, write them with
+`tabarena.store.write_references(<release>, <folder>)` into the folder store first.
 
 Report to the maintainer, in this order:
 

@@ -16,7 +16,7 @@ from autogluon.core.utils.exceptions import TimeLimitExceeded
 from sklearn.linear_model import LogisticRegression, Ridge
 
 from tabarena.method import FitContext, settings_of
-from tabarena.method.autogluon import AutoGluonMethod
+from tabarena.method.autogluon import AutoGluonMethod, predict_limit_s
 from tabarena.pipeline import FeatureStep, element
 from tabarena.run import Seeds
 
@@ -25,7 +25,7 @@ class SpyModel(AbstractModel):
     """A linear model. Each fit writes one JSON file into the folder of the ``log`` hyperparameter.
 
     Hyperparameters: ``log`` (folder), ``sleep`` (seconds per fit), ``needs_s`` (a fit given less time raises
-    AutoGluon's time-limit error).
+    AutoGluon's time-limit error), ``mark`` (logged as it is).
     """
 
     ag_key = "SPY"
@@ -50,6 +50,8 @@ class SpyModel(AbstractModel):
             "val_rows": None if X_val is None else X_val.index.tolist(),
             "weights": None if sample_weight is None else np.asarray(sample_weight, dtype=float).tolist(),
             "seed": params.get("seed"),
+            "mark": params.get("mark"),
+            "predict_limit_s": predict_limit_s(self),
             "time_limit": time_limit,
             "val_score": val_score,
             "columns": list(features.columns),
@@ -109,7 +111,9 @@ class TargetMean(FeatureStep):
         return pd.DataFrame({"c_mean": encoded, "c_fit_rows": float(state["n"])}, index=X.index)
 
 
-def fit_method(model_cls, task, hyperparameters=None, *, study=None, time_limit=600.0, left=None, **changes):
+def fit_method(
+    model_cls, task, hyperparameters=None, *, study=None, time_limit=600.0, left=None, predict_s=None, **changes
+):
     """Fit one config of ``model_cls`` on split (0, 0) of ``task``; folds are fitted in this process by default.
 
     Returns:
@@ -123,6 +127,7 @@ def fit_method(model_cls, task, hyperparameters=None, *, study=None, time_limit=
     settings = settings.replace(**{"parallel_folds": False, **changes})
     method = AutoGluonMethod(model_cls, hyperparameters, settings=settings)
     ctx = FitContext.local(seeds, time_limit=time_limit)
-    if left is not None:
-        ctx = FitContext(**{**{f: getattr(ctx, f) for f in ctx.__dataclass_fields__}, "left": left})
+    if left is not None or predict_s is not None:
+        given = {"left": left, "predict_s": predict_s}
+        ctx = FitContext(**{f: getattr(ctx, f) if given.get(f) is None else given[f] for f in ctx.__dataclass_fields__})
     return split, train, seeds, method, method.fit(train, ctx=ctx)

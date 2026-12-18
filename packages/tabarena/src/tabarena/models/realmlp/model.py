@@ -265,15 +265,13 @@ class RealMLPModel(AbstractTorchModel):
                     valid_raw_types=["int", "float"],
                     invalid_special_types=["bool"],
                 )
-                self._features_to_keep = [
-                    f for f in self._feature_metadata.get_features() if f not in self._features_to_impute
-                ]
+                imputed = set(self._features_to_impute)
+                self._features_to_keep = [f for f in self._feature_metadata.get_features() if f not in imputed]
             if self._features_to_impute:
                 self._imputer = SimpleImputer(strategy="mean", add_indicator=True)
                 self._imputer.fit(X=X[self._features_to_impute])
-                self._indicator_columns = [
-                    c for c in self._imputer.get_feature_names_out() if c not in self._features_to_impute
-                ]
+                imputed = set(self._features_to_impute)
+                self._indicator_columns = [c for c in self._imputer.get_feature_names_out() if c not in imputed]
         if self._imputer is not None:
             X_impute = self._imputer.transform(X=X[self._features_to_impute])
             X_impute = pd.DataFrame(

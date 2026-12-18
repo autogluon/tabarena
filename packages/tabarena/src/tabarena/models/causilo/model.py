@@ -36,6 +36,8 @@ class CausiloModelBase(AbstractTorchModel):
     model_version: ClassVar[str] = "NOTSET"
     ag_priority = 65
     seed_name = "random_state"
+    #: A seed the library always gets in place of the run's; ``None`` passes the run's seed on.
+    fixed_random_state: ClassVar[int | None] = None
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_resources_physical_cores_only = True
     default_num_gpus = 1
@@ -55,6 +57,8 @@ class CausiloModelBase(AbstractTorchModel):
 
         # Context fitting has no iterative training, early stopping or validation split.
         params = self._get_model_params().copy()
+        if self.fixed_random_state is not None:
+            params[self.seed_name] = self.fixed_random_state
         requested_device = params.pop("device", "auto")
         if requested_device == "cpu":
             device = "cpu"
@@ -177,6 +181,9 @@ class CausiloModel(CausiloModelBase):
     ag_key = "TA-CAUSILO"
     ag_name = "Causilo"
     model_version: ClassVar[str] = "1.0"
+    #: Causilo 1.0 pins seed 42 for every fold and the refit model, as its hosted runs did, so a rerun reproduces
+    #: them.
+    fixed_random_state: ClassVar[int | None] = 42
     warmup_modules: ClassVar[tuple[str, ...]] = (
         "causilo",
         "causilo.serialization",

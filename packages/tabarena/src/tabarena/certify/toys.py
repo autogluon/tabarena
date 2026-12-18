@@ -176,7 +176,7 @@ def case_frames(seed: int = 5) -> dict[str, tuple[pd.DataFrame, str, dict[str, A
     """Frames for the element suites, by name: the frame, its problem type and the options of its task.
 
     They cover what a default element reads: a row budget, rare classes, groups with one label each, a time with
-    a gap, a time with units that the score counts once, training weights, text and a datetime column, a SMILES column, a raw mass spectrum, and groups whose
+    a gap, a time that dates the label (no row gets it at prediction), a time with units that the score counts once, training weights, text and a datetime column, a SMILES column, a raw mass spectrum, and groups whose
     rows a model may read when it predicts a row (all of them, or the ones up to the row's time).
     """
     from data_foundry.schema import RowBudget, SpecialFeature, SpectrumDetails
@@ -243,6 +243,11 @@ def case_frames(seed: int = 5) -> dict[str, tuple[pd.DataFrame, str, dict[str, A
         "regression": (toy_frame("regression", rows=1_200, seed=seed + 6), "regression", {}),
         "grouped": (grouped, "binary", {"group": GROUP, "group_labels": "per_group"}),
         "temporal": (temporal, "regression", {"time": TIME, "gap": 5, "gap_unit": "hours", "splits": temporal_splits}),
+        "label_time": (
+            temporal,
+            "regression",
+            {"time": TIME, "time_of": "label", "gap": 5, "gap_unit": "hours", "splits": temporal_splits},
+        ),
         "temporal_units": (
             cells,
             "regression",
@@ -263,6 +268,43 @@ def case_frames(seed: int = 5) -> dict[str, tuple[pd.DataFrame, str, dict[str, A
             {"group": GROUP, "group_time": STEP, "group_context": "past_rows", "splits": _group_splits(past[GROUP])},
         ),
     }
+
+
+GROUP_CONTEXTS = ("none", "all_rows", "past_rows")
+GROUP_CASES = (("none", 1), ("all_rows", 1), ("past_rows", 1), ("all_rows", 2))
+"""The grouped toys of certify: a grouping context and the number of group columns."""
+
+
+def grouped_case(
+    problem: str, context: str, *, columns: int = 1, rows: int = ROWS, size: int = 20, seed: int = 12
+) -> tuple[pd.DataFrame, dict]:
+    """A toy task whose groups carry signal, for a grouping context: the frame and the options of its task.
+
+    Each group has a level that moves the target. The column ``num_group`` holds the level plus noise, so the
+    mean over a group's rows tells the level better than one row does: a model that reads other rows has a
+    reason to, and the groups it may not read change its predictions when it does. Outer splits keep a group
+    on one side. Under ``past_rows`` the column ``step`` orders the rows of a group, two rows at each step (rows
+    at one step see each other). With ``columns=2`` a group is named by two columns, neither of which is a group
+    alone.
+    """
+    frame = toy_frame(problem, rows=rows, seed=seed)
+    rng = np.random.default_rng(seed + 1)
+    group = rng.permutation(rows) // size
+    level = rng.normal(size=rows // size + 1)[group]
+    frame["num_group"] = level + rng.normal(size=rows)
+    signal = frame["num_a"].to_numpy() + 1.5 * level + rng.normal(scale=0.3, size=rows)
+    frame[TARGET] = _target(signal, problem)
+    splits = _group_splits(pd.Series(group))
+    if columns == 2:
+        frame["group_a"], frame["group_b"] = group // 10, group % 10
+        on: Any = ["group_a", "group_b"]
+    else:
+        frame[GROUP], on = group, GROUP
+    roles: dict[str, Any] = {"group": on, "group_context": context, "splits": splits}
+    if context == "past_rows":
+        frame[STEP] = pd.Series(np.arange(rows)).groupby(group).cumcount().to_numpy() // 2
+        roles["group_time"] = STEP
+    return frame, roles
 
 
 def _group_splits(group: pd.Series, folds: int = FOLDS) -> list[tuple[np.ndarray, np.ndarray]]:

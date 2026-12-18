@@ -15,6 +15,8 @@ import pytest
 from tabarena.method import MethodEntry, MethodSettings, register_method
 from tabarena.method.history import (
     COMPUTATION,
+    FOLDER,
+    HISTORY_FILE,
     OPERATIONAL,
     _plain,
     current_version,
@@ -255,7 +257,11 @@ def test_settings_that_only_say_how_a_run_is_carried_out_are_no_new_version(tmp_
         parallel_folds=False,
     )
     assert stale("VersionedToy", tmp_path) is None
-    assert set(frozen("VersionedToy")["settings"]) == set(COMPUTATION)
+    # a method without fallback steps freezes what it froze before they existed
+    assert set(frozen("VersionedToy")["settings"]) == set(COMPUTATION) - {"fallbacks"}
+    _register(fallbacks=({"folds": 2},))
+    assert frozen("VersionedToy")["settings"]["fallbacks"] == [{"folds": 2}]
+    assert stale("VersionedToy", tmp_path) is not None, "a fallback step is a new version"
     # a new setting is sorted into one of the two before it can be forgotten
     stated = {field.name for field in dataclasses.fields(MethodSettings)}
     assert stated == {*COMPUTATION, *OPERATIONAL, "pipeline"}
@@ -402,8 +408,13 @@ def test_a_display_name_a_generator_name_and_a_name_of_no_registry_are_resolved(
     # two registry entries that one name builds share the history of the entry the run finds by that name
     assert registry_name("ModernNCA (CPU)") == registry_name("ModernNCA") == registry_name("ModernNCA_GPU")
     assert registry_name("ModernNCA_GPU") == "ModernNCA_GPU"
-    histories = {path.stem for path in history_file("LightGBM").parent.glob("*.json")}
-    assert histories == {history_file(name).stem for name in registry_methods()}  # no history that nothing reads
+    package = history_file("LightGBM").parents[2]
+    files = [*package.glob(f"models/*/{HISTORY_FILE}"), *package.glob(f"systems/*/{HISTORY_FILE}")]
+    histories = {name for file in files for name in json.loads(file.read_text())}
+    assert histories == set(registry_methods())  # no history that nothing reads
+    assert history_file("LightGBM") == package / "models" / "lightgbm" / HISTORY_FILE
+    assert history_file("AutoGluon") == package / "systems" / "autogluon" / HISTORY_FILE
+    assert not FOLDER.exists(), "every history of the registries lives in the folder of its model or system"
 
 
 def test_a_method_registered_under_a_name_of_the_registries_keeps_its_own_history(tmp_path):

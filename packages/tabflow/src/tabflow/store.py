@@ -18,12 +18,14 @@ the item's process lives, so a heartbeat that stopped without a record means the
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+import socket
 import tempfile
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -64,6 +66,19 @@ class ItemState:
     """The attempt from which the attempts that follow by themselves are counted: the attempt the item was
     planned as (a rerun of a run is planned as the attempt after its last one), or the one after the latest
     attempt that a person asked to run again."""
+
+
+@functools.cache
+def host() -> dict[str, str]:
+    """The machine a worker runs on: its host name and the id of its boot, which a heartbeat states.
+
+    Two workers whose heartbeats state the same host and boot shared one machine, and with it its memory.
+    """
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        boot = ""
+    return {"name": socket.gethostname(), "boot_id": boot}
 
 
 def base_key(item: WorkItem) -> str:
@@ -149,12 +164,12 @@ class RunStore:
 
     def claim(self, item: WorkItem, owner: str) -> bool:
         """Take an attempt that nobody has: ``True`` for the one worker that created its heartbeat."""
-        beat = {"time": self.now(), "owner": owner, "open": [], "claimed": True, "item": item.to_dict()}
+        beat = {"time": self.now(), "owner": owner, "host": host(), "open": [], "claimed": True, "item": item.to_dict()}
         return self.storage.create(self.key(item, HEARTBEAT_FILE), json.dumps(beat).encode())
 
     def beat(self, item: WorkItem, owner: str, child: dict[str, Any] | None = None) -> None:
         """Renew the heartbeat of a running attempt, with what the item's process last said about itself."""
-        beat = {**(child or {"open": [], "item": item.to_dict()}), "owner": owner}
+        beat = {**(child or {"open": [], "item": item.to_dict()}), "owner": owner, "host": host()}
         beat["child_time"], beat["time"] = beat.get("time"), self.now()
         self.storage.write(self.key(item, HEARTBEAT_FILE), json.dumps(beat, default=str).encode())
 
@@ -260,5 +275,6 @@ class RunStore:
             if record is not None and record.failure is not None:
                 failure = record.failure
                 asked = RERUN_FILE in names
+                item = replace(item, fallback=record.item.fallback)  # the step the attempt ran
                 return ItemState(item, "failed", failure.exit_cause, failure.signature, rerun=asked, since=since)
         return ItemState(item, self.status(item), since=since)

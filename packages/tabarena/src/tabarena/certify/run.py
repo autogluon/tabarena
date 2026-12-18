@@ -15,8 +15,6 @@ from tabarena.run import Budget, Machine, lock_hash
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from data_foundry.task import Task
-
     from tabarena.certify.checks import Result
 
 
@@ -47,9 +45,6 @@ def certify(
     inner_folds: int | None = 3,
     budget: Budget | None = None,
     fit_budget_s: float | None = None,
-    large_task: Task | None = None,
-    short_budget_s: float = 30.0,
-    limit_configs: Sequence[int] = (),
     release: str | None = None,
     release_store: str | None = None,
     datasets: Sequence[str] | None = None,
@@ -61,7 +56,7 @@ def certify(
 
     Args:
         method: The registered method.
-        tier: ``fast`` (toy tasks, minutes), ``large`` (the row budget and the declared limits) or
+        tier: ``fast`` (toy tasks, minutes) or
             ``contamination`` (the model on the test tables of a release under several column orders).
         config: The config the checks run.
         only: Names of the checks to run; every check of the tier when ``None``.
@@ -72,9 +67,6 @@ def certify(
             short for a system.
         fit_budget_s: The fit budget of a run, in place of the one in ``budget``. A system that needs longer
             than the default to give any prediction gets more here.
-        large_task: The task of the large tier; a toy with 20,000 rows when ``None``.
-        short_budget_s: The fit budget of the time-limit check.
-        limit_configs: Further configs the time-limit check runs, such as the extremes of the search space.
         release: The release the contamination tier probes, as ``name@version``.
         release_store: Where that release is read from; Data Foundry's default when ``None``.
         datasets: The tasks of the release the contamination tier probes; every plain one when ``None``.
@@ -99,9 +91,6 @@ def certify(
         probe = dataclasses.replace(probe, budget=dataclasses.replace(probe.budget, fit_s=fit_budget_s))
     session = Session(
         probe,
-        large_task=large_task,
-        short_budget_s=short_budget_s,
-        limit_configs=tuple(limit_configs),
         release=release,
         release_store=release_store,
         datasets=None if datasets is None else tuple(datasets),
@@ -130,9 +119,6 @@ def certify(
             "inner_folds": inner_folds,
             "study": probe.study(),
             "budget": dataclasses.asdict(probe.budget),
-            "large_task": None if tier != "large" else session.large().name,
-            "short_budget_s": short_budget_s,
-            "limit_configs": list(limit_configs),
             "release": release if tier == "contamination" else None,
         },
     )

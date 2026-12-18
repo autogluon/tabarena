@@ -25,12 +25,16 @@ from tabflow.progress import progress
 from tabflow.worker import (
     GPU_PROBE,
     check_gpus,
+    cloud_machine_type,
     fork_certified,
     has_scheduler_id,
+    hold_machine,
+    machine_lock_path,
     machine_profile,
     preload,
     same_worker,
     slurm_job_state,
+    wait_for_machine,
     worker_id,
 )
 from tests.tabflow.conftest import FAST
@@ -231,6 +235,32 @@ def test_only_failures_the_method_had_no_part_in_run_again_and_not_forever(flow)
     assert result.left == 0.0
 
 
+def test_an_attempt_out_of_memory_or_time_runs_again_at_the_next_fallback_step(flow):
+    oom, slow, raised, plain = (
+        flow.item(method="FallbackToy"),
+        flow.item(method="FallbackToy", fold=1),
+        flow.item(5, method="FallbackToy"),
+        flow.item(),
+    )
+    batch = flow.batch(oom, slow, raised, plain)
+    _failed(flow, oom, "oom_gpu")
+    _failed(flow, slow, "predict_timeout")
+    _failed(flow, slow.fall_back(), "oom_host")  # the last step failed too
+    _failed(flow, raised, "exception")
+    _failed(flow, plain, "oom_gpu")  # a method without steps
+
+    assert _work(flow, Queue(flow.store, batch, owner="here")) == 0
+
+    record = flow.store.record(oom.fall_back())
+    assert record.status == "ok" and record.item.fallback == 1 and record.item.attempt == 1
+    assert record.method.settings["fallbacks"] == [{"step": "smaller"}], "the record states the step it ran"
+    assert flow.store.status(slow.fall_back().fall_back()) == "missing", "no step after the last one"
+    assert flow.store.status(raised.retry()) == "missing", "an exception is no reason to take less compute"
+    assert flow.store.status(plain.retry()) == "missing"
+    result = progress(flow.store, batch)
+    assert dict(result.counts["FallbackToy"]) == {"done": 1, "failed": 2}
+
+
 def test_a_failure_someone_asked_to_run_again_runs_once_more_whatever_its_cause(flow):
     killed, raised, lost = flow.item(), flow.item(5), flow.item(fold=1)
     batch = flow.batch(killed, raised, lost)
@@ -404,7 +434,26 @@ def test_what_a_worker_knows_about_itself_and_its_methods(flow, monkeypatch):
 
     profile = machine_profile(0.02)
     assert profile["id"].startswith(profile["hostname"])
-    assert profile["cpus"] >= 1
+    assert profile["cpus"] >= 1 and isinstance(profile["instance_type"], str)
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self) -> bytes:
+            return b"projects/123/machineTypes/t2d-standard-16"
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: Answer())
+    assert cloud_machine_type() == "t2d-standard-16"
+
+    def unreachable(request, timeout):
+        raise OSError("no metadata server")
+
+    monkeypatch.setattr("urllib.request.urlopen", unreachable)
+    assert cloud_machine_type() == "", "a machine outside Google Cloud states none"
 
     monkeypatch.delenv("SKYPILOT_TASK_ID", raising=False)
     monkeypatch.delenv("SLURM_ARRAY_JOB_ID", raising=False)
@@ -418,3 +467,27 @@ def test_what_a_worker_knows_about_itself_and_its_methods(flow, monkeypatch):
     assert worker_id(7) == "slurm-41_7#7"
     monkeypatch.setenv("SKYPILOT_TASK_ID", "sky-managed-1_job_2-0")
     assert worker_id() == "sky-managed-1_job_2-0#0"
+
+
+def test_a_second_worker_on_a_machine_takes_no_items_and_waits_for_the_first(flow, monkeypatch):
+    lock = flow.tmp / "machine.lock"
+    first, holder = hold_machine(lock, "sky-job_1-0#0")
+    assert first is not None and holder == "sky-job_1-0#0"
+    assert hold_machine(lock, "sky-job_2-0#0") == (None, "sky-job_1-0#0")
+
+    item = flow.item()
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    assert _work(flow, Queue(flow.store, flow.batch(item), owner="second"), machine_lock=lock, stop=stop) == 143
+    assert flow.store.status(item) == "missing"
+
+    threading.Timer(0.2, os.close, (first,)).start()
+    wait_for_machine(lock, threading.Event(), poll_s=0.05)
+    assert _work(flow, Queue(flow.store, flow.batch(item), owner="third"), machine_lock=lock) == 0
+    assert flow.store.status(item) == "done"
+    assert hold_machine(lock, "fourth")[0] is not None, "a worker lets go of the machine when it ends"
+
+    monkeypatch.delenv("SKYPILOT_TASK_ID", raising=False)
+    assert machine_lock_path() is None, "local and SLURM workers share machines on purpose"
+    monkeypatch.setenv("SKYPILOT_TASK_ID", "sky-managed-1_job_2-0")
+    assert machine_lock_path() is not None

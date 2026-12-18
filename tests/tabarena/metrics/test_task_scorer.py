@@ -177,6 +177,22 @@ def test_the_fast_scorer_is_the_task_scorer_in_all_else(tmp_path):
     assert len(pickle.dumps(fast)) < 1.2 * len(pickle.dumps(scorer)), "the kernel's arrays are not pickled"
 
 
+def test_a_scorer_that_changes_what_a_call_does_is_not_wrapped(tmp_path):
+    scorer = _train(tmp_path, "binary", "roc_auc").scorer
+    calls = []
+
+    @dataclasses.dataclass(frozen=True, eq=False)
+    class Counting(type(scorer)):
+        def score(self, pred):
+            calls.append(len(pred.index))
+            return super().score(pred)
+
+    counting = Counting(info=scorer.info, scoring=scorer.scoring, rows=scorer.rows)
+    assert fast_scorer(counting) is counting and TaskKernel.of(counting) is None
+    fast_scorer(counting)(_prediction(scorer, np.float32))
+    assert calls == [len(scorer.index)]
+
+
 def test_log_loss_reads_the_true_class_of_many_predictions(tmp_path):
     scorer = _train(tmp_path, "multiclass", _spec("log_loss", weight="w")).scorer
     kernel = fast_scorer(scorer).kernel

@@ -7,6 +7,7 @@ an item switches a fault on.
 from __future__ import annotations
 
 import gc
+import hashlib
 import importlib
 import os
 import socket
@@ -44,6 +45,12 @@ LATE_MODULE = "iniconfig"
 CALLED = "203.0.113.7"
 """An address of a documentation range: a lookup of it asks no name server and sends nothing."""
 
+CHUNK = 4_096
+"""The rows of one chunk of the ``chunked`` config: a batch larger than one is centred chunk by chunk."""
+
+STASH: dict[str, float] = {}
+"""What the ``stashed`` config keeps in this process instead of its fitted object."""
+
 BURSTS: list[bool] = []
 """Whether each prediction of the ``bursty`` config in this process was moved: every third one is."""
 
@@ -62,12 +69,17 @@ CONFIGS = {
     "noisy": {"noise": 0.05},
     "bursty": {"burst": 0.2},
     "joint": {"joint": True},
+    "chunked": {"chunked": True},
+    "neighbours": {"neighbours": True},
+    "stashed": {"stashed": True},
     "names": {"names": True},
     "graceful": {"time": "graceful"},
     "crash": {"time": "crash"},
     "rounds": {"rounds": 7},
     "ceiling": {"rounds": 7, "ceiling": True},
     "calls_out": {"call": True},
+    "group_mates": {"group_mates": True},
+    "group_names": {"group_names": True},
 }
 """The configs of every toy system by name; :func:`config` gives a name's position."""
 
@@ -123,6 +135,11 @@ def _call() -> None:
         client.connect(server.getsockname())
 
 
+def _row_keys(X: pd.DataFrame) -> pd.Index:
+    """A key per row from its feature values alone."""
+    return pd.Index(pd.util.hash_pandas_object(X, index=False).to_numpy())
+
+
 def _live_split() -> Split:
     """The outer split the run holds while it calls the method: what a method must never reach."""
     return next(o for o in gc.get_objects() if isinstance(o, Split))
@@ -150,6 +167,23 @@ class ToyFitted:
         if self.flags.get("joint"):
             numbers = X.select_dtypes("number")
             X = X.assign(**{c: numbers[c] - numbers[c].mean() for c in numbers.columns})
+        if self.flags.get("neighbours"):  # each row moved toward the test row next to it in num_a
+            order = np.argsort(X["num_a"].to_numpy(), kind="stable")
+            after = np.empty(len(X), dtype=np.int64)
+            after[order] = np.roll(order, -1)
+            X = X.assign(num_a=(X["num_a"].to_numpy() + X["num_a"].to_numpy()[after]) / 2)
+        if self.flags.get("stashed"):  # a value the fit left in the process, not in the fitted object
+            X = X.assign(num_a=X["num_a"] + STASH.get("shift", 0.0))
+        if self.flags.get("chunked") and len(X) > CHUNK:  # centred per chunk: only a large batch is split
+            numbers = X.select_dtypes("number")
+            chunk = np.arange(len(X)) // CHUNK
+            X = X.assign(**{c: numbers[c] - numbers[c].groupby(chunk).transform("mean") for c in numbers.columns})
+        if self.flags.get("group_mates") and test.groups is not None:  # every row of the group, past and future
+            numbers = X.select_dtypes("number")
+            X = X.assign(**{c: numbers[c].groupby(test.groups.to_numpy()).transform("mean") for c in numbers.columns})
+        if self.flags.get("group_names") and test.groups is not None:
+            names = test.groups.astype(str).map(lambda g: int(hashlib.sha256(g.encode()).hexdigest()[:6], 16) / 16**6)
+            X = X.assign(**{c: X[c] + names.to_numpy() for c in X.select_dtypes("number").columns})
         values = np.mean([model.predict(X) for model in self.models], axis=0)
         scale = self.flags.get("noise")
         if self.flags.get("burst"):
@@ -160,7 +194,7 @@ class ToyFitted:
             if kind == "proba":
                 values = np.abs(values) / np.abs(values).sum(axis=1, keepdims=True)
         if self.answers is not None:
-            truth = self.answers.loc[X.index]
+            truth = self.answers.loc[_row_keys(X)]
             if kind == "value":
                 values = truth.to_numpy(dtype=float)
             else:
@@ -226,6 +260,8 @@ class CertifyToy(SystemMethod):
                 train.scorer.on(index.to_numpy())(
                     Predictions(model.predict(train_X.iloc[rows]), kind=kind, index=index)
                 )
+        if flags.get("stashed"):
+            STASH["shift"] = 3.0
         if flags.get("leak"):
             memory = _fit(train_X, train.y, info, None, memorise=True)
             values[:] = memory.predict(train_X)
@@ -234,9 +270,9 @@ class CertifyToy(SystemMethod):
             for r in range(splits.repeats)
         )
         answers = None
-        if flags.get("peek"):
-            split = _live_split()
-            answers = split.task.frame()[info.target]
+        if flags.get("peek"):  # the rows come under ids, so it finds each row in the task by its feature values
+            frame = _live_split().task.frame()
+            answers = pd.Series(frame[info.target].to_numpy(), index=_row_keys(frame[list(train.X.columns)]))
         if flags.get("names"):
             models = [_NamedModel(model) for model in models]
         return ToyFitted(

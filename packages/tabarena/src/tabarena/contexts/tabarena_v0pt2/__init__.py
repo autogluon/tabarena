@@ -6,7 +6,13 @@ from tabarena.contexts.tabarena_v0pt2.bridge import bridge_agreement, bridge_pan
 from tabarena.contexts.tabarena_v0pt2.budget import N_CONFIGS, POLICY
 from tabarena.contexts.tabarena_v0pt2.context import FEATURE_CACHE, CertificateError, TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
-from tabarena.contexts.tabarena_v0pt2.studies import STUDY_PLANS, StudyPlan, against_board, post_effect, seed_spread
+from tabarena.contexts.tabarena_v0pt2.studies import (
+    STUDY_PLANS,
+    StudyPlan,
+    against_leaderboard,
+    post_effect,
+    seed_spread,
+)
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
     GRID_AXES,
@@ -34,7 +40,7 @@ __all__ = [
     "StudyPlan",
     "Subset",
     "TabArenaV0pt2Context",
-    "against_board",
+    "against_leaderboard",
     "bridge_agreement",
     "bridge_panel",
     "method_facts",

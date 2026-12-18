@@ -45,7 +45,7 @@ ARENAS = ("tabarena-v0.2",)
 
 MACHINE_TIERS = ("default", "large")
 """The machine tiers of a plan: those of :data:`tabarena.run.budget.MACHINES`."""
-CERTIFY_TIERS = ("fast", "large", "contamination")
+CERTIFY_TIERS = ("fast", "contamination")
 """The tiers ``tabflow certify --tier`` offers: those of :data:`tabarena.certify.certificate.TIERS`."""
 
 
@@ -213,7 +213,7 @@ def _features(args: argparse.Namespace) -> int:
     if args.backend != "local":
         if _refused_card(args):
             return 2
-        name = time.strftime("features-%Y%m%d-%H%M%S")
+        name = time.strftime("feat-%m%d-%H%M%S")
 
         def command(mirror: str | None) -> list[str]:
             return ["features", "--store", args.store, "--mirror", str(mirror), "--backend", "local", "--keep"]
@@ -441,9 +441,8 @@ CERTIFICATES = "certificates"
 def _certify_arguments(args: argparse.Namespace) -> list[str]:
     """The arguments of ``tabarena.certify`` that every method of the command shares."""
     out = ["--tier", args.tier, "--config", str(args.config)]
-    for flag, value in (("--task", args.task), ("--release", args.release), ("--task-path", args.task_path)):
-        if value:
-            out += [flag, str(value)]
+    if args.release:
+        out += ["--release", str(args.release)]
     if args.datasets:
         out += ["--datasets", *args.datasets]
     if args.only:
@@ -464,9 +463,14 @@ def _run_certify(argv: list[str], mirror: str | None = None) -> int:
     if mirror:
         from data_foundry.release import RELEASE_STORE_ENV
 
+        from tabarena.certify.probe import HUB_MIRROR_ENV
+        from tabarena.method.weights import HUB_FOLDER
         from tabarena.run.item import DATA_FOLDER
 
         env[RELEASE_STORE_ENV] = str(Path(mirror).resolve() / DATA_FOLDER)
+        hub = Path(mirror).resolve() / HUB_FOLDER
+        if hub.is_dir():
+            env[HUB_MIRROR_ENV] = str(hub)
     command = [sys.executable, "-P", "-m", "tabarena.certify", *argv]
     return subprocess.run(command, check=False, env=env).returncode  # noqa: S603
 
@@ -476,8 +480,8 @@ def _certify(args: argparse.Namespace) -> int:
 
     A certificate holds for the code and the locked environment it was made with, wherever it was made. On a
     backend the machine runs this command with ``--backend local``: with ``--ship`` in the environment this one
-    ships, so the certificate holds here too. A dataset of a release (``--task``, ``--release``) is mirrored
-    here and sent along, so the machine reads it without access to the release's store. The contamination tier
+    ships, so the certificate holds here too. The datasets of a release are mirrored here and sent along, so the
+    machine reads them without access to the release's store. The contamination tier
     probes many tasks of ``--release``: all of them with numeric and categorical features only, or
     ``--datasets``, and those are mirrored. ``--collect`` copies the certificates of the store into the folder a
     plan reads them from.
@@ -511,7 +515,7 @@ def _certify(args: argparse.Namespace) -> int:
                 store.storage.put(path, f"{CERTIFICATES}/{method}/{path.name}")
         return code
 
-    name = time.strftime("certify-%Y%m%d-%H%M%S")
+    name = time.strftime("cert-%m%d-%H%M%S")
     folder, mirror = args.folder or f"tabflow_launches/{name}", args.mirror
     if _refused_card(args):
         return 2
@@ -525,6 +529,14 @@ def _certify(args: argparse.Namespace) -> int:
 
         mirror = mirror or str(Path(folder) / "mirror")
         get_release(args.release).mirror(Path(mirror) / DATA_FOLDER, datasets=probed)
+    weights = [] if args.dry_run else _declared_weights(args)
+    if weights:
+        # The weights the methods declare are fetched here and sent along, as `prepare` does for a run: the
+        # machine needs no access to a gated repository.
+        from tabarena.method.weights import HUB_FOLDER, fetch_weights
+
+        mirror = mirror or str(Path(folder) / "mirror")
+        fetch_weights(weights, Path(mirror) / HUB_FOLDER)
 
     def command(mirror: str | None) -> list[str]:
         out = ["certify", "--store", args.store, "--backend", "local"]
@@ -537,6 +549,17 @@ def _certify(args: argparse.Namespace) -> int:
     _on_a_machine(args, store, name, folder, mirror, command, methods=tuple(args.method))
     print(f"when the job is done: tabflow certify --store {args.store} --collect")
     return 0
+
+
+def _declared_weights(args: argparse.Namespace) -> list:
+    """The Hub weights the certified configs of ``args.method`` declare."""
+    from tabarena.method import method_entry, settings_of
+
+    out = []
+    for name in args.method:
+        entry = method_entry(name)
+        out += settings_of(entry.cls, entry.config(args.config)).weights
+    return out
 
 
 def _on_a_machine(
@@ -589,13 +612,9 @@ def _on_a_machine(
 
 
 def _mirrored_datasets(args: argparse.Namespace) -> list[str]:
-    """The datasets of ``--release`` that a certify job on a backend reads: the one of the large tier, and the
-    tasks the contamination tier probes.
-    """
-    if not args.release:
-        return []
-    names = [args.task] if args.task else []
-    if args.tier == "contamination":
+    """The datasets of ``--release`` that a certify job on a backend reads: the tasks the contamination tier probes."""
+    names: list[str] = []
+    if args.release and args.tier == "contamination":
         from data_foundry.release import get_release
 
         from tabarena.certify.contamination import plain_tasks
@@ -771,7 +790,7 @@ def parser() -> argparse.ArgumentParser:
         "--seed-replicate",
         type=int,
         action="append",
-        help="a seed replicate; repeat for more. 0, the board, when absent",
+        help="a seed replicate; repeat for more. 0, the leaderboard, when absent",
     )
     sub.add_argument(
         "--study",
@@ -913,13 +932,11 @@ def parser() -> argparse.ArgumentParser:
         type=float,
         help="seconds of fit budget of a run; an hour for a model and two minutes for a system when absent",
     )
-    sub.add_argument("--task", help="large tier: a dataset of --release")
-    sub.add_argument("--release", help="the release of --task (large tier) or of the contamination tier")
+    sub.add_argument("--release", help="the release the contamination tier probes")
     sub.add_argument("--datasets", nargs="+", help="contamination tier: the tasks of --release to probe")
-    sub.add_argument("--task-path", help="large tier: a task folder on the machine that certifies")
     sub.add_argument(
         "--mirror",
-        help="a run mirror that holds the dataset of --task; on a backend the dataset is mirrored and sent along",
+        help="a run mirror that holds the datasets of --release; on a backend they are mirrored and sent along",
     )
     sub.add_argument("--out", help="the local folder of certificates; the one a plan reads when absent")
     sub.add_argument("--collect", action="store_true", help="copy the certificates of the store into --out")

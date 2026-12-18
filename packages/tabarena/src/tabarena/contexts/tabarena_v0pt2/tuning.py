@@ -13,6 +13,27 @@ are compared: those of the array group of the lowest config on the split.
 An entry states its ``kind``, a model or a system, and its ``tags``: the pipeline elements of its records that are
 not the default ones, and ``refit`` when one refit predicted the test rows. An ensembled entry has the tags of
 its members.
+
+The times of an entry come from the time measures of its records (:func:`tabarena.store.source.record_times`).
+Every tried config was trained: the default entry trained the first config, a tuned and an ensembled entry
+trained every tried config. The predicting configs are the default, the chosen config of a tuned entry, and
+the members of an ensembled entry. The feature steps count once per entry, on either side, because the configs
+of a method read the same features. So:
+
+- ``time_to_deploy_s``: the features on the train rows once, and the fit clock of every trained config without
+  its features (its model fit and post-processing; for a config that ended at a time limit, its budget).
+- ``time_infer_s``: the features on the test rows once, and the model predict of every predicting config.
+- ``time_end_to_end_s``: the two, raw rows in and predictions out.
+- ``time_final_fit_s``: the final fit of the predicting configs, what the deployed predictor needs without
+  validation and tuning.
+- ``time_model_fit_s``, ``time_model_fit_sequential_s`` and ``time_post_s``: the sums over the trained configs;
+  ``time_features_fit_s``, ``time_features_predict_s`` and ``time_model_predict_s``: the parts of the two above.
+- ``time_machine_s``: the machine time of the trained configs, harness and warm-up included. It is measured and
+  kept, and no leaderboard or page shows it.
+
+The costs (``cost_to_deploy_usd``, ``cost_infer_usd``, ``cost_end_to_end_usd``) are the same seconds, each times
+the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.prices`). A record of a
+machine the table does not know leaves the cost missing.
 """
 
 from __future__ import annotations
@@ -22,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from tabarena.contexts.tabarena_v0pt2.prices import usd_per_hour
 from tabarena.store.source import RecordSource, repository_of, sides_of
 
 if TYPE_CHECKING:
@@ -46,8 +68,20 @@ COLUMNS = (
     "outer_fold",
     "metric_error",
     "metric_error_val",
-    "time_train_s",
+    "time_to_deploy_s",
     "time_infer_s",
+    "time_end_to_end_s",
+    "time_features_fit_s",
+    "time_model_fit_s",
+    "time_model_fit_sequential_s",
+    "time_final_fit_s",
+    "time_post_s",
+    "time_features_predict_s",
+    "time_model_predict_s",
+    "time_machine_s",
+    "cost_to_deploy_usd",
+    "cost_infer_usd",
+    "cost_end_to_end_usd",
     "charged_s",
     "status",
     "complete",
@@ -60,7 +94,25 @@ COLUMNS = (
     "exit_causes",
     "tags",
 )
-"""The columns of :meth:`Tuner.entries`: bencheval's result columns, then what the entry was made of."""
+"""The columns of :meth:`Tuner.entries`: the result columns, the times and costs, then what the entry was made of."""
+FIT_SIDE = (
+    "time_to_deploy_s",
+    "time_features_fit_s",
+    "time_model_fit_s",
+    "time_model_fit_sequential_s",
+    "time_post_s",
+    "time_machine_s",
+    "cost_to_deploy_usd",
+)
+"""The times and costs of an entry that its trained configs give, a failed one too."""
+PREDICT_SIDE = (
+    "time_infer_s",
+    "time_final_fit_s",
+    "time_features_predict_s",
+    "time_model_predict_s",
+    "cost_infer_usd",
+)
+"""The times and costs of an entry that its predicting configs give; missing for an entry without one."""
 TRAJECTORY_KS = (2, 5, 10, 25, 50, 100, 200)
 """The config counts a tuning trajectory is drawn over after the default; the count a method runs ends it."""
 TAG_SEPARATOR = "; "
@@ -92,7 +144,7 @@ def trajectory_ks(planned: int, ks: Iterable[int] = TRAJECTORY_KS) -> list[int]:
 
 
 def entry_name(method: str, variant: str, view: str = "") -> str:
-    """The name of an entry on the board, such as ``RealMLP (tuned@25 + ensemble)``."""
+    """The name of an entry on the leaderboard, such as ``RealMLP (tuned@25 + ensemble)``."""
     if variant == "default":
         return f"{method} (default)"
     return f"{method} (tuned@{view}{' + ensemble' if variant == 'tuned_ensemble' else ''})"
@@ -160,14 +212,62 @@ def tried(
     return by_config.loc[kept].reset_index(), missing
 
 
+def _first(values: pd.Series) -> tuple[float, int | None]:
+    """The first value of a column that is not missing, and its position; ``0.0`` and ``None`` without one."""
+    held = values.reset_index(drop=True).dropna()
+    return (float(held.iloc[0]), int(held.index[0])) if len(held) else (0.0, None)
+
+
+def _total(values: pd.Series) -> float:
+    """The sum of a column, missing when every value is."""
+    return float(values.sum(min_count=1))
+
+
+def _cost(seconds: pd.Series, prices: pd.Series) -> float:
+    """The cost of some seconds, each at the price of its row; missing when one priced row has no price."""
+    return float((seconds.to_numpy() * prices.to_numpy()).sum() / 3600.0)
+
+
+def _trained(rows: pd.DataFrame) -> dict:
+    """The fit-side times and costs of an entry: :data:`FIT_SIDE`, from the records of its trained configs."""
+    if rows.empty:
+        return dict.fromkeys(FIT_SIDE, np.nan)
+    features, at = _first(rows.time_features_fit_s)
+    rest = rows.fit_charged_s - rows.time_features_fit_s.fillna(0.0)
+    price = 0.0 if at is None else float(rows.usd_per_hour.iloc[at])
+    return {
+        "time_to_deploy_s": features + float(rest.sum()),
+        "time_features_fit_s": features,
+        "time_model_fit_s": _total(rows.time_model_fit_s),
+        "time_model_fit_sequential_s": _total(rows.time_model_fit_sequential_s),
+        "time_post_s": _total(rows.time_post_s),
+        "time_machine_s": _total(rows.time_machine_s),
+        "cost_to_deploy_usd": features * price / 3600.0 + _cost(rest, rows.usd_per_hour),
+    }
+
+
+def _predicting(used: pd.DataFrame) -> dict:
+    """The predict-side times and costs of an entry: :data:`PREDICT_SIDE`, from its predicting configs."""
+    features, at = _first(used.time_features_predict_s)
+    price = 0.0 if at is None else float(used.usd_per_hour.iloc[at])
+    model = used.time_model_predict_s
+    return {
+        "time_infer_s": features + float(model.sum()),
+        "time_final_fit_s": _total(used.time_final_fit_s),
+        "time_features_predict_s": features,
+        "time_model_predict_s": float(model.sum()),
+        "cost_infer_usd": features * price / 3600.0 + _cost(model, used.usd_per_hour),
+    }
+
+
 def _row(method: str, variant: str, view: str, split: dict, rows: pd.DataFrame, missing: int, **values: Any) -> dict:
     """One entry of one split, made of the records in ``rows``."""
     name = {"method": entry_name(method, variant, view), "base_method": method, "variant": variant, "view": view}
     facts = {
         "metric_error": np.nan,
         "metric_error_val": np.nan,
-        "time_train_s": float((rows.charged_s - rows.predict_s.fillna(0.0)).sum()),
-        "time_infer_s": np.nan,
+        **_trained(rows),
+        **dict.fromkeys(PREDICT_SIDE, np.nan),
         "charged_s": float(rows.charged_s.sum()),
         "status": "failed" if len(rows) else "missing",
         "complete": missing == 0,
@@ -180,15 +280,19 @@ def _row(method: str, variant: str, view: str, split: dict, rows: pd.DataFrame, 
         "exit_causes": ",".join(sorted(set(rows.exit_cause.dropna()))),
         "tags": join_tags(rows.tags),
     }
-    return name | split | facts | values
+    row = name | split | facts | values
+    row["time_end_to_end_s"] = row["time_to_deploy_s"] + row["time_infer_s"]
+    row["cost_end_to_end_usd"] = row["cost_to_deploy_usd"] + row["cost_infer_usd"]
+    return row
 
 
-def _own(record: pd.Series) -> dict:
-    """The entry values of one finished config: the errors and the predict seconds of its record."""
+def _own(chosen: pd.DataFrame) -> dict:
+    """The entry values of one finished config, the one row of ``chosen``: its errors, and it as the predicting one."""
+    record = chosen.iloc[0]
     return {
         "metric_error": record.test_error,
         "metric_error_val": record.val_error,
-        "time_infer_s": record.predict_s,
+        **_predicting(chosen),
         "config": int(record.config),
         "n_members": 1,
         "status": "ok",
@@ -200,7 +304,7 @@ def _default(method: str, split: dict, rows: pd.DataFrame) -> dict:
     """The default entry of one split: the first config alone."""
     first = rows[rows.config == 0]
     done = first[first.status == "ok"]
-    return _row(method, "default", "", split, first, int(first.empty), **(_own(done.iloc[0]) if len(done) else {}))
+    return _row(method, "default", "", split, first, int(first.empty), **(_own(done.iloc[:1]) if len(done) else {}))
 
 
 def _tuned(
@@ -214,7 +318,7 @@ def _tuned(
         return [_row(method, variant, view, split, rows, missing, **other) for variant in ("tuned", "tuned_ensemble")]
     validated = compared.dropna(subset=["val_error"])
     # the lowest validation error, and the earlier config on a tie; without any validation the first one stands
-    best = (validated.sort_values(["val_error", "config"], kind="stable") if len(validated) else compared).iloc[0]
+    best = (validated.sort_values(["val_error", "config"], kind="stable") if len(validated) else compared).iloc[:1]
     picked = _own(best) | other
     mixed = ensemble(split["dataset"], split["fold"], list(compared.framework))
     if mixed is None:  # no stored arrays to mix: the tuned config stands
@@ -223,7 +327,7 @@ def _tuned(
     blended = {
         "metric_error": mixed["metric_error"],
         "metric_error_val": mixed["metric_error_val"],
-        "time_infer_s": float(used.predict_s.sum()),
+        **_predicting(used),
         "config": int(compared[compared.framework == mixed["post_of"]].config.iloc[0]),
         "n_members": len(used),
         "status": "ok",
@@ -236,15 +340,15 @@ def _tuned(
 
 
 class Tuner:
-    """The records of one method, read once, for the tuning views of the board.
+    """The records of one method, read once, for the tuning views of the leaderboard.
 
     Args:
         source: The records of the method.
         specs: The task spec of every dataset the records are of, by name.
         planned: The configs the method runs on every split, counted from the default.
         ensemble_size: The greedy selection steps of an ensembled entry.
-        seed_replicate: The seed replicate of the records; 0 on the board.
-        kind: What the method is on a board, ``model`` or ``system`` (:attr:`MethodEntry.board_kind`).
+        seed_replicate: The seed replicate of the records; 0 on the leaderboard.
+        kind: What the method is on a leaderboard, ``model`` or ``system`` (:attr:`MethodEntry.leaderboard_kind`).
         default: The pipeline of a method that states nothing, which the tags of an entry are held against;
             the one of a model when ``None``.
     """
@@ -264,7 +368,9 @@ class Tuner:
 
         self.method, self.specs, self.planned, self.kind = source.method, specs, planned, kind
         attempts = source.attempts(default)
-        self.attempts = attempts[attempts.seed_replicate == seed_replicate]
+        attempts = attempts[attempts.seed_replicate == seed_replicate]
+        prices = [usd_per_hour(cpus, gpus) for cpus, gpus in zip(attempts.cpus, attempts.gpus, strict=True)]
+        self.attempts = attempts.assign(usd_per_hour=np.asarray(prices, dtype="float64"))
         main = source.in_group(0)
         held = main.rows[main.rows.seed_replicate == seed_replicate]
         self._in_group = {split: set(rows.config) for split, rows in held.groupby(["dataset", "repeat", "fold"])}

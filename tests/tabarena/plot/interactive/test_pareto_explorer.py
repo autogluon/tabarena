@@ -306,3 +306,30 @@ def test_a_metric_x_axis_is_linear_and_keeps_incomplete_points_on_request(tmp_pa
         len(json.loads(re.search(r"const POINTS = (\[.*?\]);\n", dropped.read_text(), re.S).group(1)))
         == len(points) - 1
     )
+
+
+def test_further_axes_join_the_selector_and_leave_the_built_in_ones_as_they_were(tmp_path):
+    from tabarena.plot.interactive.pareto_explorer import _X_AXIS_SPECS, X_AXIS_KEYS, x_axis_specs
+
+    kinds = ("total", "infer", "train")
+    assert (
+        tuple(f"x_{kind}{task}{mean}" for task in ("", "_task") for mean in ("", "_mean") for kind in kinds)
+        == X_AXIS_KEYS
+    )
+    assert x_axis_specs({"train": ("Train time", "Train time", "Train")}, usd=()) == {
+        key: spec for key, spec in _X_AXIS_SPECS.items() if key.startswith("x_train")
+    }, "the helper builds the built-in specs"
+    assert not any("usd" in spec for spec in _X_AXIS_SPECS.values())
+
+    def config(**options) -> dict:
+        points = _scatter_points().assign(x_cost=[0.01, 0.2, 0.05])
+        html = build_pareto_explorer_html(points, save_path=tmp_path / "e.html", **options).read_text()
+        return json.loads(re.search(r"const CONFIG = (\{.*?\});\n", html, re.S).group(1))
+
+    assert config() == config(axis_specs=None)
+    assert [axis["key"] for axis in config()["xAxes"]] == ["x_infer", "x_train"], "no unknown axis is offered"
+    cost = x_axis_specs({"cost": ("Cost", "Cost", "Cost")}, usd=["cost"])
+    with_cost = config(axis_specs=cost, x_keys=["x_cost", "x_train"])
+    assert [axis["key"] for axis in with_cost["xAxes"]] == ["x_cost", "x_train"] and with_cost["xAxes"][0]["usd"]
+    assert with_cost["xAxes"][0]["axisLabel"].startswith("Cost per 1K samples (USD)")
+    assert with_cost["xAxes"][0]["short"] == "Cost (USD/1K, median)"

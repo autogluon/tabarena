@@ -4,7 +4,8 @@ The adapter turns the pipeline's elements into AutoGluon arguments: the inner fo
 ``custom_splits`` (one repeat per fit call, so a bag that runs out of time keeps the repeats it finished), a
 holdout becomes ``tuning_data``, no validation becomes ``validation_mode="none"``, the final model a
 ``refit_full``. Seeds go in as ``model_random_seed`` and ``ag.refit_hyperparameters``, never as a hyperparameter
-of the config. The task metric reaches a fit as a scorer that finds its rows by position.
+of the config. A config's own ``ag.refit_hyperparameters`` reach the model that is fitted on all rows: the refit,
+or the one fit without validation. The task metric reaches a fit as a scorer that finds its rows by position.
 
 Labels are handed to AutoGluon as codes in the order of the task's classes, so the columns of every
 probability array map back to that order whatever classes a fit happened to see.
@@ -221,6 +222,7 @@ class _RunMixin:
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, X_val: Any = None, y_val: Any = None, **kwargs: Any):
         run = (getattr(self, "params_aux", None) or {}).get(RUN_KEY) or {}
+        self.predict_limit_s = run.get("predict_s")
         weight = kwargs.get("sample_weight")
         if weight is not None and run.get("weighting") is not None:
             rows = _FoldRows(X, y, pd.Series(np.asarray(weight, dtype=float), index=X.index))
@@ -241,6 +243,14 @@ class _RunMixin:
         finally:
             for scorer in scorers:
                 scorer.unbind()
+
+
+def predict_limit_s(model: Any) -> float | None:
+    """The time limit of the prediction of the test rows of the run a model is fitted in; ``None`` outside a run
+    or without a limit. A model reads it inside its ``_fit`` to size what its prediction will cost, as the
+    attribute ``predict_limit_s`` when its module may not import the run (the legacy runner loads model modules).
+    """
+    return getattr(model, "predict_limit_s", None)
 
 
 def _metrics(model: Any) -> list[Any]:
@@ -510,6 +520,12 @@ class _Work:
             method_package=_package_version(method.model_cls),
         )
 
+    def __getstate__(self) -> dict:
+        """A pickled fit keeps what prediction reads (``info``, ``present``, ``report``): no training rows, no
+        scorer and no clock of the run.
+        """
+        return {**self.__dict__, "kept": None, "frame": None, "ctx": None, "kept_scorer": None, "scorer": None}
+
     def _scorer(self) -> Any:
         fit_metric = self.settings.fit_metric
         if fit_metric == "task":
@@ -523,13 +539,25 @@ class _Work:
         """The seed of the one fit on all sampled rows: its own when the children vary theirs, else the model seed."""
         return self.ctx.seeds.final(vary=bool(self.settings.seed_per_child))
 
-    def _hyperparameters(self, *, seed: int | None = None, refit: bool = False) -> dict:
+    def _hyperparameters(self, *, seed: int | None = None, refit: bool = False, all_rows: bool = False) -> dict:
+        """The hyperparameters of one call, under the model class.
+
+        A config's ``ag.refit_hyperparameters`` are those of the model that is fitted on all rows and predicts
+        test: they travel to a refit next to its seed, and a fit without validation (``all_rows``), which is
+        such a model itself, takes them as its own.
+        """
         settings, pipe = self.settings, self.settings.pipeline
         hp = dict(self.method.hyperparameters)
+        final_hp = dict(hp.pop("ag.refit_hyperparameters", None) or {})
+        if all_rows:
+            hp.update(final_hp)
+        elif refit or final_hp:
+            hp["ag.refit_hyperparameters"] = final_hp
         hp[f"ag.{RUN_KEY}"] = {
             "weighting": dataclasses.asdict(ref_of(pipe.weighting)),
             "uses_sample_weight": bool(settings.uses_sample_weight),
             "seed": self.ctx.seeds.data,
+            "predict_s": self.ctx.predict_s,
         }
         # the limits are checked against the largest single fit before any call; a bag would check the whole train side
         hp.update({f"ag.{name}": None for name in ("max_rows", "max_features", "max_classes")})
@@ -541,7 +569,7 @@ class _Work:
             if seed is not None:
                 hp[settings.seed_param] = seed
             if refit:
-                hp["ag.refit_hyperparameters"] = {settings.seed_param: self.final_seed}
+                hp["ag.refit_hyperparameters"] = {**final_hp, settings.seed_param: self.final_seed}
         return {self.cls: hp}
 
     def init_args(self, tag: str) -> dict:
@@ -573,7 +601,7 @@ class _Work:
 
     def single_args(self) -> dict:
         """One fit on all rows, without validation."""
-        hp = self._hyperparameters(seed=self.final_seed)
+        hp = self._hyperparameters(seed=self.final_seed, all_rows=True)
         return dict(train_data=self.frame, hyperparameters=hp, num_bag_folds=0, validation_mode="none")
 
     def holdout_args(self, splits: InnerSplits, refit: bool) -> dict:
@@ -833,6 +861,10 @@ class AutoGluonFitted:
         self.validation = validation
         self._work, self._models, self._final = work, models, final
         self._loaded: list[Any] = []
+
+    def __getstate__(self) -> dict:
+        """A pickled fitted model names its predictors on disk; :meth:`prepare_predict` loads them again."""
+        return {**self.__dict__, "_loaded": []}
 
     def prepare_predict(self) -> None:
         """Load the models that predict test into memory, and read the memory each estimated for its fit."""

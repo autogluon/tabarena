@@ -204,3 +204,21 @@ def test_a_rerun_someone_asked_for_is_no_failure_until_its_attempt_ended(flow):
     assert (asked["reason"], asked["by"]) == ("a machine with more memory", "maintainer")
     _commit(flow, killed.retry(), "hard_kill_timeout")
     assert killed.retry().key in {f.item.key for f in failures(flow.store, batch)}, "the next attempt failed for good"
+
+
+def test_a_rerun_takes_a_failed_item_that_would_run_again_in_its_own_run(flow):
+    """The workers of a run refuse the fixed code, so an item waiting for its next attempt there runs in the rerun."""
+    batch, raised, killed = _run(flow)
+    lost = next(item for item in batch.items if item.fold == 2)
+    worklists = flow.tmp / "triage"
+    triage(flow.store, worklists, batch)
+    assert lost.key not in {f.item.key for f in failures(flow.store, batch)}
+    signature = flow.store.record(lost).failure.signature
+    decided = {"class": "infra", "rerun": "affected", "decided_by": "maintainer", "status": "fixed_in_version_1"}
+    path = worklists / "ForkToy" / "0.yaml"
+    path.write_text(yaml.safe_dump([*yaml.safe_load(path.read_text()), {"signature": signature, **decided}]))
+
+    rerun = rerun_batch(flow.store, worklists, batch)
+
+    assert lost.key in {f.item.key for f in failures(flow.store, batch, with_pending=True)}
+    assert [item.key for item in rerun.items] == [lost.retry().key]

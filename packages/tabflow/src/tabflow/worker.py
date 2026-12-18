@@ -7,6 +7,7 @@ every computation happens in the item's process.
 from __future__ import annotations
 
 import dataclasses
+import fcntl
 import hashlib
 import os
 import platform
@@ -15,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -23,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 import psutil
 
 from tabarena.method import preload
+from tabarena.method.registry import fallback_steps
+from tabarena.method.settings import RESOURCE_CAUSES
 from tabarena.run import Machine, code_sha, code_shas, lock_hash
 from tabflow.launcher import NodeNotCleanError, fork_in_own_session, gpu_processes, launch, start_in_own_session
 from tabflow.store import MACHINES, ItemState, RunStore
@@ -36,7 +40,9 @@ RETRIED = ("infra", "preempted")
 """The exit causes whose items run again without anyone looking: the method had no part in them."""
 MAX_ATTEMPTS = 3
 """The attempts of an item, the first one included."""
-EXIT_DRAINED, EXIT_NOT_CLEAN, EXIT_STOPPED = 0, 2, 143
+EXIT_DRAINED, EXIT_NOT_CLEAN, EXIT_SHARED, EXIT_STOPPED = 0, 2, 4, 143
+SHARED_POLL_S = 30.0
+"""Seconds between two looks of a worker that found its machine taken at whether the other worker has ended."""
 STALE_MESSAGE = "The heartbeat stopped and the item left no record: its launcher or its machine is gone."
 RESTARTED_MESSAGE = (
     "The heartbeat stopped and the item left no record. The job that ran it was started again by its scheduler, "
@@ -52,13 +58,32 @@ SLURM_PREEMPTED_MESSAGE = (
 
 
 def runs_again(state: ItemState, max_attempts: int = MAX_ATTEMPTS) -> bool:
-    """Whether a failed attempt is followed by another one: a cause in :data:`RETRIED`, or a rerun someone asked for.
+    """Whether a failed attempt is followed by another one: a cause in :data:`RETRIED`, a fallback step, or a rerun
+    someone asked for.
 
     A cause in :data:`RETRIED` counts as long as the item has attempts left, counted from the attempt it was
-    planned as or from the one a person asked for (:attr:`ItemState.since`). A rerun that a person asked for
-    (``tabflow rerun``) counts whatever the cause and the attempts before it.
+    planned as or from the one a person asked for (:attr:`ItemState.since`). An attempt that ran out of memory or
+    of time (:data:`~tabarena.method.settings.RESOURCE_CAUSES`) is followed by one at the method's next fallback
+    step while the method has one (:func:`falls_back`). A rerun that a person asked for (``tabflow rerun``) counts
+    whatever the cause and the attempts before it.
     """
-    return state.rerun or (state.cause in RETRIED and state.item.attempt - state.since + 1 < max_attempts)
+    return (
+        state.rerun
+        or falls_back(state)
+        or (state.cause in RETRIED and state.item.attempt - state.since + 1 < max_attempts)
+    )
+
+
+def falls_back(state: ItemState) -> bool:
+    """Whether the next attempt of a failed one takes the method's next fallback step: the attempt ran out of
+    memory or of time, and the method states a step after the one the attempt ran.
+    """
+    return state.cause in RESOURCE_CAUSES and state.item.fallback < fallback_steps(state.item.method)
+
+
+def next_try(state: ItemState) -> WorkItem:
+    """The attempt after a failed one: at the next fallback step after a failure on memory or time, else the same."""
+    return state.item.fall_back() if falls_back(state) else state.item.retry()
 
 
 class EnvironmentMismatchError(RuntimeError):
@@ -205,6 +230,22 @@ def slurm_job_state(owner: str, *, run: Callable[..., Any] = subprocess.run) -> 
     return words[0] if out.returncode == 0 and words else None
 
 
+GCE_MACHINE_TYPE = "http://metadata.google.internal/computeMetadata/v1/instance/machine-type"
+"""Where a VM of Google Cloud states its machine type."""
+
+
+def cloud_machine_type(timeout_s: float = 1.0) -> str:
+    """The machine type of the Google Cloud VM this runs on, such as ``t2d-standard-16``; empty on any other machine."""
+    import urllib.request
+
+    request = urllib.request.Request(GCE_MACHINE_TYPE, headers={"Metadata-Flavor": "Google"})  # noqa: S310
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:  # noqa: S310
+            return response.read().decode().rsplit("/", 1)[-1].strip()
+    except (OSError, ValueError):
+        return ""
+
+
 def machine_profile(seconds: float = 10.0) -> dict[str, Any]:
     """The machine as a record points to it: its CPU, its size, and a micro-benchmark of ``seconds`` seconds.
 
@@ -238,12 +279,56 @@ def machine_profile(seconds: float = 10.0) -> dict[str, Any]:
         "memory_gb": machine.memory_gb,
         "gpus": machine.gpus,
         "gpu_memory_gb": machine.gpu_memory_gb,
+        "instance_type": cloud_machine_type(),
         "python_loops_per_s": rate(lambda: sum(i * i for i in range(20_000))),
         "matrix_products_per_s": rate(lambda: matrix @ matrix),
     }
     text = f"{profile['hostname']}|{model}|{profile['cpus_logical']}|{profile['gpus']}"
     profile["id"] = f"{profile['hostname']}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
     return profile
+
+
+def machine_lock_path() -> Path | None:
+    """The file a worker holds a lock on while it runs, so that no second worker works on its machine.
+
+    Only a SkyPilot managed job gets one: each of its workers should have a machine to itself. SkyPilot
+    gives two jobs of one launch the same machine when their cluster names on the cloud are the same (see
+    :data:`tabflow.backends.SKY_NAME_LIMIT`), and the second then halves the memory the items of the first see.
+    The local backend and SLURM put several workers on one machine on purpose.
+    """
+    return Path(tempfile.gettempdir()) / "tabflow-machine.lock" if os.environ.get("SKYPILOT_TASK_ID") else None
+
+
+def hold_machine(path: str | Path, worker: str) -> tuple[int | None, str]:
+    """Take the machine's lock for ``worker``.
+
+    Returns:
+        The file descriptor that holds the lock, which the worker keeps open until it ends, and ``worker``; or
+        ``None`` and the worker that holds the lock. The lock goes with the process, even one that is killed.
+    """
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        holder = os.pread(fd, 4096, 0).decode(errors="replace").strip() or "another worker"
+        os.close(fd)
+        return None, holder
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, worker.encode(), 0)
+    return fd, worker
+
+
+def wait_for_machine(path: str | Path, stop: threading.Event, poll_s: float = SHARED_POLL_S) -> None:
+    """Wait without work until the worker that holds the machine's lock has ended, or until ``stop`` is set.
+
+    A worker that found its machine taken waits rather than ending at once: SkyPilot tears the machine down
+    when a job ends, and here that machine is the other worker's too, so the item it runs would be lost.
+    """
+    while not stop.wait(poll_s):
+        fd, _ = hold_machine(path, "")
+        if fd is not None:
+            os.close(fd)
+            return
 
 
 def fork_certified(method: str) -> bool:
@@ -364,8 +449,9 @@ class Queue:
             cause = record.failure.exit_cause
         elif state.status != "failed":
             return None
-        if runs_again(dataclasses.replace(state, item=item, cause=cause), self.max_attempts):
-            return item.retry()
+        failed = dataclasses.replace(state, item=item, cause=cause)
+        if runs_again(failed, self.max_attempts):
+            return next_try(failed)
         return None
 
     def claim_in(self, group: Sequence[WorkItem]) -> WorkItem | None:
@@ -398,6 +484,7 @@ def work(
     gpus: int = 0,
     benchmark_s: float = 10.0,
     handle_signals: bool = True,
+    machine_lock: str | Path | None = None,
     **launching: Any,
 ) -> int:
     """Run the items of a queue on this machine, one process per item.
@@ -415,41 +502,60 @@ def work(
             0 the cards the machine has are checked all the same, and a build without CUDA passes.
         benchmark_s: Seconds of the machine's micro-benchmark.
         handle_signals: End the running item as preempted when the worker gets SIGTERM or SIGINT.
+        machine_lock: The file whose lock keeps a second worker off the machine; :func:`machine_lock_path`
+            when ``None``, which has one only in a SkyPilot managed job. A worker that finds it locked takes no
+            items, waits until the other worker has ended, and ends with 4.
         **launching: Options of :func:`tabflow.launcher.launch`. A ``stop`` event ends the worker when it is
             set, as a signal does.
 
     Returns:
         0 when the queue is drained, 143 when the worker was told to end, 2 when the GPU was not free after
-        an item.
+        an item, 4 when another worker had the machine.
     """
     store = store or queue.store
-    if verify_environment:
-        check_environment(queue.batch)
-    profile = machine_profile(benchmark_s)
-    store.write_json(f"{MACHINES}/{profile['id']}.json", profile, once=True)
-    if verify_environment and (profile["gpus"] or gpus):
-        check_gpus(promised=bool(gpus))
     stop = launching.pop("stop", None) or threading.Event()
     if handle_signals:
         for number in (signal.SIGTERM, signal.SIGINT):
             signal.signal(number, lambda *_: stop.set())
-    preload(queue.methods)
-    options = {
-        "local": local,
-        "owner": queue.owner,
-        "stop": stop,
-        "lock_hash": queue.batch.lock_hash,
-        "machine": profile["id"],
-        "gpu": gpu_processes if profile["gpus"] else None,
-        **launching,
-    }
-    for item in queue:
-        start = fork_in_own_session if fork_certified(item.method) else start_in_own_session
-        try:
-            launch(item, mirror, store, start=start, **options)
-        except NodeNotCleanError as error:
-            print(f"tabflow: {error} The worker ends here.", flush=True)
-            return EXIT_NOT_CLEAN
-        if stop.is_set():
-            return EXIT_STOPPED
-    return EXIT_DRAINED
+    lock = machine_lock if machine_lock is not None else machine_lock_path()
+    held = None
+    if lock is not None:
+        held, holder = hold_machine(lock, queue.owner)
+        if held is None:
+            print(
+                f"tabflow: the worker {holder} already runs on this machine ({socket.gethostname()}), so this "
+                f"worker ({queue.owner}) takes no items. It waits until the other one has ended and ends then.",
+                flush=True,
+            )
+            wait_for_machine(lock, stop)
+            return EXIT_STOPPED if stop.is_set() else EXIT_SHARED
+    try:
+        if verify_environment:
+            check_environment(queue.batch)
+        profile = machine_profile(benchmark_s)
+        store.write_json(f"{MACHINES}/{profile['id']}.json", profile, once=True)
+        if verify_environment and (profile["gpus"] or gpus):
+            check_gpus(promised=bool(gpus))
+        preload(queue.methods)
+        options = {
+            "local": local,
+            "owner": queue.owner,
+            "stop": stop,
+            "lock_hash": queue.batch.lock_hash,
+            "machine": profile["id"],
+            "gpu": gpu_processes if profile["gpus"] else None,
+            **launching,
+        }
+        for item in queue:
+            start = fork_in_own_session if fork_certified(item.method) else start_in_own_session
+            try:
+                launch(item, mirror, store, start=start, **options)
+            except NodeNotCleanError as error:
+                print(f"tabflow: {error} The worker ends here.", flush=True)
+                return EXIT_NOT_CLEAN
+            if stop.is_set():
+                return EXIT_STOPPED
+        return EXIT_DRAINED
+    finally:
+        if held is not None:
+            os.close(held)

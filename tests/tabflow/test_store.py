@@ -40,7 +40,9 @@ def test_one_worker_claims_an_attempt_and_the_heartbeat_is_its_lease(flow):
     assert flow.store.claim(item, "worker-a")
     assert not flow.store.claim(item, "worker-b")
     assert flow.store.status(item) == "running"
-    assert flow.store.read_json(flow.store.key(item, "heartbeat.json"))["owner"] == "worker-a"
+    claimed = flow.store.read_json(flow.store.key(item, "heartbeat.json"))
+    assert claimed["owner"] == "worker-a"
+    assert claimed["host"]["name"] and set(claimed["host"]) == {"name", "boot_id"}  # which machine, which boot
 
     flow.storage.time += STALE_S + 1
     assert flow.store.status(item) == "stale"
@@ -48,6 +50,7 @@ def test_one_worker_claims_an_attempt_and_the_heartbeat_is_its_lease(flow):
     beat = flow.store.read_json(flow.store.key(item, "heartbeat.json"))
     assert flow.store.status(item) == "running"
     assert (beat["time"], beat["child_time"], beat["open"]) == (flow.storage.time, 5.0, [{"phase": "fit"}])
+    assert beat["host"] == claimed["host"]
 
 
 def test_a_commit_uploads_the_record_last_and_the_log_of_a_failure(flow):

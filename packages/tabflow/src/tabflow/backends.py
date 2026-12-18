@@ -82,6 +82,25 @@ if TYPE_CHECKING:
     from tabflow.store import RunStore
 
 
+def _passed_env() -> tuple[tuple[str, str], ...]:
+    """The variables of this process a launch passes on to its machines."""
+    from tabarena.method.registry import ENV_METHOD_MODULES
+
+    value = os.environ.get(ENV_METHOD_MODULES, "")
+    return ((ENV_METHOD_MODULES, value),) if value else ()
+
+
+SKY_NAME_LIMIT = 35 - len("-a2c58dae") - len("-12345678")
+"""The longest name of a SkyPilot launch whose clusters keep their job id on GCP.
+
+GCP takes cluster names of at most 35 characters. SkyPilot names a managed job's cluster ``<name>-<job id>``,
+appends the user's hash of 8 characters, and cuts a longer name to its start and a hash of 2 characters of the
+whole name (``make_cluster_name_on_cloud``). Two jobs whose cut names are the same are one cluster on the cloud:
+the second job runs on the machine of the first. 1,296 hashes collide quickly in a launch of 200 jobs, and the
+room left here keeps job ids of up to 8 digits.
+"""
+
+
 @dataclass(frozen=True)
 class Launch:
     """One launch of workers on a backend."""
@@ -129,13 +148,26 @@ class Launch:
     """SLURM: more ``#SBATCH`` lines, such as ``--partition=...``."""
     command: str | None = None
     """What each machine runs in place of a worker, as a shell command: certify of a method, for one."""
-    name: str = field(default_factory=lambda: time.strftime("tabflow-%Y%m%d-%H%M%S"))
+    env: tuple[tuple[str, str], ...] = field(default_factory=_passed_env)
+    """Environment variables the machine's command runs with. By default the modules that register methods outside
+    TabArena's registry (``TABARENA_METHOD_MODULES``) of the launching process, so its items know those methods."""
+    name: str = field(default_factory=lambda: time.strftime("tf-%m%d-%H%M%S"))
+    """The name of the launch's jobs. A SkyPilot launch's is at most :data:`SKY_NAME_LIMIT` characters."""
 
     def run_command(self, rank: str = "0") -> str:
         """What one machine of the launch runs: its ``command``, or a worker of the run store."""
-        return self.command if self.command is not None else self.worker_command(rank)
+        command = self.command if self.command is not None else self.worker_command(rank)
+        if not self.env:
+            return command
+        return "env " + " ".join(shlex.quote(f"{name}={value}") for name, value in self.env) + " " + command
 
     def __post_init__(self):
+        if self.backend == "skypilot" and len(self.name) > SKY_NAME_LIMIT:
+            raise ValueError(
+                f"The launch name {self.name!r} is longer than {SKY_NAME_LIMIT} characters. SkyPilot names a "
+                "managed job's cluster '<name>-<job id>' and cuts a cluster name longer than GCP allows down to "
+                "its start and a hash of two characters, so jobs of one launch would share machines."
+            )
         if self.all_items and self.preemptible:
             raise ValueError(
                 "all_items is for machines that are not preempted: an item planned to avoid preemptible machines "

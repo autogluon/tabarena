@@ -60,7 +60,7 @@ def stays_local(host: str, own: frozenset[str] = frozenset()) -> bool:
     """Whether a call to ``host`` stays on this machine or its link: its own names and addresses, loopback,
     the unspecified address and link-local addresses (where a cloud serves the metadata of a machine).
     """
-    host = host.split("%")[0]
+    host = host.split("%", maxsplit=1)[0]
     if not host or host in own:
         return True
     try:

@@ -184,7 +184,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     cmd.add_argument("--out", required=True, help="An empty folder for the upload's files.")
     cmd.add_argument("--method", help="The method, when the folder holds several.")
-    cmd.add_argument("--study", help="The study, when the folder holds the board results and a study; '' is the board.")
+    cmd.add_argument(
+        "--study", help="The study, when the folder holds the leaderboard results and a study; '' is the leaderboard."
+    )
     cmd.add_argument("--certificate", help="The certificate file the method ran under; stored with the results.")
     cmd.add_argument("--triage", help="The triage worklist of the run for this method; stored with the results.")
 
@@ -211,7 +213,7 @@ def _parser() -> argparse.ArgumentParser:
     where.add_argument("--bucket", help="The results bucket, reached with the R2 variables of the environment.")
     cmd.add_argument("--arena", required=True)
     cmd.add_argument("--method", required=True)
-    cmd.add_argument("--study", default="", help="A study of the arena; the board by default.")
+    cmd.add_argument("--study", default="", help="A study of the arena; the leaderboard by default.")
     cmd.add_argument("--upload", help="An upload id; the live upload by default.")
     cmd.add_argument("--against", choices=("reference", "container"), default="reference")
     cmd.add_argument("--cache", help="Where files of a remote store are kept.")
@@ -224,7 +226,7 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("--method", required=True)
     cmd.add_argument("--release", required=True, help="The release whose scorer is used, as <line>@<version>.")
     cmd.add_argument("--out", required=True, help="A folder for the score files; they go below rescored/ in it.")
-    cmd.add_argument("--study", default="", help="A study of the arena; the board by default.")
+    cmd.add_argument("--study", default="", help="A study of the arena; the leaderboard by default.")
     cmd.add_argument("--upload", help="An upload id; the live upload by default.")
     cmd.add_argument("--cache", help="Where files of a remote store are kept.")
 

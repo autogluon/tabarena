@@ -1,4 +1,4 @@
-"""The website tables of a v0.2 board: the columns the leaderboard Space reads and the folders it filters by."""
+"""The website tables of a v0.2 leaderboard: the columns the leaderboard Space reads and the folders it filters by."""
 
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ from tabarena.contexts.tabarena_v0pt2.website.pages import (
     WINRATE_PAGE,
     overview_frame,
     overview_label,
+    pareto_axes,
     pareto_points,
     per_dataset_page,
     per_dataset_trajectories,
@@ -77,7 +78,7 @@ def evaluation(tmp_path_factory):
         context = TabArenaV0pt2Context(RELEASE, n_configs=2)
         settings = EvaluationSettings(reference=(REFERENCE,))
         evaluated = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=settings)
-        # Both toys are systems to a run; the board of this test holds one of them as a model.
+        # Both toys are systems to a run; the leaderboard of this test holds one of them as a model.
         kind = evaluated.entries.base_method.map({"ToySystem": "system", "ToyTuned": "model"})
         yield store, dataclasses.replace(evaluated, entries=evaluated.entries.assign(kind=kind))
 
@@ -96,7 +97,7 @@ def trajectories(evaluation):
 
 @pytest.fixture(scope="module")
 def four_configs(tmp_path_factory):
-    """Four configs of ``ToyTuned`` next to two of ``ToySystem``: the board, and the trajectories over 2, 3 and 4."""
+    """Four configs of ``ToyTuned`` next to two of ``ToySystem``: the leaderboard and the trajectories over 2, 3, 4."""
     tmp = tmp_path_factory.mktemp("trajectories")
     columns = (["a"], ["b"], ["a", "b", "c"], ["c"])
     with pytest.MonkeyPatch.context() as monkeypatch:
@@ -115,8 +116,8 @@ def four_configs(tmp_path_factory):
         store = ResultStore(tmp / "bucket", ARENA)
         context = TabArenaV0pt2Context(RELEASE, n_configs=4)
         chosen = {"subset": TWO_SPLITS, "settings": EvaluationSettings(reference=(REFERENCE,))}
-        board = context.evaluate(store, ["ToySystem", "ToyTuned"], **chosen)
-        yield context, store, board, context.evaluate(store, ["ToySystem", "ToyTuned"], ks=(2, 3), **chosen)
+        leaderboard = context.evaluate(store, ["ToySystem", "ToyTuned"], **chosen)
+        yield context, store, leaderboard, context.evaluate(store, ["ToySystem", "ToyTuned"], ks=(2, 3), **chosen)
         register_toys()
 
 
@@ -132,10 +133,10 @@ def test_the_facts_of_a_method_come_from_its_registry_entry():
     assert (unknown.display_name, unknown.Hardware, unknown.Tags) == ("NoSuchMethod", "Missing", "")
 
 
-def test_a_board_is_written_in_the_columns_the_space_reads(evaluation, tmp_path):
+def test_a_leaderboard_is_written_in_the_columns_the_space_reads(evaluation, tmp_path):
     store, evaluated = evaluation
-    board = evaluated.leaderboard()
-    assert board.imputed.eq(0).all(), "nothing failed, so no cell of a row is imputed"
+    leaderboard = evaluated.leaderboard()
+    assert leaderboard.imputed.eq(0).all(), "nothing failed, so no cell of a row is imputed"
     verified = {name: store.verified(name) for name in ("ToySystem", "ToyTuned")}
     assert verified == {"ToySystem": False, "ToyTuned": False}
 
@@ -157,19 +158,19 @@ def test_a_board_is_written_in_the_columns_the_space_reads(evaluation, tmp_path)
     )
     assert list(table.columns) == list(format_leaderboard(legacy, include_type=True).columns)
     assert table.attrs["n_datasets"] == 2
-    assert set(table.Model) == set(board.index), "a toy is in no registry and keeps its name"
+    assert set(table.Model) == set(leaderboard.index), "a toy is in no registry and keeps its name"
     assert table["Elo [⬆️]"].is_monotonic_decreasing
     rows = table.set_index("Model")
     assert rows.loc[REFERENCE, "Elo [⬆️]"] == 1000
     assert rows.loc[REFERENCE, ["MethodClass", "TypeName", "Verified"]].tolist() == ["system", Constants.system, "✔️"]
     tuned = rows[rows.index.str.startswith("ToyTuned")]
-    assert "ToyTuned (default)" in tuned.index and len(tuned) == (board.kind == "model").sum()
+    assert "ToyTuned (default)" in tuned.index and len(tuned) == (leaderboard.kind == "model").sum()
     assert set(tuned.MethodClass) == {"model"} and set(tuned.Verified) == {"➖"}
     assert set(tuned.TypeName) == {Constants.other}, "the type of a model is read from its name"
     assert set(tuned.Hardware) == {"Missing"}
-    per_1k = board["median_time_train_s_per_1k"].round(2)
+    per_1k = leaderboard["median_time_to_deploy_s_per_1k"].round(2)
     assert rows["Median Train Time (s/1K) [⬇️]"].to_dict() == pytest.approx(per_1k.to_dict())
-    assert rows["Score [⬆️]"].to_dict() == pytest.approx((1 - board["normalized-error"]).round(3).to_dict())
+    assert rows["Score [⬆️]"].to_dict() == pytest.approx((1 - leaderboard["normalized-error"]).round(3).to_dict())
     assert set(website_leaderboard(evaluated).Verified) == {"Unknown"}
 
     pointer = Path(store.root) / layout.current_key(ARENA, "ToySystem")
@@ -186,8 +187,8 @@ def test_a_board_is_written_in_the_columns_the_space_reads(evaluation, tmp_path)
         for variant in ("default", "tuned", "tuned + ensembled")
     ), "the tuning view over the configs of a method, named as the Space names the variants"
     in_time = website_leaderboard(evaluated, tuning="time").set_index("Model")
-    board_of_time = evaluated.leaderboard(entries=view_entries(evaluated, "time"))
-    assert in_time.loc["ToyTuned (tuned)", "Elo [⬆️]"] == round(board_of_time.loc["ToyTuned (tuned@T)", "elo"])
+    leaderboard_of_time = evaluated.leaderboard(entries=view_entries(evaluated, "time"))
+    assert in_time.loc["ToyTuned (tuned)", "Elo [⬆️]"] == round(leaderboard_of_time.loc["ToyTuned (tuned@T)", "elo"])
     with pytest.raises(ValueError, match="tuning views of a website are configs, time"):
         website_leaderboard(evaluated, tuning="2")
     untimed = evaluated.entries[~evaluated.entries.method.str.startswith("ToySystem (tuned@T")]
@@ -305,7 +306,9 @@ def test_the_grid_is_one_table_per_pool_and_cell_with_the_datasets_of_each(evalu
     assert "TabArena-v0.2 leaderboard table" in of_table and "ToyTuned" in of_table
     assert "regression" in pages[f"entrants_open/{regression.as_posix()}/{WINRATE_PAGE}"].decode()
     random = cell_path(("random", "all", "all", "all"))
-    assert counts[Path("entrants_open") / random] == 2, "both datasets have random splits: the board of every dataset"
+    assert counts[Path("entrants_open") / random] == 2, (
+        "both datasets have random splits: the leaderboard of every dataset"
+    )
     titled = pages[f"entrants_open/{random.as_posix()}/{TABLE_PAGE}"].decode()
     assert "leaderboard table — random" in titled and "leaderboard table — all" in of_table, "a page names its cell"
 
@@ -353,11 +356,11 @@ def test_a_table_that_cannot_be_computed_does_not_cost_the_other_tables(evaluati
     assert {name.rsplit("/", 1)[0] for name in pages} == set(written)
 
 
-def test_the_pages_of_a_board_have_its_points_and_its_win_rates(evaluation):
+def test_the_pages_of_a_leaderboard_have_its_points_and_its_win_rates(evaluation):
     _, evaluated = evaluation
     shown = view_entries(evaluated, "configs")
-    board = evaluated.leaderboard(entries=shown, include_mrr=True)
-    rows = website_rows(evaluated, board, tuning="configs")
+    leaderboard = evaluated.leaderboard(entries=shown, include_mrr=True)
+    rows = website_rows(evaluated, leaderboard, tuning="configs")
     assert rows.set_index("entry").method.to_dict() == {
         f"{method} ({entry})": f"{method} ({name})"
         for method in ("ToySystem", "ToyTuned")
@@ -368,18 +371,28 @@ def test_the_pages_of_a_board_have_its_points_and_its_win_rates(evaluation):
     assert sorted(points.index) == sorted(
         (method, variant) for method in ("ToySystem", "ToyTuned") for variant in ("Default", "Tuned", "Tuned + Ens.")
     )
-    by_entry = board.loc["ToyTuned (tuned@2)"]
+    by_entry = leaderboard.loc["ToyTuned (tuned@2)"]
     point = points.loc[("ToyTuned", "Tuned")]
     assert (point.elo, point.imp) == (by_entry.elo, pytest.approx(by_entry.improvability * 100))
-    assert (point.x_train, point.x_infer_task_mean) == (by_entry.median_time_train_s_per_1k, by_entry.time_infer_s)
+    assert (point.x_deploy, point.x_infer_task_mean) == (by_entry.median_time_to_deploy_s_per_1k, by_entry.time_infer_s)
     assert not point.api and not point.imputed
-    assert point.x_total_task_mean == pytest.approx(by_entry.time_train_s + by_entry.time_infer_s)
-    assert point.x_total == by_entry.median_time_total_s_per_1k
+    assert point.x_end_to_end_task_mean == pytest.approx(by_entry.time_to_deploy_s + by_entry.time_infer_s)
+    assert point.x_end_to_end == by_entry.median_time_end_to_end_s_per_1k
+    assert point.x_final_fit == by_entry.median_time_final_fit_s_per_1k
+    assert list(points.columns[points.columns.str.startswith("x_")][:2]) == ["x_end_to_end", "x_end_to_end_mean"]
+    assert not any(key.startswith(("x_train", "x_total")) or "machine" in key for key in points.columns)
     cells = evaluated.results[evaluated.results.method == "ToyTuned (tuned@2)"]
-    assert (cells.time_total_s == cells.time_train_s + cells.time_infer_s).all(), "the total of a cell"
-    assert np.allclose(cells.time_total_s_per_1k, cells.time_train_s_per_1k + cells.time_infer_s_per_1k)
-    per_dataset = cells.groupby("dataset").time_total_s_per_1k.mean()
-    assert by_entry.median_time_total_s_per_1k == pytest.approx(per_dataset.median()), "the median over the datasets"
+    assert np.allclose(cells.time_end_to_end_s, cells.time_to_deploy_s + cells.time_infer_s), "the total of a cell"
+    n_train, n_test = (
+        cells[f"{name}_s"] / cells[f"{name}_s_per_1k"] * 1000 for name in ("time_to_deploy", "time_infer")
+    )
+    per_1k = cells.time_end_to_end_s / (n_train + n_test) * 1000
+    assert np.allclose(cells.time_end_to_end_s_per_1k, per_1k), "per 1,000 rows of train and test"
+    per_dataset = cells.groupby("dataset").time_end_to_end_s_per_1k.mean()
+    assert by_entry.median_time_end_to_end_s_per_1k == pytest.approx(per_dataset.median()), "the median over datasets"
+    axes = pareto_axes()
+    assert axes["x_cost_deploy"]["usd"] and "USD" in axes["x_cost_deploy_task_mean"]["axisLabel"]
+    assert "usd" not in axes["x_deploy"], "a time axis states seconds"
 
     results = evaluated.view("headline", entries=shown)
     matrix = winrate_matrix(rows, results)
@@ -416,7 +429,7 @@ def test_the_entries_of_a_trajectory_are_those_of_a_method_over_config_counts(ev
 
 
 def test_a_trajectory_has_a_point_per_config_count_in_every_view_of_the_grid(four_configs, tmp_path):
-    context, store, board, over = four_configs
+    context, store, leaderboard, over = four_configs
     counts = [("ToySystem", 1), ("ToySystem", 2), *(("ToyTuned", count) for count in (1, 2, 3, 4))]
     held = trajectory_entries(over)
     assert sorted(zip(held.base_method, held.n_configs, strict=True)) == counts
@@ -425,8 +438,8 @@ def test_a_trajectory_has_a_point_per_config_count_in_every_view_of_the_grid(fou
     assert list(points.index) == counts
     of_points = over.leaderboard(partial=False, entries=list(held.entry), elo_kwargs={"BOOTSTRAP_ROUNDS": 1})
     for count in (2, 3, 4):
-        on_board = of_points.loc[f"ToyTuned (tuned@{count} + ensemble)"]
-        assert points.loc[("ToyTuned", count), "elo"] == pytest.approx(on_board.elo), "a point is its own entry"
+        on_leaderboard = of_points.loc[f"ToyTuned (tuned@{count} + ensemble)"]
+        assert points.loc[("ToyTuned", count), "elo"] == pytest.approx(on_leaderboard.elo), "a point is its own entry"
     curves = per_dataset_trajectories(over).set_index(["dataset", "method", "n_configs"])
     assert sorted(curves.index) == sorted((dataset, *point) for dataset in DATASETS for point in counts)
     own = over.results[(over.results.method == "ToyTuned (tuned@3 + ensemble)") & (over.results.dataset == "toy_reg")]
@@ -435,7 +448,7 @@ def test_a_trajectory_has_a_point_per_config_count_in_every_view_of_the_grid(fou
     tasks = {"tasks": GRID_AXES["tasks"]}
     for view, options in (("eligible", {"eligible_for": ["ToyTuned"]}), ("common_support", {})):
         written = context.write_website_grid(
-            store, board, tmp_path / view, view, axes=tasks, trajectories=over, **options
+            store, leaderboard, tmp_path / view, view, axes=tasks, trajectories=over, **options
         )
         _, pages = read_page_pack(tmp_path / view / PAGES_FILE)
         assert written, f"the {view} view has tables"
@@ -457,16 +470,19 @@ def test_the_trajectory_pages_are_of_the_evaluation_over_config_counts(evaluatio
     }, "a trajectory is the ensembled entry, from the default"
 
     points = trajectory_points(trajectories)
-    assert points.attrs["n_datasets"] == len(DATASETS), "the datasets of the board of the points"
+    assert points.attrs["n_datasets"] == len(DATASETS), "the datasets of the leaderboard of the points"
     assert list(zip(points.method, points.n_configs, strict=True)) == sorted(
         zip(held.base_method, held.n_configs, strict=True)
     )
     assert "variant" not in points
-    board = trajectories.leaderboard(partial=False, entries=list(held.entry), elo_kwargs={"BOOTSTRAP_ROUNDS": 1})
+    leaderboard = trajectories.leaderboard(partial=False, entries=list(held.entry), elo_kwargs={"BOOTSTRAP_ROUNDS": 1})
     point = points.set_index(["method", "n_configs"]).loc[("ToyTuned", 2)]
-    on_board = board.loc["ToyTuned (tuned@2 + ensemble)"]
-    assert (point.elo, point.x_total) == (pytest.approx(on_board.elo), on_board.median_time_total_s_per_1k)
-    assert trajectory_points(trajectories, entries=["ToyTuned (default)"]).empty, "one point is no board"
+    on_leaderboard = leaderboard.loc["ToyTuned (tuned@2 + ensemble)"]
+    assert (point.elo, point.x_end_to_end) == (
+        pytest.approx(on_leaderboard.elo),
+        on_leaderboard.median_time_end_to_end_s_per_1k,
+    )
+    assert trajectory_points(trajectories, entries=["ToyTuned (default)"]).empty, "one point is no leaderboard"
 
     curves = per_dataset_trajectories(trajectories)
     assert len(curves) == 8 and set(curves.dataset) == set(DATASETS)
@@ -474,7 +490,7 @@ def test_the_trajectory_pages_are_of_the_evaluation_over_config_counts(evaluatio
         (trajectories.results.method == "ToyTuned (tuned@2 + ensemble)") & (trajectories.results.dataset == "toy_reg")
     ]
     curve = curves.set_index(["dataset", "method", "n_configs"]).loc[("toy_reg", "ToyTuned", 2)]
-    assert (curve.err, curve.train_s) == (pytest.approx(own.metric_error.mean()), own.time_train_s.median())
+    assert (curve.err, curve.train_s) == (pytest.approx(own.metric_error.mean()), own.time_to_deploy_s.median())
     assert (curves.imp >= 0).all() and (curves.groupby("dataset").imp.min() < 100).all()
     assert set(per_dataset_trajectories(trajectories, entries=["ToyTuned (default)"]).n_configs) == {1}
 

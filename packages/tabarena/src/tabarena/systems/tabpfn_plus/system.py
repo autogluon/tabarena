@@ -35,7 +35,8 @@ class TabPFNPlusSystemModel(PriorLabsAPISystemModel):
     * ``random_state``: the split's seed (0 without one).
     * ``ignore_pretraining_limits=True`` (see ``_IGNORE_PRETRAINING_LIMITS``).
     * ``group_col``: the task's group column(s), ``validation_metadata.group_on``, when it has them (BeyondArena's
-      grouped tasks). The model replaces them with one categorical feature; the columns stay in ``X``.
+      grouped tasks, and TabArena-v0.2's under the grouping contexts ``all_rows`` and ``past_rows``). The model
+      replaces them with one categorical feature; the columns stay in ``X``.
     * ``categorical_features_indices``: the positions of the ``category`` columns of ``X`` other than the
       group columns (``None``, so the model finds them itself, when there are none).
 
@@ -70,7 +71,8 @@ class TabPFNPlusSystemModel(PriorLabsAPISystemModel):
     ):
         from tabpfn_client.constants import ModelVersion
 
-        group_col = validation_metadata.group_on
+        # Under the grouping context none a row may read no other row, and the prediction frame has no group column.
+        group_col = None if validation_metadata.grouping_context == "none" else validation_metadata.group_on
         group_cols = [group_col] if isinstance(group_col, str) else list(group_col or [])
         categorical = [
             i

@@ -512,6 +512,38 @@ Why we require it:
   sizes are realistic; in our past investigations, many of the gains vanished once batches were cut
   to a realistic size (for example 1,000 rows).
 
+Grouped tasks narrow the rule with the task's grouping context (TabArena-v0.2). Under `none` the
+group is a split key and nothing more: a row's prediction depends on that row alone. Under
+`all_rows` it may also depend on the rows of its own group that come in the same call, and under
+`past_rows` on the rows of its own group up to its own time. Rows of other groups are never the
+model's to read, a test side can hold only part of a group (which rows of the group are visible
+changes, the rule does not), and the order of the rows in the call changes nothing. The default
+`GroupContext` step already turns the allowed rows into features, so a model needs no group logic of
+its own. A wrapper that reads `test.groups` or `test.time` itself (a system, or a model with native
+group support) keeps to the same rule, and the group names are labels, never features: an outer split
+keeps a group on one side, so a name seen in training never comes back at test time. Watch for a
+statistic over the whole test set (a group mean taken over every row, a rank or quantile over the
+batch), an aggregate that reads later rows under `past_rows`, an order-dependent aggregate such as a
+"last" value without a time that orders the group (the default step had one until GroupContext v2),
+and an internal split that puts rows of one group on both sides. Certify's `respects_groups` gate
+checks all of this on a toy whose groups carry signal, with the steps of a run:
+`python -P -m tabarena.certify <Method> --tier fast --only respects_groups` (or `tabflow certify
+--only respects_groups` on a machine with a GPU). It predicts a group, and half of it, next to
+changing rows of other groups, its own other rows under `none`, its later rows under `past_rows`, the
+same rows in another order, and the test groups renamed, and fails on a move above 0.01.
+
+Temporal tasks and validation (TabArena-v0.2). The run hands a model its rows in a seeded random order,
+named by ids that carry no order (`tabarena/run/row_ids.py`), so neither the index nor the row order tells
+the time of a row. A time that dates the label is in `train.time` and never in the test rows; certify's
+`label_time` gate fits the model on such a task. The default inner splits of a temporal task are blocks in
+time. A model may validate otherwise, random folds included, through its own validation element: it is its
+choice, and the record states the kind. Most runs give a model no
+validation rows. A library that then holds out a random part of its training rows for early stopping
+ignores the task's groups and time; its wrapper sets the class attribute `needs_validation = True`
+(`# without X_val the fit holds out a random third of the training rows`, as TabM and ModernNCA do), and
+the run refuses a pipeline without validation for it. Certify's `own_split` gate fits a model that does
+not state it under `NoValidation` and fails when the AutoGluon or scikit-learn split helpers are called.
+
 Transductive learning is an interesting direction, and we would like to support it in a separate
 benchmark in the future. TabArena-v0.2 will include tests that check for this behavior, so model
 developers can spot it early.
@@ -1090,3 +1122,7 @@ _default_auxiliary_params_extra = {
 AutoGluon 1.6 also offers `min_features` / `min_cells` / `max_cells`, and reports a constraint
 miss as a skip rather than a failure. Keys are validated, so a typo fails `verify_model`
 instead of being silently ignored.
+
+A declared limit skips every task above it, and certify does not test it. Declare one only for a
+fit that failed without it, and write the failing task and its error next to the limit (the
+benchmark-model skill's failure table). A limit taken over from the authors' docs alone is left out.

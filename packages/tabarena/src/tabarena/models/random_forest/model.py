@@ -11,6 +11,10 @@
   tree is drawn with the sample weights of the fit, and the rows a small regression forest never left out are
   found with the same weights.
 
+The hyperparameter ``classification_criterion`` sets scikit-learn's ``criterion`` on binary and multiclass tasks
+and is ignored on every other task, since scikit-learn's regressors have no ``gini`` or ``entropy``. TabArena-v0.2
+fits classification with ``entropy`` by default and searches both (issue #203).
+
 The same code is on the AutoGluon branch ``tabarena-v0pt2-group-forest`` (commits "RF/XT: keep to the time limit on
 every problem type" and "RF/XT: out-of-bag predictions from the forest's threads"), for AutoGluon to take or
 change. Once an AutoGluon release has it, this module goes and the registry names AutoGluon's class again.
@@ -27,7 +31,7 @@ import warnings
 
 import numpy as np
 from autogluon.common.utils.resource_utils import ResourceManager
-from autogluon.core.constants import MULTICLASS, REGRESSION
+from autogluon.core.constants import BINARY, MULTICLASS, REGRESSION
 from autogluon.core.utils.exceptions import NotEnoughMemoryError, TimeLimitExceeded
 from autogluon.tabular.models import RFModel as _AutoGluonRFModel
 from joblib import effective_n_jobs
@@ -110,7 +114,17 @@ def forest_oob_predictions(forest, X: np.ndarray, *, copy_max_bytes: int = OOB_C
 
 
 class ForestFixes:
-    """The fit and the out-of-bag predictions of a forest, for a subclass of AutoGluon's ``RFModel``."""
+    """The fit and the out-of-bag predictions of a forest, for a subclass of AutoGluon's ``RFModel``, and the
+    hyperparameter ``classification_criterion``.
+    """
+
+    def _get_model_params(self, *args, **kwargs) -> dict:
+        """The params of scikit-learn's forest: ``classification_criterion`` becomes ``criterion`` on classification."""
+        params = dict(super()._get_model_params(*args, **kwargs))
+        criterion = params.pop("classification_criterion", None)
+        if criterion is not None and self.problem_type in (BINARY, MULTICLASS):
+            params["criterion"] = criterion
+        return params
 
     def _fit(self, X, y, num_cpus=-1, time_limit=None, sample_weight=None, **kwargs):
         time_start = time.time()
