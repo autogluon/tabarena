@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 
 import numpy as np
@@ -30,6 +31,8 @@ from tests.tabarena.store.helpers import ARENA, RELEASE, _source, register_toys,
 DATASETS = ("toy_binary", "toy_reg")
 TWO_SPLITS = Subset("two", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
 REFERENCE = "ToySystem (default)"
+LIMITED = EvaluationSettings(reference=(REFERENCE,), max_imputed_share=0.05, max_failed_share_of_dataset=1 / 3)
+"""The reference with limits on the imputed share of an entry and the failed share of a dataset."""
 
 
 def _lost(tmp, method: str, dataset: str, *, config: int, fold: int) -> str:
@@ -197,6 +200,10 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     ]
     assert entries.loc[REFERENCE, ["state", "imputed", "headline"]].tolist() == ["complete", 0, True]
     assert len(evaluation.view("headline")) == 10 * 4, "five entries per method on four cells"
+    for limit, headline in ((0.2, False), (None, True)):
+        settings = dataclasses.replace(one_split, max_imputed_share=limit)
+        held = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=settings)
+        assert held.entries.set_index("method").loc["ToyTuned (tuned@2)", "headline"] == headline
 
     assert entries.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
     assert set(entries[entries.base_method == "ToyTuned"].tags) == {"calibration: temperature"}
@@ -218,9 +225,7 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert board.loc[REFERENCE, "normalized-error"] == pytest.approx(normalized)
     assert set(evaluation.leaderboard(include_elo=False, kinds=["system"]).index) == set(board.index)
 
-    working = context.evaluate(
-        store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=EvaluationSettings(reference=(REFERENCE,))
-    )
+    working = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
     tuned = working.results[working.results.method == "ToyTuned (default)"].set_index(["dataset", "fold"])
     assert tuned.imputed.to_dict() == {
         ("toy_binary", 0): False,
@@ -258,9 +263,7 @@ def test_the_eligible_view_holds_the_tasks_inside_the_declared_limits_of_a_metho
     decided = {"class": "unsupported_input", "status": "unfixable", "decided_by": "maintainer"}
     store = _store(tmp, "unsupported", triage=_worklist(tmp, signature, "unsupported", **decided))
 
-    evaluation = context.evaluate(
-        store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=EvaluationSettings(reference=(REFERENCE,))
-    )
+    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
     assert evaluation.unsupported.to_dict("records") == [{"base_method": "ToyTuned", "dataset": "toy_reg"}]
     eligible = evaluation.view("eligible", eligible_for=["ToyTuned"])
     assert set(eligible.dataset) == {"toy_binary"} and set(eligible.base_method) == {"ToySystem", "ToyTuned"}
@@ -390,6 +393,26 @@ def test_a_cell_no_reference_has_keeps_its_entry_out_of_the_views_that_hold_it()
     lenient = impute(entries.replace({"metric_error": {0.5: 0.05}}), cells, EvaluationSettings(reference=("R",)))
     lenient = lenient.set_index(["method", "dataset", "fold"])
     assert lenient.loc[("A", "d", 2)].metric_error == pytest.approx(0.3), "0.3 of the reference against a mean of 0.3"
+
+
+def test_a_dataset_is_imputed_whole_only_under_a_limit_on_its_failed_share():
+    cells = pd.DataFrame({"dataset": ["d", "d", "d"], "fold": [0, 1, 2]})
+    errors = {"A": [0.2, None, None], "R": [0.5, 0.1, 0.3]}
+    entries = pd.concat(
+        [
+            cells.assign(method=m, base_method=m, metric_error=e, time_train_s=1.0, time_infer_s=0.1)
+            for m, e in errors.items()
+        ],
+        ignore_index=True,
+    )
+    entries["status"] = np.where(entries.metric_error.isna(), "failed", "ok")
+
+    def imputed(settings: EvaluationSettings) -> list[bool]:
+        return impute(entries, cells, settings).set_index(["method", "fold"]).loc["A"].sort_index().imputed.tolist()
+
+    assert EvaluationSettings().max_failed_share_of_dataset is None
+    assert imputed(EvaluationSettings(reference=("R",))) == [False, True, True], "the split that ran keeps its value"
+    assert imputed(EvaluationSettings(reference=("R",), max_failed_share_of_dataset=1 / 3)) == [True, True, True]
 
 
 def test_an_evaluation_of_tuned_entries_fails_first_on_a_store_without_reference_files(ran, tmp_path):

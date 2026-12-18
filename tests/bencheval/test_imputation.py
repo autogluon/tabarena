@@ -104,6 +104,8 @@ def test_a_task_with_too_many_failed_seeds_is_imputed_whole():
     assert filled.loc[("A", "d", 1)].metric_error == 0.2, "A's own mean, above the reference's 0.1"
     lenient = impute(data, ImputationPolicy(reference="RF", whole_task_above=0.7), SCHEMA)
     assert lenient.set_index(["method", "task", "seed"]).loc["A"].imputed.sum() == 3
+    unlimited = impute(data, ImputationPolicy(reference="RF", whole_task_above=None), SCHEMA)
+    assert unlimited.set_index(["method", "task", "seed"]).loc["A"].imputed.sum() == 3, "no limit: failed seeds only"
     with pytest.raises(ValueError, match="a share between 0 and 1"):
         ImputationPolicy(whole_task_above=2)
 

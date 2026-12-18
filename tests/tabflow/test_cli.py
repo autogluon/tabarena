@@ -307,7 +307,7 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     release(tmp_path, monkeypatch)
     monkeypatch.setenv(ENV_CERTIFICATES, str(tmp_path / "certificates"))
     plan = ["plan", "--release", RELEASE, "--method", "ToySystem", "--configs", "1"]
-    arena = [*plan, "--arena", "tabarena-v0.2", "--subset", "pilot"]
+    arena = [*plan, "--arena", "tabarena-v0.2", "--subset", "lite"]
 
     assert main([*plan, "--store", str(tmp_path / "generic")]) == 2
     assert "needs --budget-a and --budget-b" in capsys.readouterr().err
@@ -315,7 +315,7 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     assert main([*plan, *budget, "--store", str(tmp_path / "generic")]) == 2
     assert "a plan without --arena asks for none" in capsys.readouterr().err
     generic = str(tmp_path / "generic")
-    assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--subset", "pilot", "--store", generic]) == 2
+    assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--subset", "lite", "--store", generic]) == 2
     assert "--subset names a subset of an arena" in capsys.readouterr().err
     assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--study", "smoke", "--store", generic]) == 2
     assert "smoke is a study of an arena" in capsys.readouterr().err
