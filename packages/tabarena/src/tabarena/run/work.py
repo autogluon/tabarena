@@ -50,7 +50,7 @@ class WorkItem:
     fold: int
     budget: Budget
     seed_replicate: int = 0
-    """0 on the board; other values are seed studies."""
+    """0 on the leaderboard; other values are seed studies."""
     preemptible: bool = True
     """False for an item too long to finish between preemptions."""
     study: dict | None = None
@@ -59,13 +59,13 @@ class WorkItem:
     certificate: str = ""
     """The key of the certificate the method was planned under; empty for a method planned without one."""
     study_name: str = ""
-    """The study the item belongs to; empty for an item of the board. A study's results are stored under its name."""
+    """The study the item belongs to; empty for an item of the leaderboard. A study's results go under its name."""
     machine: str = DEFAULT_MACHINE
     """The machine tier the item is planned for (:data:`tabarena.run.budget.MACHINES`): workers of that tier
     take it. The tier follows from the size of the task, so every method runs a task on the same tier."""
     test_sample: dict | None = None
     """The test rows a study's item predicts and scores, as :meth:`tabarena.run.SampledTest.to_dict` gives them;
-    ``None`` for the whole test side, which is what the board predicts."""
+    ``None`` for the whole test side, which is what the leaderboard predicts."""
     fallback: int = 0
     """The fallback step of the method the attempt runs (:attr:`tabarena.method.MethodSettings.fallbacks`): 0 for the
     method as it is, which every item runs first."""
@@ -76,7 +76,7 @@ class WorkItem:
             check_study_name(self.study_name)
         if self.test_sample is not None and not self.study_name:
             raise ValueError(
-                "An item with a sample of the test side belongs to a study: the board predicts every test row."
+                "An item with a sample of the test side belongs to a study: the leaderboard predicts every test row."
             )
         if self.test_sample is not None and self.seed_replicate:
             raise ValueError(

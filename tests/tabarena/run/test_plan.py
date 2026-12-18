@@ -94,7 +94,7 @@ def test_the_arenas_pipeline_of_a_method_is_no_study_and_a_study_goes_on_top_of_
     options = {"policy": POLICY, "configs": {"ToySystem": 1}, "datasets": ["small"]}
     pipelines = {"ToySystem": {"validation": NoValidation(), "decision": None}}
 
-    board = plan("Toy@1", ["ToySystem"], pipelines=pipelines, **options)
+    leaderboard = plan("Toy@1", ["ToySystem"], pipelines=pipelines, **options)
     study = plan(
         "Toy@1",
         ["ToySystem"],
@@ -105,8 +105,8 @@ def test_the_arenas_pipeline_of_a_method_is_no_study_and_a_study_goes_on_top_of_
     )
 
     no_validation = dataclasses.asdict(ref_of(NoValidation()))
-    assert {item.study_name for item in board.items} == {""}
-    assert all(item.study == {"validation": no_validation, "decision": None} for item in board.items)
+    assert {item.study_name for item in leaderboard.items} == {""}
+    assert all(item.study == {"validation": no_validation, "decision": None} for item in leaderboard.items)
     stored = dataclasses.asdict(ref_of(Holdout(fraction=0.25)))
     assert all(item.study == {"validation": stored, "decision": None} for item in study.items)
     other = plan("Toy@1", ["ToySystem"], pipelines={"Other": {"decision": None}}, **options)
@@ -122,16 +122,16 @@ def test_a_plan_with_a_sample_of_the_test_side_is_a_study_and_every_item_states_
     assert all(item.test_sample == {"max_rows": 50, "max_cells": 1_000, "min_rows": 20} for item in batch.items)
     assert all(type(item).from_dict(item.to_dict()) == item for item in batch.items)
     assert "test sample: {'max_rows': 50" in batch.explain()
-    assert {item.test_sample for item in plan("Toy@1", ["ToySystem"], **options).items} == {None}, "the board"
+    assert {item.test_sample for item in plan("Toy@1", ["ToySystem"], **options).items} == {None}, "the leaderboard"
     with pytest.raises(ValueError, match="a sample of the test side is a study: give it a study_name"):
         plan("Toy@1", ["ToySystem"], test_sample=sample, **options)
     old = {key: value for key, value in batch.items[0].to_dict().items() if key != "test_sample"}
     assert type(batch.items[0]).from_dict(old).test_sample is None  # a batch planned before the sample
 
-    # the sample is drawn with the data seed and belongs to a study: no other seeds, and never the board
+    # the sample is drawn with the data seed and belongs to a study: no other seeds, and never the leaderboard
     with pytest.raises(ValueError, match="samples the test side or has a seed replicate other than 0, not both"):
         plan("Toy@1", ["ToySystem"], test_sample=sample, study_name="small", seed_replicates=(0, 1), **options)
-    with pytest.raises(ValueError, match="belongs to a study: the board predicts every test row"):
+    with pytest.raises(ValueError, match="belongs to a study: the leaderboard predicts every test row"):
         dataclasses.replace(batch.items[0], study_name="")
     with pytest.raises(ValueError, match="is of seed replicate 0"):
         dataclasses.replace(batch.items[0], seed_replicate=1)

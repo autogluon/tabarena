@@ -124,7 +124,7 @@ def test_a_method_with_an_open_failure_or_a_planned_item_without_a_record_is_inc
     assert evaluation.entries.headline.all() and not evaluation.results.imputed.any()
 
     nothing = context.evaluate(store, ["ToyTuned"], subset=TWO_SPLITS)
-    with pytest.raises(ValueError, match="no method is on the board.*ToyTuned: 2 failures have no signed-off"):
+    with pytest.raises(ValueError, match="no method is on the leaderboard.*ToyTuned: 2 failures have no signed-off"):
         nothing.leaderboard()
 
     assert not signed_off({"status": "unfixable", "class": "infra"}), "a sign-off has a name"
@@ -221,21 +221,23 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert cell.time_infer_s_per_1k == reference.time_infer_s_per_1k, "an imputed cell has the reference's seconds"
     measured = evaluation.results
     assert np.allclose(measured.time_end_to_end_s, measured.time_to_deploy_s + measured.time_infer_s)
-    assert "time_machine_s" not in measured, "the machine time is on no board"
-    board = evaluation.leaderboard(include_elo=False)
+    assert "time_machine_s" not in measured, "the machine time is on no leaderboard"
+    leaderboard = evaluation.leaderboard(include_elo=False)
     named = {"time_to_deploy_s", "time_to_deploy_s_per_1k", "median_time_infer_s_per_1k", "median_time_final_fit_s"}
-    assert named | {"time_model_fit_s", "median_time_end_to_end_s_per_1k"} <= set(board.columns)
+    assert named | {"time_model_fit_s", "median_time_end_to_end_s_per_1k"} <= set(leaderboard.columns)
     assert measured.cost_to_deploy_usd.isna().all(), "a toy machine has no price"
-    assert not any(column.startswith(("cost", "median_cost")) for column in board.columns), "nor a cost on a board"
-    assert not any("machine" in column or "time_train" in column for column in board.columns)
-    assert board.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
-    assert board.loc["ToyTuned (tuned@2)", "tags"] == "calibration: temperature"
-    assert board.loc[[REFERENCE, "ToyTuned (default)"], "imputed"].tolist() == [0.0, 0.25], "one of four cells"
+    assert not any(column.startswith(("cost", "median_cost")) for column in leaderboard.columns), (
+        "nor a cost on a leaderboard"
+    )
+    assert not any("machine" in column or "time_train" in column for column in leaderboard.columns)
+    assert leaderboard.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
+    assert leaderboard.loc["ToyTuned (tuned@2)", "tags"] == "calibration: temperature"
+    assert leaderboard.loc[[REFERENCE, "ToyTuned (default)"], "imputed"].tolist() == [0.0, 0.25], "one of four cells"
     by_dataset = evaluation.view("headline").groupby(["method", "dataset"]).metric_error.mean().unstack("method")
     low, middle = by_dataset.min(axis=1), by_dataset.median(axis=1)
     normalized = ((by_dataset[REFERENCE] - low) / (middle - low)).clip(0, 1).mean()
-    assert board.loc[REFERENCE, "normalized-error"] == pytest.approx(normalized)
-    assert set(evaluation.leaderboard(include_elo=False, kinds=["system"]).index) == set(board.index)
+    assert leaderboard.loc[REFERENCE, "normalized-error"] == pytest.approx(normalized)
+    assert set(evaluation.leaderboard(include_elo=False, kinds=["system"]).index) == set(leaderboard.index)
 
     working = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
     tuned = working.results[working.results.method == "ToyTuned (default)"].set_index(["dataset", "fold"])
@@ -263,8 +265,10 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert not common.imputed.any()
     assert set(working.view("common_support", methods=["ToySystem"]).dataset) == set(DATASETS)
 
-    board = working.leaderboard("common_support", include_elo=False)
-    assert sorted(board.index) == sorted(common.method.unique()) and {"rank", "improvability"} <= set(board.columns)
+    leaderboard = working.leaderboard("common_support", include_elo=False)
+    assert sorted(leaderboard.index) == sorted(common.method.unique()) and {"rank", "improvability"} <= set(
+        leaderboard.columns
+    )
     with pytest.raises(ValueError, match="the views are"):
         working.view("everything")
 
@@ -354,19 +358,21 @@ def test_a_method_is_partial_on_a_release_that_holds_datasets_its_own_release_do
     eligible = evaluation.view("eligible", eligible_for=["ToyCalibrated"])
     assert set(eligible.dataset) == {"toy_binary"} and set(eligible.base_method) == {"ToySystem", "ToyCalibrated"}
 
-    board = evaluation.leaderboard()
-    assert board.attrs["elo_anchor"] == REFERENCE and board.loc[REFERENCE, "elo"] == pytest.approx(1000)
-    marked = board[board.partial]
+    leaderboard = evaluation.leaderboard()
+    assert leaderboard.attrs["elo_anchor"] == REFERENCE and leaderboard.loc[REFERENCE, "elo"] == pytest.approx(1000)
+    marked = leaderboard[leaderboard.partial]
     assert set(marked.index) == set(entries.index[entries.partial]) and set(marked.n_datasets) == {1}
-    assert set(board[~board.partial].index) == set(entries.index[entries.headline])
-    assert set(board[~board.partial].n_datasets) == {3}
+    assert set(leaderboard[~leaderboard.partial].index) == set(entries.index[entries.headline])
+    assert set(leaderboard[~leaderboard.partial].n_datasets) == {3}
     headline = evaluation.leaderboard(partial=False)
-    assert list(headline.index) == list(board.index[~board.partial]) and not headline.partial.any()
-    assert headline["rank"].tolist() == board.loc[~board.partial, "rank"].tolist(), (
+    assert list(headline.index) == list(leaderboard.index[~leaderboard.partial]) and not headline.partial.any()
+    assert headline["rank"].tolist() == leaderboard.loc[~leaderboard.partial, "rank"].tolist(), (
         "a partial method changes no row of a headline entry"
     )
     alone = evaluation.leaderboard(methods=["ToyCalibrated"])
-    assert alone.partial.all() and alone.attrs["elo_anchor"] is None, "a board without the reference has no anchor"
+    assert alone.partial.all() and alone.attrs["elo_anchor"] is None, (
+        "a leaderboard without the reference has no anchor"
+    )
     shared = evaluation.leaderboard("common_support")
     assert not shared.partial.any() and set(shared.n_datasets) == {1}
     assert shared.loc[REFERENCE, "elo"] == pytest.approx(1000)

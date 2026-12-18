@@ -186,7 +186,7 @@ class TabArenaV0pt2Context:
         seed_replicate: int = 0,
         ks: Sequence[int] | None = None,
     ) -> pd.DataFrame:
-        """The board entries of a method from its stored records, one row per entry and outer split.
+        """The leaderboard entries of a method from its stored records, one row per entry and outer split.
 
         A method with a config list has five entries: its default, tuned@K and tuned@T, and the ensembles of
         the two. K is the config count of the arena, and T is the fit budget a system gets on the task. A
@@ -194,7 +194,7 @@ class TabArenaV0pt2Context:
 
         A config-system (:attr:`MethodEntry.config_system`) has one entry: the ensemble of its first K configs,
         with the ``kind`` of a system. Its configs are a portfolio no model may search, so its default and its
-        tuned config are no entries of the board.
+        tuned config are no entries of the leaderboard.
 
         Args:
             store: The result store of the arena.
@@ -206,9 +206,9 @@ class TabArenaV0pt2Context:
                 the scorer of its task a thousand times on the validated rows of a split, which takes minutes
                 on a split with a million rows, and that time is spent in numpy and scikit-learn, where threads
                 run side by side. The entries do not depend on the number.
-            seed_replicate: The seed replicate whose records make the entries: 0 on the board, another one in
+            seed_replicate: The seed replicate whose records make the entries: 0 on the leaderboard, another one in
                 the store of a seed study.
-            ks: The entries of a tuning trajectory in place of those of the board: the default, and tuned@k
+            ks: The entries of a tuning trajectory in place of those of the leaderboard: the default, and tuned@k
                 with its ensemble for the counts of ``ks`` below the count the method runs and for that count
                 (:func:`tabarena.contexts.tabarena_v0pt2.tuning.trajectory_ks`). No entry is under the time
                 budget. Every count mixes its own ensemble, so the time to compute the entries grows with
@@ -227,7 +227,7 @@ class TabArenaV0pt2Context:
 
         planned, specs, entry = self.configs_of(method), self.specs(), method_entry(method)
         counts = [planned] if ks is None else trajectory_ks(planned, ks) or [planned]
-        how = {"kind": entry.board_kind, "default": entry.default_pipeline}
+        how = {"kind": entry.leaderboard_kind, "default": entry.default_pipeline}
         ran = set(store.records(method, upload=upload, governs=True, seed_replicate=seed_replicate).dataset)
 
         def of(spec: TaskSpec) -> list[pd.DataFrame]:
@@ -302,7 +302,7 @@ class TabArenaV0pt2Context:
         :attr:`MethodState.lacks` names them, and they do not make it incomplete. The records of seed replicate
         0 are held against the plan; the store of a seed study holds other replicates.
 
-        On the board, a finished record whose fit or predict clock is past the deadline of the arena's budget
+        On the leaderboard, a finished record whose fit or predict clock is past the deadline of the arena's budget
         for its task is no record of its planned item (:attr:`MethodState.over_limit`). The store of a study
         is not held against the arena's budgets, because a study may run under its own.
         """
@@ -333,10 +333,10 @@ class TabArenaV0pt2Context:
         seed_replicates: Sequence[int] = (0,),
         workers: int = 1,
     ) -> pd.DataFrame:
-        """The entries of some methods under a study, next to their board entries.
+        """The entries of some methods under a study, next to their leaderboard entries.
 
         A study is a plan that departs from the arena (:meth:`plan` with a ``study_name``). Its results are in
-        no leaderboard. :func:`tabarena.contexts.tabarena_v0pt2.against_board` and
+        no leaderboard. :func:`tabarena.contexts.tabarena_v0pt2.against_leaderboard` and
         :func:`~tabarena.contexts.tabarena_v0pt2.seed_spread` make the two tables of a study from the rows.
 
         Args:
@@ -349,7 +349,7 @@ class TabArenaV0pt2Context:
 
         Returns:
             :data:`~tabarena.contexts.tabarena_v0pt2.studies.STUDY_COLUMNS`: the entry columns, then ``study``
-            (empty for the rows of the board) and ``seed_replicate``. A method without an upload on one side
+            (empty for the rows of the leaderboard) and ``seed_replicate``. A method without an upload on one side
             has no rows of that side.
         """
         from tabarena.contexts.tabarena_v0pt2.studies import study_entries
@@ -382,7 +382,7 @@ class TabArenaV0pt2Context:
             subset: A subset of the arena.
             settings: The reference entries and the thresholds; the working values when ``None``.
             workers: The datasets of a method whose entries are computed at one time (:meth:`entries`).
-            ks: Evaluate the tuning trajectories in place of the board: the entries of every method over these
+            ks: Evaluate the tuning trajectories in place of the leaderboard: the entries of every method over these
                 config counts (:meth:`entries`), such as
                 :data:`~tabarena.contexts.tabarena_v0pt2.tuning.TRAJECTORY_KS`. :meth:`write_website_grid`
                 takes such an evaluation as ``trajectories`` and writes the trajectory pages of it. Its
@@ -538,7 +538,7 @@ class TabArenaV0pt2Context:
 
         Returns:
             The batch of the study's change on the tasks it runs on. The same methods on the same tasks under
-            :meth:`plan` are its board side.
+            :meth:`plan` are its leaderboard side.
 
         Raises:
             KeyError: The arena names no such study.

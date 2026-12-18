@@ -62,8 +62,8 @@ class StratifiedSubsample:
 
     * a temporal task keeps its newest year, extended back in time until it holds the rows, and a random sample of
       those, where Data Foundry draws its rows that way (``train_sampling.default`` is ``newest_year``, or the task
-      states no sampling). A numeric time column without a calendar (``time_unit``) counts its newest step as the
-      year;
+      states no sampling). A numeric time column without a unit (``time_unit``) has no year: it keeps the newest
+      half of the rows, or the newest rows of the sample where the half holds fewer, and a random sample of those;
     * a grouped task keeps whole groups, taken in a random order that interleaves the groups of each class (a
       group's class is its most frequent one);
     * a task sampled by time value keeps whole time values;
@@ -71,8 +71,7 @@ class StratifiedSubsample:
 
     Rows are stratified on the column ``train_sampling.stratify_on`` names, else on the class of a classification
     task. The order of the rows that the draw sees is drawn by the seed too, so rows and classes that tie are
-    broken by the seed. A temporal task whose unit is the group keeps whole groups and drops the newest-year
-    rule, which Data Foundry's sampler does not apply to groups.
+    broken by the seed. Data Foundry has no task that is both temporal and grouped.
 
     With ``max_cells``, also at most that many cells: the rows times the feature columns of the task, as it
     ships them. A wide task then gets fewer rows, so the cost of a fit on the sample is bounded for it too. The
@@ -172,11 +171,14 @@ def _draw_within(rows: TrainIndex, default: np.ndarray, n: int, seed: int) -> np
     unit = None if rows.sampling_unit is None else rows.sampling_unit.to_numpy()[at]
     frame = pd.DataFrame(index=pd.RangeIndex(len(at)))
     time_on = roles.time if sampling is None or sampling.default == "newest_year" else None
-    time_unit = roles.time_unit
-    if time_on is not None and not (unit is not None and kind == "groups"):
-        frame[_TIME] = rows.read_features([time_on])[time_on].iloc[at].to_numpy()
-        if time_unit is None and not pd.api.types.is_datetime64_any_dtype(frame[_TIME]):
-            time_unit = "years"  # no calendar: the newest step stands for the year
+    pool = np.arange(len(at))  # the positions of `at` the draw takes rows from
+    if time_on is not None:
+        times = rows.read_features([time_on])[time_on].iloc[at].to_numpy()
+        if roles.time_unit is None and not pd.api.types.is_datetime64_any_dtype(times):
+            newest_first = np.argsort(times, kind="stable")[::-1]  # rows of one time value in an order the seed drew
+            pool, time_on = np.sort(newest_first[: max(n, -(-len(at) // 2))]), None
+        else:
+            frame[_TIME] = times
     stratify_on = sampling.stratify_on if sampling is not None and sampling.stratify_on else None
     if stratify_on is None and info.problem_type != "regression":
         stratify_on = info.target
@@ -193,7 +195,7 @@ def _draw_within(rows: TrainIndex, default: np.ndarray, n: int, seed: int) -> np
                 positions,
                 n,
                 time_on=_TIME if _TIME in frame else None,
-                time_unit=time_unit,
+                time_unit=roles.time_unit,
                 group_on=_UNIT if whole and kind == "groups" else None,
                 stratify_on=_STRATUM if _STRATUM in frame else None,
                 whole_values_of=_UNIT if whole and kind != "groups" else None,
@@ -202,16 +204,15 @@ def _draw_within(rows: TrainIndex, default: np.ndarray, n: int, seed: int) -> np
         except ValueError:  # a single unit holds more rows than the sample
             return None
 
-    everything = np.arange(len(at))
     if unit is None:
-        return np.sort(at[draw(everything, whole=False)])
+        return np.sort(at[draw(pool, whole=False)])
     codes = frame[_UNIT].to_numpy()
-    sizes = np.bincount(codes)
-    smallest = np.sort(sizes)[:2]
-    if len(sizes) < 2 or smallest.sum() > n:  # no two whole units fit: rows across the units
-        return np.sort(at[draw(everything, whole=False)])
-    among = np.flatnonzero(sizes[codes] <= n - smallest[0])  # the units that leave room for the smallest one
-    for positions in (everything, among):
+    sizes = np.bincount(codes[pool], minlength=codes.max() + 1)
+    smallest = np.sort(sizes[sizes > 0])[:2]
+    if len(smallest) < 2 or smallest.sum() > n:  # no two whole units fit: rows across the units
+        return np.sort(at[draw(pool, whole=False)])
+    among = pool[sizes[codes[pool]] <= n - smallest[0]]  # the units that leave room for the smallest one
+    for positions in (pool, among):
         picked = draw(positions, whole=True)
         if picked is not None and len(np.unique(codes[picked])) >= 2:
             return np.sort(at[picked])

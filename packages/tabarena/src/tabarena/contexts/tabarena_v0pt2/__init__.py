@@ -25,7 +25,13 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
     minutes,
 )
 from tabarena.contexts.tabarena_v0pt2.runs import LEADERBOARD, MACHINES, RunSettings
-from tabarena.contexts.tabarena_v0pt2.studies import STUDY_PLANS, StudyPlan, against_board, post_effect, seed_spread
+from tabarena.contexts.tabarena_v0pt2.studies import (
+    STUDY_PLANS,
+    StudyPlan,
+    against_leaderboard,
+    post_effect,
+    seed_spread,
+)
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
     GRID_AXES,
@@ -68,7 +74,7 @@ __all__ = [
     "TabArenaV0pt2Context",
     "TimeLimits",
     "TimesFit",
-    "against_board",
+    "against_leaderboard",
     "bridge_agreement",
     "bridge_panel",
     "hours",
