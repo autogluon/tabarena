@@ -201,6 +201,12 @@ tabswift = []
 # TabLDM is not published on PyPI; pinned to a commit so the benchmarked code is fixed.
 # Keep in sync with `pip_extra` in models/tabldm/info.py.
 tabldm = ["Xiaomi-TabLDM @ git+https://github.com/xiaomi-research/xiaomi-tabldm.git@19e752a7f09ec7e3d4bf2e04e6a45c4170f8e518"]
+# TabLDM v2 is not on PyPI; pinned to a fixed commit of the public repository (the v2 line lives
+# there alongside v1, not in the `tabldm` repository above). Pins a different package commit than
+# `tabldm`, so it is left out of the union extras (they would not resolve together): install it
+# alone with `pip install "tabarena[tabldm_v2]"`. Keep in sync with `pip_extra` in
+# models/tabldm_v2/info.py.
+tabldm_v2 = ["Xiaomi-TabLDM @ git+https://github.com/xiaomi-research/xiaomi-tabldm.git@544706e57aa051548304a3aa89db5b0b47653796"]
 # Xiaomi-TabLDM+ (systems/tabldm_plus) runs the same commit as `tabldm`. Keep in sync with
 # `pip_extra` in systems/tabldm_plus/info.py.
 tabldm_plus = ["Xiaomi-TabLDM @ git+https://github.com/xiaomi-research/xiaomi-tabldm.git@19e752a7f09ec7e3d4bf2e04e6a45c4170f8e518"]

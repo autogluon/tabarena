@@ -178,6 +178,7 @@ def get_model_family(model_name: str, system_names: Container[str] = frozenset()
             "TABSWIFT",
             "EXAONE",
             "XIAOMI-TABLDM",
+            "XIAOMI-TABLDM-2",
             "TA-KUMO-TABULAR",
             "TA-SELDON",
             "FTFM",
@@ -319,6 +320,7 @@ def get_rename_map() -> dict[str, str]:
         "REALTABPFN-V2.5": "RealTabPFN-v2.5",
         "SAP-RPT-OSS": "SAP-RPT-OSS",
         "TABSWIFT": "TabSwift",
+        "XIAOMI-TABLDM-2": "Xiaomi-TabLDM-2",
         "XIAOMI-TABLDM": "Xiaomi-TabLDM",
         "TABABAX": "TabAbax",
     }
