@@ -95,7 +95,7 @@ def _plan_refusal(args: argparse.Namespace) -> str | None:
         named = ", ".join(flag for flag, given in own.items() if given)
         return (
             f"{named}: a plan with --arena takes its budgets from the arena and its splits from --subset "
-            "(pilot is the first split of every task)."
+            "(lite is the first split of every task)."
         )
     reasons = {  # what only an arena reads comes first: the arena is then what the command lacks, not a budget
         "--uncertified is the reason to plan a method of an arena without its certificate: a plan without "

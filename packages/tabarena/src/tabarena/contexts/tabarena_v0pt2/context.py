@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from tabarena.contexts.tabarena_v0pt2.config import FEATURE_CACHE, TabArenaV0pt2Config
+from tabarena.contexts.tabarena_v0pt2.budget import POLICY
+from tabarena.contexts.tabarena_v0pt2.config import FirstRun
+from tabarena.contexts.tabarena_v0pt2.run_config import FEATURE_CACHE
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 
 if TYPE_CHECKING:
@@ -17,6 +19,7 @@ if TYPE_CHECKING:
 
     from tabarena.certify import Certificate
     from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
+    from tabarena.contexts.tabarena_v0pt2.run_config import RunConfig
     from tabarena.run import BudgetPolicy, SampledTest, WorkBatch
     from tabarena.store import ResultStore
 
@@ -30,27 +33,31 @@ class CertificateError(RuntimeError):
 class TabArenaV0pt2Context:
     """TabArena-v0.2 on one Data Foundry release.
 
-    The defaults come from :attr:`config`, the board's :class:`TabArenaV0pt2Config`. A subclass that names another
-    config is the arena under it::
+    The release, config counts and certify tiers come from :attr:`config`, the current run
+    (:class:`~tabarena.contexts.tabarena_v0pt2.config.FirstRun`). A subclass that names another run config is the
+    arena under it::
 
-        class AlphaArena(TabArenaV0pt2Context):
-            config = TabArenaV0pt2Alpha
+        class TrialArena(TabArenaV0pt2Context):
+            config = FirstTrial
+
+    The budget policy is the board's (:data:`~tabarena.contexts.tabarena_v0pt2.budget.POLICY`) whatever the run
+    config: a run under other limits plans them as a study.
 
     Args:
         release: The release, as ``name@version``; the config's when ``None``.
         store: Where the release is read from; Data Foundry's default when ``None``.
-        policy: How budgets follow from a task; the config's when ``None``.
+        policy: How budgets follow from a task; the board's when ``None``.
         n_configs: The configs of a method that every split runs, counted from the default: one number for all
             methods, or one per method. A method that a mapping does not name runs its default config. The
-            config's count when ``None``.
+            config's roster when ``None``.
         subsets: The subsets of the arena by name.
         certificates: The folder certificates are read from; certify's default when ``None``.
         certify_tiers: The tiers whose gates a method has to have passed to be planned; the config's when ``None``.
     """
 
     name = "TabArena-v0.2"
-    config: type[TabArenaV0pt2Config] = TabArenaV0pt2Config
-    """Every parameter of a run of the arena (:mod:`tabarena.contexts.tabarena_v0pt2.config`)."""
+    config: type[RunConfig] = FirstRun
+    """The run the arena plans by default (:mod:`tabarena.contexts.tabarena_v0pt2.config`)."""
 
     def __init__(
         self,
@@ -64,9 +71,10 @@ class TabArenaV0pt2Context:
         certify_tiers: Sequence[str] | None = None,
     ):
         config = self.config
+        config.check()
         self.release, self.store = release or config.release, store
-        self.policy = config.policy() if policy is None else policy
-        self.n_configs = config.n_configs if n_configs is None else n_configs
+        self.policy = POLICY if policy is None else policy
+        self.n_configs = config.configs() if n_configs is None else n_configs
         self.subsets = dict(subsets)
         self.certificates = certificates
         self.certify_tiers = tuple(config.certify_tiers if certify_tiers is None else certify_tiers)
@@ -146,7 +154,7 @@ class TabArenaV0pt2Context:
 
         The results of a study are in no leaderboard of the arena. This context reads them as a leaderboard of
         their own, which is how the ``smoke`` study ends: ``context.of_study("smoke").evaluate(
-        store.of_study("smoke"), methods, subset="pilot")``. The seconds per 1,000 rows of such a leaderboard
+        store.of_study("smoke"), methods, subset="lite")``. The seconds per 1,000 rows of such a leaderboard
         are stated against the rows of the arena's splits (:meth:`cells`), so those of a study that samples
         rows are too low by the share it leaves out.
 
