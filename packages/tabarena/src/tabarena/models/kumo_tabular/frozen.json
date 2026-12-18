@@ -189,6 +189,194 @@
     "frozen_on": "2026-12-17",
     "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
     "version": "1"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.4.dev0",
+     "autogluon.tabular": "1.6.4.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "8f6f100d3ef6a96e",
+    "frozen": {
+     "configs": {
+      "count": 2,
+      "sha256": "94039a6f24a023cdbd6fb4989edfafb218f5b1d6b31807a76d58df2168306baa"
+     },
+     "default_config": {
+      "ag.refit_hyperparameters": {
+       "cache_context": true
+      },
+      "cache_context": false
+     },
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fallbacks": [
+       {
+        "max_cols": 1000,
+        "max_context_size": 100000
+       },
+       {
+        "max_cols": 500,
+        "max_context_size": 50000
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": true,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": false,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "3c3e10bbdb590ace29e7026847f92db3c603096d",
+        "files": [
+         "config.json",
+         "large/classifier.pt",
+         "large/regressor.pt"
+        ],
+        "folder_env": "",
+        "refs": [
+         "main"
+        ],
+        "repo": "nvidia/Kumo-Tabular",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-18",
+    "note": "The fallback steps give each member a context of at most 100,000 training rows and 1,000 columns, then 50,000 rows and 500 columns (the medium and small models first fit without the KV cache, as before), in place of caps computed from the cells of the contexts and the bytes of the KV cache.",
+    "version": "2"
    }
   ]
  },
@@ -388,6 +576,200 @@
     "frozen_on": "2026-12-17",
     "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
     "version": "1"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.4.dev0",
+     "autogluon.tabular": "1.6.4.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "a9e0ff657112bc46",
+    "frozen": {
+     "configs": {
+      "count": 2,
+      "sha256": "94039a6f24a023cdbd6fb4989edfafb218f5b1d6b31807a76d58df2168306baa"
+     },
+     "default_config": {
+      "ag.refit_hyperparameters": {
+       "cache_context": true
+      },
+      "cache_context": false
+     },
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fallbacks": [
+       {
+        "ag.refit_hyperparameters": {
+         "cache_context": false
+        },
+        "cache_context": false
+       },
+       {
+        "max_cols": 1000,
+        "max_context_size": 100000
+       },
+       {
+        "max_cols": 500,
+        "max_context_size": 50000
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": true,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": false,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "3c3e10bbdb590ace29e7026847f92db3c603096d",
+        "files": [
+         "config.json",
+         "medium/classifier.pt",
+         "medium/regressor.pt"
+        ],
+        "folder_env": "",
+        "refs": [
+         "main"
+        ],
+        "repo": "nvidia/Kumo-Tabular",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-18",
+    "note": "The fallback steps give each member a context of at most 100,000 training rows and 1,000 columns, then 50,000 rows and 500 columns (the medium and small models first fit without the KV cache, as before), in place of caps computed from the cells of the contexts and the bytes of the KV cache.",
+    "version": "2"
    }
   ]
  },
@@ -587,6 +969,200 @@
     "frozen_on": "2026-12-17",
     "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
     "version": "1"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.4.dev0",
+     "autogluon.tabular": "1.6.4.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "52a07adf7fb8493c",
+    "frozen": {
+     "configs": {
+      "count": 2,
+      "sha256": "94039a6f24a023cdbd6fb4989edfafb218f5b1d6b31807a76d58df2168306baa"
+     },
+     "default_config": {
+      "ag.refit_hyperparameters": {
+       "cache_context": true
+      },
+      "cache_context": false
+     },
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fallbacks": [
+       {
+        "ag.refit_hyperparameters": {
+         "cache_context": false
+        },
+        "cache_context": false
+       },
+       {
+        "max_cols": 1000,
+        "max_context_size": 100000
+       },
+       {
+        "max_cols": 500,
+        "max_context_size": 50000
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": true,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": false,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "3c3e10bbdb590ace29e7026847f92db3c603096d",
+        "files": [
+         "config.json",
+         "small/classifier.pt",
+         "small/regressor.pt"
+        ],
+        "folder_env": "",
+        "refs": [
+         "main"
+        ],
+        "repo": "nvidia/Kumo-Tabular",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-18",
+    "note": "The fallback steps give each member a context of at most 100,000 training rows and 1,000 columns, then 50,000 rows and 500 columns (the medium and small models first fit without the KV cache, as before), in place of caps computed from the cells of the contexts and the bytes of the KV cache.",
+    "version": "2"
    }
   ]
  }

@@ -539,7 +539,10 @@ Order the steps so every config keeps as much of the data as it can, from the le
 3. Cap the columns (`ColumnCapMixin`, `max_cols`), engaged only on tables wider than the cap.
 4. Subsample the rows (`row_cap(max_rows, max_cells)`), the last step. A table too large for the host at any
    setting (numerai_v5_2_1m, 1M rows x 2,377 columns) is subsampled; the method has to become more efficient
-   to fit it whole.
+   to fit it whole. Data Foundry's draw for the row budget stays the first reduction either way. A model that
+   subsamples per estimator itself (Kumo-Tabular draws a context per member) keeps its own subsampling in its
+   steps, with a smaller fixed size per step, since members that read different rows use more of the data;
+   every other model gets `row_cap`, which keeps whole groups and the newest rows of a temporal task.
 
 A cap is a fallback step only, never a change to the search space or to the first attempt: it engages after
 an attempt failed, and the failed configs show which hyperparameter to cap. Take the cap from a quick
