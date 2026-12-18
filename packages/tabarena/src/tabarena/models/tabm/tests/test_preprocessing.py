@@ -1,6 +1,4 @@
-"""TabM's preprocessing: near-constant columns are dropped, new data is clipped to the training range, and a
-column cap of a fallback step can drop a bool feature.
-"""
+"""TabM's numeric preprocessing: near-constant columns are dropped and new data is clipped to the training range."""
 
 from __future__ import annotations
 
@@ -37,35 +35,3 @@ def test_values_outside_the_training_range_predict_like_the_nearest_training_ext
     below = X.iloc[:5].assign(age=1.0)  # below the training minimum
     at_min = X.iloc[:5].assign(age=3.0)
     np.testing.assert_allclose(model.predict(below), model.predict(at_min))
-
-
-def test_a_column_cap_that_drops_a_bool_feature_fits_on_the_kept_columns(tmp_path):
-    from autogluon.core.metrics import get_metric
-    from autogluon.features.generators import AutoMLPipelineFeatureGenerator
-
-    from tabarena.models.tabm.model import TabMModel
-
-    rng = np.random.default_rng(0)
-    X = pd.DataFrame({"x": rng.normal(size=300), "flag": rng.choice(["yes", "no"], 300)})
-    y = pd.Series((X["x"] > 0).astype(int))
-    generator = AutoMLPipelineFeatureGenerator(verbosity=0)
-    X = generator.fit_transform(X)
-    model = TabMModel(
-        path=str(tmp_path) + "/",
-        name="TabM",
-        problem_type="binary",
-        eval_metric=get_metric("roc_auc", "binary"),
-        hyperparameters={"max_cols": 1, "n_epochs": 1, "d_block": 32, "n_blocks": 1, "tabm_k": 2},
-    )
-    model.fit(
-        X=X.iloc[:200],
-        y=y.iloc[:200],
-        X_val=X.iloc[200:],
-        y_val=y.iloc[200:],
-        feature_metadata=generator.feature_metadata,
-        num_cpus=1,
-        num_gpus=0,
-    )
-
-    assert model._features_bool == []
-    assert model.predict_proba(X.iloc[:5]).shape == (5,)

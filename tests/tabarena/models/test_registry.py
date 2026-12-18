@@ -45,9 +45,6 @@ _VARY_SEED_ACROSS_FOLDS_MODELS = frozenset(
     {
         "CTBoost",
         "ChimeraBoost",
-        "XGBoost",  # as AutoGluon's own class, which the wrapper keeps
-        "CatBoost",  # as AutoGluon's own class, which the wrapper keeps
-        "ExplainableBM",  # as AutoGluon's own class, which the wrapper keeps
         "ExtraTrees",
         "KNeighbors",
         "LightGBM-Prep-FTE200",

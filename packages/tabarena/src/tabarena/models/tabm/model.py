@@ -14,14 +14,12 @@ from typing import ClassVar
 import pandas as pd
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, row_cap
-
 from ._internal.tabm_utils import get_tabm_auto_batch_size
 
 logger = logging.getLogger(__name__)
 
 
-class TabMModel(ColumnCapMixin, AbstractTorchModel):
+class TabMModel(AbstractTorchModel):
     """TabM is an efficient ensemble of MLPs that is trained simultaneously with mostly shared parameters.
 
     TabM is one of the top performing methods overall on TabArena-v0.1: https://tabarena.ai
@@ -33,18 +31,6 @@ class TabMModel(ColumnCapMixin, AbstractTorchModel):
     """
 
     needs_validation = True  # without X_val the fit holds out a random third of the training rows
-    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
-    #: every dataset. Every step fits the folds one after the other, so one fold at a time holds the card. Step 1
-    #: changes nothing else; then the 20,000 columns of the highest F-score and a stratified sample of at most 250,000 rows and
-    #: 100M cells, then 5,000 columns, 100,000 rows and 40M cells. On the 96 GB card the fit ran out of memory on
-    #: cooking_time_1m (1M x 205), ieee_fraud_detection (447,995 x 443), maps_router_eta_1m (1M x 997),
-    #: numerai_v5_2_1m and papyrus_bioactivity, and of host memory on gse40279_methylation_age (506 x 473,035).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
-        SEQUENTIAL_FOLDS,
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 20_000, **row_cap(250_000, 100_000_000)},
-        {**SEQUENTIAL_FOLDS, MAX_COLS: 5_000, **row_cap(100_000, 40_000_000)},
-    )
-
     ag_key = "TA-TABM"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabarena.models.tabm._internal._tabm_internal",)
     #: Knobs that make the warm-up's dummy fit cheap: training runs until early stopping (``n_epochs``
@@ -153,9 +139,9 @@ class TabMModel(ColumnCapMixin, AbstractTorchModel):
 
         if is_train:
             self._bool_to_cat = bool_to_cat
-            # The feature metadata names every column of the task; a column cap (fallback steps) keeps fewer.
-            bool_features = self._feature_metadata.get_features(required_special_types=["bool"])
-            self._features_bool = [f for f in bool_features if f in X.columns]
+            self._features_bool = self._feature_metadata.get_features(
+                required_special_types=["bool"],
+            )
         if self._bool_to_cat and self._features_bool:
             # FIXME: Use CategoryFeatureGenerator? Or tell the model which is category
             X = X.copy(deep=True)

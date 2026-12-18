@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from autogluon.tabular.models import EBMModel
+
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.ebm.hpo import gen_ebm
-from tabarena.models.ebm.model import EBMModel
 
 # Superseded by the rerun below; kept so the hosted artifacts stay loadable.
 ebm_method_metadata = MethodMetadata.config(

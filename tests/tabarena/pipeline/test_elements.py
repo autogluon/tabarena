@@ -29,13 +29,13 @@ from .toy import toy_train
 def test_a_reference_rebuilds_its_element():
     splitter = DefaultValidation(folds=5, temporal="forward", rare="fit_only")
     ref = ref_of(splitter)
-    assert (ref.id, ref.version) == ("default_validation", 2)
+    assert (ref.id, ref.version) == ("default_validation", 1)
     assert ref_of(StratifiedSubsample(max_rows=10)).version == 1  # versions count from the first release
     assert ref.params["folds"] == 5 and ref.params["stop_fraction"] is None
     assert from_ref(ref) == splitter
-    assert from_ref({"id": "holdout", "version": 2, "params": {"fraction": 0.25}}) == Holdout(0.25)
+    assert from_ref({"id": "holdout", "version": 1, "params": {"fraction": 0.25}}) == Holdout(0.25)
     with pytest.raises(
-        ValueError, match="No element 'holdout' at version 99 .* has version 2 of it.* plan the batch again"
+        ValueError, match="No element 'holdout' at version 99 .* has version 1 of it.* plan the batch again"
     ):
         from_ref({"id": "holdout", "version": 99, "params": {}})
     with pytest.raises(ValueError, match="No element 'no_such_element' is registered at any version"):
@@ -85,7 +85,7 @@ def test_an_element_is_a_frozen_dataclass_with_a_unique_id():
 
     with pytest.raises(ValueError, match="already"):
 
-        @element("holdout", version=2)
+        @element("holdout", version=1)
         @dataclass(frozen=True)
         class Other:
             fraction: float = 0.1
@@ -99,7 +99,7 @@ def test_elements_nest_in_references():
         sizes: tuple = (1, 2)
 
     ref = ref_of(Outer(Holdout(0.5)))
-    assert ref.params == {"inner": {"id": "holdout", "version": 2, "params": {"fraction": 0.5}}, "sizes": [1, 2]}
+    assert ref.params == {"inner": {"id": "holdout", "version": 1, "params": {"fraction": 0.5}}, "sizes": [1, 2]}
     assert from_ref(ref) == Outer(Holdout(0.5))
 
 

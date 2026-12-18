@@ -409,21 +409,3 @@ def test_check_inner_splits_refuses_broken_folds():
             InnerSplits(good.folds, good.n_folds, good.n_rows, good.repeats, dropped=fold.fit[:1]), train
         )
     check_inner_splits(None, train)
-
-
-@pytest.mark.parametrize("time", ["numeric", "datetime"])
-def test_a_method_may_validate_a_temporal_task_on_random_folds_and_a_forward_window_looks_back(time):
-    train = toy_train(600, time=time)
-    check_inner_splits(DefaultValidation()(train, seed=1), train)
-    check_inner_splits(stratified_kfold(train, k=5, repeats=1, seed=1), train)  # the method's own choice
-    order = np.argsort(train.time.rank(method="first").to_numpy())
-    oldest, newest = np.sort(order[:120]), np.sort(order[120:])
-    with pytest.raises(ValueError, match="Forward window 0 fits rows that are not older"):
-        check_inner_splits(InnerSplits((Fold(newest, oldest),), 1, len(train.y), kind="forward"), train)
-
-
-def test_a_holdout_keeps_the_rows_of_a_validated_entity_out_of_its_fit_side():
-    train = toy_train(600, entities=40)
-    fold = Holdout(fraction=0.2)(train, seed=1).folds[0]
-    entity = train.entities.to_numpy()
-    assert len(fold.validate) and not np.isin(entity[fold.fit], entity[fold.validate]).any()

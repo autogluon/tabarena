@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from autogluon.tabular.models import XGBoostModel
+
 from tabarena.models.utils import convert_numpy_dtypes
-from tabarena.models.xgboost.model import XGBoostModel
 from tabarena.utils.config_utils import CustomAGConfigGenerator
 
 

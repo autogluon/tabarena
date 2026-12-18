@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, ClassVar
 
 from autogluon.core.models.abstract import SharedWeights
@@ -10,8 +9,6 @@ from tabarena.models._weights import SharedWeightsClassSettings
 
 if TYPE_CHECKING:
     import pandas as pd
-
-logger = logging.getLogger(__name__)
 
 
 class CausiloModelBase(AbstractTorchModel):
@@ -31,14 +28,6 @@ class CausiloModelBase(AbstractTorchModel):
     ``_fit`` does not read ``time_limit``: fitting prepares the context without training, and the
     library has no time budget for prediction, whose cost grows with context rows times query rows
     (the out-of-fold predictions inside a bagged fit included).
-
-    Size caps of the wrapper, as hyperparameters named like LimiX-2's (``max_cols``, ``max_cells``). They
-    reduce the table a fit sees; TabArena's ``MethodSettings`` limits of the same kind skip a task instead.
-    A training table wider than ``max_cols`` keeps the columns with the highest univariate F-score on the
-    fitted rows, then a table above ``max_cells`` keeps a stratified sample of its rows. The query rows are
-    never dropped. Both are off by default: every item first fits on all of its data, and the caps come in
-    only through ``fallbacks``, the steps an attempt after a failure on memory or time runs at. The library
-    has no column cap, and above its GPU budget a fit fails instead of shrinking.
     """
 
     ag_key = "NOTSET"
@@ -61,16 +50,6 @@ class CausiloModelBase(AbstractTorchModel):
     }
     #: Knobs that make the warm-up's dummy fit cheap without touching the network.
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
-    #: Default of the ``max_cols`` hyperparameter: the most columns a fit keeps; ``None`` keeps all.
-    default_max_cols: ClassVar[int | None] = None
-    #: Default of the ``max_cells`` hyperparameter: the most training cells (rows x kept columns) a fit
-    #: keeps; ``None`` keeps all rows.
-    default_max_cells: ClassVar[int | None] = None
-
-    def _set_default_params(self):
-        super()._set_default_params()
-        self._set_default_param_value("max_cols", self.default_max_cols)
-        self._set_default_param_value("max_cells", self.default_max_cells)
 
     def _fit(self, X, y, X_val=None, y_val=None, time_limit=None, num_cpus=1, num_gpus=0, **kwargs):
         import torch
@@ -80,7 +59,6 @@ class CausiloModelBase(AbstractTorchModel):
         params = self._get_model_params().copy()
         if self.fixed_random_state is not None:
             params[self.seed_name] = self.fixed_random_state
-        max_cols, max_cells = params.pop("max_cols", None), params.pop("max_cells", None)
         requested_device = params.pop("device", "auto")
         if requested_device == "cpu":
             device = "cpu"
@@ -99,58 +77,18 @@ class CausiloModelBase(AbstractTorchModel):
             library_device = "auto" if device == "cuda" else device
             self.model = cls(device=library_device, model_version=self.model_version, **params)
             self._prepare_estimator(self.model)
-            seed = params.get(self.seed_name)
-            X, y = self._within_caps(
-                self.preprocess(X, is_train=True),
-                y,
-                max_cols=max_cols,
-                max_cells=max_cells,
-                seed=seed if isinstance(seed, int) else 0,
-            )
-            self.model.fit(X, y)
+            self.model.fit(self.preprocess(X, is_train=True), y)
         finally:
             torch.set_num_threads(previous_threads)
 
     def _prepare_estimator(self, estimator) -> None:
         """Hook between constructing the library's estimator and fitting it."""
 
-    def _within_caps(
-        self, X: pd.DataFrame, y: pd.Series, *, max_cols: int | None, max_cells: int | None, seed: int
-    ) -> tuple[pd.DataFrame, pd.Series]:
-        """The training table within ``max_cols`` columns and ``max_cells`` cells; unchanged within both.
-
-        The columns go first (highest univariate F-score against the labels), then the rows (a stratified
-        sample for classification, a uniform one for regression). The kept columns are stored for predict.
-        """
-        from tabarena.utils.wrapper_utils import rows_within_budget, stratified_row_subsample, univariate_top_columns
-
-        classification = self.problem_type != "regression"
-        n_rows, n_cols = X.shape
-        self._keep_cols = None
-        if max_cols is not None and n_cols > max_cols:
-            self._keep_cols = univariate_top_columns(X, y.to_numpy(), max_cols, classification=classification)
-            X = X[self._keep_cols]
-        n_keep = n_rows if max_cells is None else rows_within_budget(n_rows, X.shape[1], max_cells)
-        if n_keep < n_rows:
-            keep = stratified_row_subsample(y.to_numpy(), n_keep, classification=classification, seed=seed)
-            X, y = X.iloc[keep], y.iloc[keep]
-        self._size_caps = {"rows": [n_rows, len(X)], "features": [n_cols, X.shape[1]]}
-        if (len(X), X.shape[1]) != (n_rows, n_cols):
-            logger.log(
-                20,
-                f"\t{self.ag_name}: training table {n_rows} x {n_cols} cut to {len(X)} x {X.shape[1]} "
-                f"(max_cols={max_cols}, max_cells={max_cells}).",
-            )
-        return X, y
-
     def _predict_proba(self, X, **kwargs):
         import numpy as np
         import torch
 
         X = self.preprocess(X, **kwargs)
-        keep = getattr(self, "_keep_cols", None)
-        if keep is not None:
-            X = X[keep]
         previous_threads = torch.get_num_threads()
         try:
             torch.set_num_threads(self._inference_threads)
@@ -213,11 +151,6 @@ class CausiloModelBase(AbstractTorchModel):
             ],
         )
 
-    def get_info(self, include_feature_metadata: bool = True) -> dict:
-        info = super().get_info(include_feature_metadata=include_feature_metadata)
-        info["size_caps"] = getattr(self, "_size_caps", None)
-        return info
-
     @classmethod
     def _class_tags(cls):
         # The estimator pickles through causilo's own ``export_estimator``, which leaves the network out.
@@ -265,22 +198,8 @@ class CausiloModel(CausiloModelBase):
     )
     #: Causilo 1.0 and 1.5 are registered separately; each owns its ``share_weights`` class setting.
     class_settings_per_subclass = True
-    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the least
-    #: reduction first; each bounds the columns and the cells, so one ladder serves wide and long tables.
-    #: Columns: 1.0 holds the column summaries of every feature group (three columns) on the GPU, 393 kB per
-    #: column while the second summaries are computed, against 80% of the free memory, which bounds a fit at
-    #: about 200k columns on the 96 GB RTX PRO 6000 (a 506 x 473k methylation table failed the library's
-    #: budget check). 140k keeps 30% of that free, and the second step halves it. Cells: the encoded context
-    #: lives on the host, about 65 bytes per training cell on a CPU fit of maps_router_eta_1m (6.8 GB at
-    #: 100M cells, 19.3 GB at 299M), so 1.5B cells take about 100 GB of the 176 GB host. The second step,
-    #: 750M cells, holds at the highest rate the GPU runs recorded (160 bytes per cell, about 125 GB).
-    fallbacks: ClassVar[tuple[dict, ...]] = (
-        {"max_cols": 140_000, "max_cells": 1_500_000_000},
-        {"max_cols": 70_000, "max_cells": 750_000_000},
-    )
 
     def _set_default_params(self):
-        super()._set_default_params()
         self._set_default_param_value("n_estimators", 8)
 
 
@@ -328,18 +247,6 @@ class Causilo15Model(CausiloModelBase):
     )
     #: The ``share_weights`` switch of ``model_class_settings``, as a declaring wrapper gets it.
     class_settings_cls = SharedWeightsClassSettings
-    #: The steps of the attempts after a failure on memory or time, the least reduction first; each bounds
-    #: the columns and the cells. Columns: 1.5 keeps the K/V summaries of all eight column layers on the
-    #: GPU, 4.2 MB per column by the library's own estimate, against 80% of the free memory, which bounds a
-    #: fit at about 21k columns on the 96 GB card (a 506 x 473k methylation table failed the library's budget
-    #: check; kdd_cup_09_appetency, 12.7k columns, fitted at a 43 GB peak). 15k keeps 30% of that free, and
-    #: the second step halves it. Cells: ``max_context`` already bounds the rows each member attends to,
-    #: and the largest table fitted, numerai_v5_2_1m at 2.4B cells, peaked at 101 GB of host memory; 3B cells
-    #: stay within the 176 GB host at that rate, and the second step halves it.
-    fallbacks: ClassVar[tuple[dict, ...]] = (
-        {"max_cols": 15_000, "max_cells": 3_000_000_000},
-        {"max_cols": 7_500, "max_cells": 1_500_000_000},
-    )
 
     def _set_default_params(self):
         super()._set_default_params()

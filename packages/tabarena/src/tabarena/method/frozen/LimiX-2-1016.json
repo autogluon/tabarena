@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "0b9772d1fd65b383",
+   "fingerprint": "42d1e95fd062118c",
    "frozen": {
     "configs": {
      "count": 2,
@@ -125,7 +125,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 2
+      "version": 1
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -135,17 +135,6 @@
     },
     "settings": {
      "can_refit_full": true,
-     "fallbacks": [
-      {
-       "max_members": 16,
-       "plan_predict": true
-      },
-      {
-       "max_members": 8,
-       "plan_predict": true,
-       "predict_share": 0.5
-      }
-     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,
@@ -180,7 +169,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
+   "note": "GroupContext v3: last value independent of row order at tied times",
    "version": "1"
   }
  ]

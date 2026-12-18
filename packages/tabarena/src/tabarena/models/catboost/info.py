@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from autogluon.tabular.models import CatBoostModel
+
 from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.catboost.hpo import gen_catboost
-from tabarena.models.catboost.model import CatBoostModel
 
 catboost_descriptor = ModelDescriptor(
     display_name="CatBoost",

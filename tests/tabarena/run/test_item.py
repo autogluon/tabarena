@@ -1021,7 +1021,7 @@ def test_an_item_is_explained_in_words_before_it_runs(tmp_path):
     lines = text.splitlines()
     assert lines[0] == "ToySystem c0 on toy r0 f1 (system)"
     assert "  budget: fit 3,600 s, predict 1,800 s, setup 900 s" in lines
-    assert any(line.startswith("  validation: default_validation@2 {'folds': 8,") for line in lines)
+    assert any(line.startswith("  validation: default_validation@1 {'folds': 8,") for line in lines)
     # 400 train rows, of which seven of eight folds are one fit
     assert lines[-1] == "  largest single fit: 350 rows x 3 features; limits broken: none"
     unlimited = explain_item(toy_item(task, budget=Budget(fit_s=60.0, predict_s=None)))
