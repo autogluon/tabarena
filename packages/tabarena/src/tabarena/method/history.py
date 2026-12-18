@@ -31,7 +31,7 @@ A method outside TabArena's registries keeps its history in a folder of its own 
 current version on its class (``MethodSettings.version``), which its records then state.
 
 A method changes in one of two ways. In place: the class changes and a new version is frozen, so one method
-stays on the board and its old settings stay readable here. Or as a new method: a new class, as a rule a subclass
+stays on the leaderboard and its old settings stay readable here. Or as a new method: a new class, as a rule a subclass
 of the old one, under a registry name of its own, so both stay runnable and both keep their results. The new
 method's history starts at version 1 and states where it comes from (``freeze <New> --derived-from <Old>``):
 the old method and the version it had then, which :func:`lineage` follows back over renames.
@@ -236,7 +236,7 @@ def frozen(name: str) -> dict:
     default = entry.config(0)
     settings = settings_of(entry.cls, default)
     return {
-        "kind": entry.board_kind,
+        "kind": entry.leaderboard_kind,
         # a method without fallback steps freezes what it froze before they existed
         "settings": _plain(
             {name: getattr(settings, name) for name in COMPUTATION if name != "fallbacks" or settings.fallbacks}

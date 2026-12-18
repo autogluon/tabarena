@@ -790,7 +790,7 @@ def parser() -> argparse.ArgumentParser:
         "--seed-replicate",
         type=int,
         action="append",
-        help="a seed replicate; repeat for more. 0, the board, when absent",
+        help="a seed replicate; repeat for more. 0, the leaderboard, when absent",
     )
     sub.add_argument(
         "--study",

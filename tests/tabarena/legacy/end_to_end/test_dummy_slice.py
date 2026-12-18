@@ -67,6 +67,6 @@ def test_a_dummy_slice_runs_from_the_plan_to_the_leaderboard(tmp_path, monkeypat
             tuned = errors["ToyTuned (tuned@2)", dataset, fold]
             assert any(tuned == pytest.approx(error) for error in of_configs), "the error of one of its configs"
 
-    board = evaluation.leaderboard(include_elo=False)
-    assert sorted(board.index) == sorted(evaluation.entries.method)
-    assert {"rank", "improvability"} <= set(board.columns) and board["rank"].between(1, 10).all()
+    leaderboard = evaluation.leaderboard(include_elo=False)
+    assert sorted(leaderboard.index) == sorted(evaluation.entries.method)
+    assert {"rank", "improvability"} <= set(leaderboard.columns) and leaderboard["rank"].between(1, 10).all()

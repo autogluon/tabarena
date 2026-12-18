@@ -41,7 +41,7 @@ class MethodEntry:
     """The ordered config list, or a function from a position to its config. Position 0 is the default."""
     config_system: bool = False
     """The config list is a portfolio that stands for the search of a model. The method runs its configs like
-    a model, and a board shows one entry of it: the ensemble over them, as a system."""
+    a model, and a leaderboard shows one entry of it: the ensemble over them, as a system."""
 
     @property
     def kind(self) -> Literal["model", "system"]:
@@ -49,8 +49,8 @@ class MethodEntry:
         return "system" if isinstance(self.cls, type) and issubclass(self.cls, SystemMethod) else "model"
 
     @property
-    def board_kind(self) -> Literal["model", "system"]:
-        """What the method is on a board: a system, a config-system included, or a model."""
+    def leaderboard_kind(self) -> Literal["model", "system"]:
+        """What the method is on a leaderboard: a system, a config-system included, or a model."""
         return "system" if self.config_system else self.kind
 
     @property

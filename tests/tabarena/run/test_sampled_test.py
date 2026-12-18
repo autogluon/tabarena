@@ -31,7 +31,7 @@ def test_a_sample_is_drawn_by_its_seed_and_is_the_whole_side_when_that_fits():
     assert np.array_equal(rows, sample.positions(index, seed=7)), "the same seed draws the same rows"
     assert not np.array_equal(rows, sample.positions(index, seed=8))
     assert SampledTest(max_rows=500).positions(index, seed=7) is None, "room for every row: the whole side"
-    assert sampled_rows(None, index, seed=7) is None, "an item of the board names no sample"
+    assert sampled_rows(None, index, seed=7) is None, "an item of the leaderboard names no sample"
     assert np.array_equal(sampled_rows(sample.to_dict(), index, seed=7), rows), "as an item and a record state it"
 
 
@@ -71,11 +71,11 @@ def test_an_item_with_a_test_sample_predicts_and_scores_those_rows_only(tmp_path
     sample = SampledTest(max_rows=50)
     split = task.split(0, 0)
 
-    board = run_item(toy_item(task), env=env)
+    leaderboard = run_item(toy_item(task), env=env)
     item = toy_item(task, study_name="small", test_sample=sample.to_dict())
     record = run_item(item, env=toy_env(tmp_path / "study"))
     assert record.status == "ok", record.failure
-    assert (board.data.n_test_rows, board.data.test_sample) == (200, None)
+    assert (leaderboard.data.n_test_rows, leaderboard.data.test_sample) == (200, None)
     assert (record.data.n_test_rows, record.data.test_sample) == (50, sample.to_dict())
 
     held = read_arrays(toy_env(tmp_path / "study").item_dir(item.method, item.key))
@@ -83,10 +83,12 @@ def test_an_item_with_a_test_sample_predicts_and_scores_those_rows_only(tmp_path
     assert len(rows) == 50
     assert np.array_equal(held.pred_test.index, split.test_index().rows[rows]), "the rows the data seed draws"
     assert split.score(held.pred_test, rows=rows).test_error == record.scores.test_error
-    assert record.data.test_labels_hash != board.data.test_labels_hash, "the labels of the sample, not of the side"
+    assert record.data.test_labels_hash != leaderboard.data.test_labels_hash, (
+        "the labels of the sample, not of the side"
+    )
     with pytest.raises(ValueError, match="name exactly|rows"):
         split.score(held.pred_test)  # the predictions are no predictions of the whole side
 
     whole = toy_item(task, study_name="small", test_sample=SampledTest(max_rows=10_000).to_dict())
     same = run_item(whole, env=toy_env(tmp_path / "whole"))
-    assert same.data.n_test_rows == 200 and same.scores.test_error == board.scores.test_error
+    assert same.data.n_test_rows == 200 and same.scores.test_error == leaderboard.scores.test_error

@@ -1346,7 +1346,7 @@ TabArenaBenchmarkPlan(
     0.05%. The authors fixed `random_state=42` for every fold; this run takes the bag's per-fold seeds.
 - **Result:**
   - Full: Causilo-1.5 rank 1 of 121, Elo 2053 (+169/-102), ahead of LimiX-2 (2015) and Kumo-Tabular (1992); Causilo
-    (1.0) is at 1786. Nothing imputed. The authors reported 2037 on their board.
+    (1.0) is at 1786. Nothing imputed. The authors reported 2037 on their leaderboard.
   - Binary: rank 1 of 119 (1977). Multiclass: rank 1 of 119 (2140). Regression: rank 1 of 117 (2569).
   - Median per 1K rows: 1.16 s train and 0.43 s inference (authors: 1.27 s and 0.45 s).
 

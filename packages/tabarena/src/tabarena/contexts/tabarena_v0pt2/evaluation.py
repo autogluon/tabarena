@@ -1,9 +1,9 @@
 """From the entries of methods to a leaderboard: which methods are in, what stands in for a cell without a
-result, and the views of the board.
+result, and the views of the leaderboard.
 
 A method is ``complete`` when every planned item finished, ``complete_with_exclusions`` when every failure it has
 left was signed off as unfixable in its triage worklist, and ``incomplete`` otherwise. An incomplete method is on
-no board and in nobody's Elo. A cell of an entry without a result, in a method that is not incomplete, takes the
+no leaderboard and in nobody's Elo. A cell of an entry without a result, in a method that is not incomplete, takes the
 value of a reference entry. Imputation happens here and nowhere earlier, so the reference and the thresholds are
 settings of an evaluation and change without a rerun.
 
@@ -15,8 +15,8 @@ The times and costs of an entry (:mod:`tabarena.contexts.tabarena_v0pt2.tuning`)
 from the stored seconds and the row counts of the split (:data:`PER_1K`): a measure of the fit per 1,000 rows a fit
 gets by default, one of the prediction per 1,000 predicted rows, and an end-to-end one per 1,000 rows of both.
 Nothing is divided while a run is timed. An entry that fitted fewer rows through a sampler of its own keeps the
-task's count and has the sampler among its tags. The time to deploy is the train time of the board; the machine
-time of an entry stays with its entries and is on no board.
+task's count and has the sampler among its tags. The time to deploy is the train time of the leaderboard; the machine
+time of an entry stays with its entries and is on no leaderboard.
 """
 
 from __future__ import annotations
@@ -177,7 +177,7 @@ def method_state(
             ``specs``, a planned dataset whose build none of the releases the upload ran on holds does not count
             against the method (:attr:`MethodState.lacks`), as long as one planned item has a record. A method
             that ran on the release of ``specs`` lacks nothing: every missing item counts.
-        seed_replicate: The seed replicate whose records are held against the plan; 0 on the board.
+        seed_replicate: The seed replicate whose records are held against the plan; 0 on the leaderboard.
         limits: The budget the arena gives the method on every dataset, by name. With them a finished record
             whose fit or predict clock is past the deadline of that budget is no record of its planned item
             (:attr:`MethodState.over_limit`): an item of the arena is stopped there, so the record ran under
@@ -324,7 +324,7 @@ class Evaluation:
         entries: Iterable[str] | None = None,
         eligible_for: Sequence[str] = (),
     ) -> pd.DataFrame:
-        """The rows of one view of the board: one per entry and cell, as :func:`impute` gives them.
+        """The rows of one view of the leaderboard: one per entry and cell, as :func:`impute` gives them.
 
         ``headline`` holds the entries of complete methods and of those with few enough imputed cells, on every
         cell. ``common_support`` holds every evaluated entry on the datasets where none of them has an imputed
@@ -339,7 +339,7 @@ class Evaluation:
         Args:
             name: ``headline``, ``common_support`` or ``eligible``.
             methods: The methods in view; every evaluated method when ``None``.
-            kinds: The kinds of entry in view, ``model`` or ``system``: the pool of the board. A config-system
+            kinds: The kinds of entry in view, ``model`` or ``system``: the pool of the leaderboard. A config-system
                 is a system. Every kind when ``None``.
             entries: The entries in view by name, such as those of an entrant pool; every entry when ``None``.
             eligible_for: The methods whose limits decide the datasets of the ``eligible`` view.
@@ -350,7 +350,9 @@ class Evaluation:
         """
         if not any(state.state != "incomplete" for state in self.states.values()):
             why = "; ".join(f"{name}: {state.why}" for name, state in self.states.items())
-            raise ValueError(f"no method is on the board, as every one is incomplete ({why or 'none was given'}).")
+            raise ValueError(
+                f"no method is on the leaderboard, as every one is incomplete ({why or 'none was given'})."
+            )
         entries = self._pool(methods, kinds, entries)
         results = self.results[self.results.method.isin(entries.method)]
         if name == "headline":
@@ -415,17 +417,17 @@ class Evaluation:
         states = [self.states[name] for name in methods if name in self.states]
         return {dataset for state in states if state.partial for dataset in state.lacks}
 
-    def _board(self, rows: pd.DataFrame, options: dict[str, Any]) -> pd.DataFrame:
+    def _leaderboard(self, rows: pd.DataFrame, options: dict[str, Any]) -> pd.DataFrame:
         """The leaderboard bencheval computes of some rows, with the Elo anchored to the first reference entry.
 
-        The board has the times and costs of an entry (:data:`MEASURES`) and, when the rows state them, their
+        The leaderboard has the times and costs of an entry (:data:`MEASURES`) and, when the rows state them, their
         values per 1,000 rows, each aggregated as bencheval does (the mean over the datasets, and the median
-        as ``median_<column>``). A time or cost that a cell of ``rows`` lacks is not on the board, such as the
-        cost when a record ran on a machine without a price. The board also has the ``kind`` and the ``tags``
+        as ``median_<column>``). A time or cost that a cell of ``rows`` lacks is not on the leaderboard, such as the
+        cost when a record ran on a machine without a price. The leaderboard also has the ``kind`` and the ``tags``
         of the entry, ``imputed`` (the share of the entry's cells among ``rows`` that hold an imputed value)
         and ``normalized-error``: the entry's mean
         error on a dataset between the best and the median entry of the dataset, averaged over the datasets,
-        as the boards of TabArena-v0.1 and BeyondArena state it.
+        as the leaderboards of TabArena-v0.1 and BeyondArena state it.
         """
         from bencheval.evaluator import BenchmarkEvaluator
         from bencheval.metrics import normalized_error_per_task
@@ -446,30 +448,32 @@ class Evaluation:
         evaluator = BenchmarkEvaluator(
             method_col="method", task_col="dataset", seed_column="fold", columns_to_agg_extra=times
         )
-        board = evaluator.leaderboard(rows[["method", *CELL, "metric_error", *times]], elo_kwargs=elo, **options)
+        leaderboard = evaluator.leaderboard(rows[["method", *CELL, "metric_error", *times]], elo_kwargs=elo, **options)
         described = self.entries.set_index("method")
         on_dataset = rows.groupby(["method", "dataset"], as_index=False).metric_error.mean()
         on_dataset["normalized"] = normalized_error_per_task(on_dataset, "dataset").to_numpy()
-        board = board.assign(
-            kind=described.kind.reindex(board.index).to_numpy(),
-            tags=described.tags.reindex(board.index).to_numpy(),
+        leaderboard = leaderboard.assign(
+            kind=described.kind.reindex(leaderboard.index).to_numpy(),
+            tags=described.tags.reindex(leaderboard.index).to_numpy(),
             partial=False,
             n_datasets=rows.dataset.nunique(),
-            imputed=rows.groupby("method").imputed.mean().reindex(board.index).to_numpy(),
-            **{"normalized-error": on_dataset.groupby("method").normalized.mean().reindex(board.index).to_numpy()},
+            imputed=rows.groupby("method").imputed.mean().reindex(leaderboard.index).to_numpy(),
+            **{
+                "normalized-error": on_dataset.groupby("method").normalized.mean().reindex(leaderboard.index).to_numpy()
+            },
         )
-        board.attrs["elo_anchor"] = anchor
-        return board
+        leaderboard.attrs["elo_anchor"] = anchor
+        return leaderboard
 
     def leaderboard(self, view: str = "headline", *, partial: bool = True, **options: Any) -> pd.DataFrame:
         """The leaderboard of one view, computed by bencheval.
 
-        The Elo is anchored: the first reference entry of the settings has ``anchor_elo`` on every board that
-        holds it, so the Elo of two boards of one release are on one scale. ``attrs["elo_anchor"]`` names the
-        entry, and is ``None`` for a board without it.
+        The Elo is anchored: the first reference entry of the settings has ``anchor_elo`` on every leaderboard that
+        holds it, so the Elo of two leaderboards of one release are on one scale. ``attrs["elo_anchor"]`` names the
+        entry, and is ``None`` for a leaderboard without it.
 
         The headline has the rows of partial methods next to its own. Such an entry lacks datasets, so the view
-        does not hold it. Its row comes from a second board: the headline entries and the partial entries with
+        does not hold it. Its row comes from a second leaderboard: the headline entries and the partial entries with
         the same datasets, on those datasets. The row has ``partial`` set and the ``n_datasets`` it was
         computed on. The rows of the headline entries are the ones of the view, so a partial method is in the
         Elo of no headline entry.
@@ -491,7 +495,7 @@ class Evaluation:
         chosen = {name: options.pop(name) for name in names if name in options}
         rows = self.view(view, **chosen)
         if view != "headline" or not partial:
-            return self._board(rows, options)
+            return self._leaderboard(rows, options)
         entries = self._pool(chosen.get("methods"), chosen.get("kinds"), chosen.get("entries"))
         entries = entries[
             entries.partial
@@ -502,12 +506,12 @@ class Evaluation:
         by_datasets: dict[frozenset[str], list[str]] = {}
         for method, held in own.groupby("method", sort=False):
             by_datasets.setdefault(frozenset(held.dataset), []).append(method)
-        boards = [self._board(rows, options)] if len(rows) or not by_datasets else []
+        leaderboards = [self._leaderboard(rows, options)] if len(rows) or not by_datasets else []
         for datasets, methods in by_datasets.items():
             both = pd.concat([rows[rows.dataset.isin(datasets)], own[own.method.isin(methods)]], ignore_index=True)
-            boards.append(self._board(both, options).loc[methods].assign(partial=True))
-        out = pd.concat(boards) if len(boards) > 1 else boards[0]
-        out.attrs = dict(boards[0].attrs)
+            leaderboards.append(self._leaderboard(both, options).loc[methods].assign(partial=True))
+        out = pd.concat(leaderboards) if len(leaderboards) > 1 else leaderboards[0]
+        out.attrs = dict(leaderboards[0].attrs)
         return out
 
 
@@ -580,11 +584,11 @@ def scored_other_rows(
     methods: Sequence[str],
     *,
     datasets: Collection[str] | None = None,
-    board: ResultStore | None = None,
+    leaderboard: ResultStore | None = None,
 ) -> list[str]:
     """Where records that are read next to each other were scored on other test rows of the same split.
 
-    Every finished record states the hash of the test labels it was scored on in its run. On the board that
+    Every finished record states the hash of the test labels it was scored on in its run. On the leaderboard that
     is the whole test side, so the hashes agree. In a study that samples its test side they agree when every
     method ran under the same sample: a rerun planned under another one, or two plans under one study name,
     would put errors of other rows next to each other. Records are held against each other when they are of
@@ -592,10 +596,10 @@ def scored_other_rows(
     corrected is not held against one that ran after.
 
     Args:
-        store: The store the methods are read from: the board, or a study.
+        store: The store the methods are read from: the leaderboard, or a study.
         methods: The methods.
         datasets: The datasets to look at; every dataset when ``None``.
-        board: The store of the board, for a study that is read against it: the records of the methods there
+        leaderboard: The store of the leaderboard, for a study that is read against it: the records of the methods there
             are held against those of the study.
 
     Returns:
@@ -604,7 +608,7 @@ def scored_other_rows(
         and the first five of the methods that agree.
     """
     held: dict[tuple, dict[str, set[str]]] = {}
-    for side, where in ((store, ""), (board, " on the board")):
+    for side, where in ((store, ""), (leaderboard, " on the leaderboard")):
         for method in methods if side is not None else ():
             rows = _test_label_hashes(side, method)
             if rows is None:
