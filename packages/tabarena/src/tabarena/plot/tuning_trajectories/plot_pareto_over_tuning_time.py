@@ -23,7 +23,7 @@ from tabarena.evaluation.subset_grid import (
 )
 from tabarena.legacy.nips2025_utils.compare import filter_to_valid_tasks, subset_tasks
 from tabarena.plot.interactive.pareto_explorer import X_AXIS_KEYS, build_pareto_explorer_html, leaderboard_time_columns
-from tabarena.plot.interactive.per_dataset_explorer import PER_DATASET_TRAJECTORIES_FILE
+from tabarena.plot.interactive.per_dataset_explorer import PER_DATASET_TRAJECTORIES_FILE, measured_results
 from tabarena.plot.plot_pareto_focus import MUTED_COLOR, color_of, legend_swatches
 from tabarena.plot.plot_pareto_frontier import get_pareto_frontier, plot_optimal_arrow
 from tabarena.utils.parallel_for import parallel_for
@@ -813,11 +813,11 @@ def compute_per_dataset_trajectories(
         folds=folds,
     )
     df = df[df["method"].isin(methods_map.index)]
-    # Drop the (dataset, method) pairs that only exist because they were imputed: on this dataset
-    # that model did not run, so it should not appear on this dataset's chart. It stays on the
-    # datasets where it did run.
-    if "imputed" in df.columns:
-        df = df[~df["imputed"].fillna(False).astype(bool)]
+    # Keep a trajectory point on a dataset only when it ran on every split there, as the
+    # per-dataset table does: an imputed split is a stand-in, not a measurement, and a mean over
+    # some of the splits would be set against the others' means over all of them. The point
+    # stays on the datasets where it ran on every split.
+    df = measured_results(df)
     if df.empty:
         return pd.DataFrame(
             columns=["dataset", "method", "n_configs", "x_train", "x_infer", "err", "imp", "imputed"],
