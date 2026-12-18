@@ -81,11 +81,36 @@ def test_a_study_override_is_stored_as_references_whatever_form_it_is_given_in(r
     as_element = plan("Toy@1", ["ToySystem"], study={"validation": Holdout(fraction=0.25), "decision": None}, **options)
     as_ref = plan("Toy@1", ["ToySystem"], study={"validation": ref_of(Holdout(fraction=0.25))}, **options)
 
-    stored = {"id": "holdout", "version": 1, "params": {"fraction": 0.25}}
+    stored = {"id": "holdout", "version": 2, "params": {"fraction": 0.25}}
     assert {str(item.study) for item in as_element.items} == {str({"validation": stored, "decision": None})}
     assert all(item.study == {"validation": stored} for item in as_ref.items)
     assert all(type(item).from_dict(item.to_dict()) == item for item in as_element.items)
     assert {item.study for item in plan("Toy@1", ["ToySystem"], policy=POLICY, datasets=["small"]).items} == {None}
+
+
+def test_the_arenas_pipeline_of_a_method_is_no_study_and_a_study_goes_on_top_of_it(release):
+    from tabarena.pipeline import Holdout, NoValidation, ref_of
+
+    options = {"policy": POLICY, "configs": {"ToySystem": 1}, "datasets": ["small"]}
+    pipelines = {"ToySystem": {"validation": NoValidation(), "decision": None}}
+
+    board = plan("Toy@1", ["ToySystem"], pipelines=pipelines, **options)
+    study = plan(
+        "Toy@1",
+        ["ToySystem"],
+        pipelines=pipelines,
+        study={"validation": Holdout(fraction=0.25)},
+        study_name="held",
+        **options,
+    )
+
+    no_validation = dataclasses.asdict(ref_of(NoValidation()))
+    assert {item.study_name for item in board.items} == {""}
+    assert all(item.study == {"validation": no_validation, "decision": None} for item in board.items)
+    stored = {"id": "holdout", "version": 1, "params": {"fraction": 0.25}}
+    assert all(item.study == {"validation": stored, "decision": None} for item in study.items)
+    other = plan("Toy@1", ["ToySystem"], pipelines={"Other": {"decision": None}}, **options)
+    assert {item.study for item in other.items} == {None}, "the pipelines of other methods"
 
 
 def test_a_plan_with_a_sample_of_the_test_side_is_a_study_and_every_item_states_the_sample(release):

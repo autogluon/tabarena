@@ -2,7 +2,7 @@
 
 A run config is a subclass of :class:`RunConfig` whose attributes are the run's choices. A field without a
 reasonable default is :data:`NOTSET`, and a config that leaves one unset raises an error naming it as soon as it
-is used. :class:`TimeLimits` holds the time limits alone; the board states its rules with it.
+is used. :class:`TimeLimits` holds the time limits alone.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
     from tabarena.pipeline import FeatureSteps
 
 Track = Literal["cpu", "gpu"]
@@ -35,14 +36,15 @@ class _Marker:
 NOTSET: Any = _Marker("NOTSET")
 """The value of a required field that a config has not set."""
 AS_METHOD: Any = _Marker("AS_METHOD")
-"""A pipeline element the run keeps as each method's settings state it."""
+"""A pipeline element the run keeps as the arena runs each method: the element the leaderboard's config gives
+the method, or else the one of the method's own settings."""
 SAME_AS_FIT = "fit"
 """A prediction limit equal to the item's fit limit."""
 
 FEATURE_CACHE = "TabArena/TabArena-v0.2-features"
 """The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
 
-It holds the outputs of the costly feature steps for the board and for the studies the arena names
+It holds the outputs of the costly feature steps for the leaderboard and for the studies the arena names
 (``tabflow prepare --features``, ``tabflow features --publish``, or ``TABARENA_FEATURE_CACHE``). A release holds
 no entry: the cache grows with every study and step version, and it can be deleted and built again.
 """
@@ -171,10 +173,10 @@ T2D_STANDARD_16 = Hardware(cpus=16, memory_gb=64, instance_type="t2d-standard-16
 """16 physical cores (one per virtual CPU) and 64 GB."""
 T2D_STANDARD_32 = Hardware(cpus=32, memory_gb=128, instance_type="t2d-standard-32")
 """32 physical cores (one per virtual CPU) and 128 GB."""
-RTX_PRO_6000 = Hardware(cpus=48, memory_gb=180, gpus=1, accelerator="RTXPRO6000")
-"""One RTX PRO 6000 (96 GB) on its whole host: GCP serves one card only as ``g4-standard-48``, 48 virtual CPUs
-(24 physical cores) and 180 GB, whatever smaller minimums a launch names. The launch asks for that host, so the
-machine a record names is the one the item ran on."""
+RTX_PRO_6000 = Hardware(cpus=48, memory_gb=180, gpus=1, accelerator="RTXPRO6000", instance_type="g4-standard-48")
+"""One RTX PRO 6000 (96 GB) on its whole host, ``g4-standard-48``: 48 virtual CPUs (24 physical cores) and 180 GB.
+GCP serves one card only on this host, and the launch pins it by name, so the GPU runs stay on the machine the
+first runs used."""
 
 
 # ------------------------------------------------------------------------------------------------------- the run
@@ -216,7 +218,7 @@ class RunConfig(TimeLimits):
     decision: ClassVar[Any] = NOTSET
     """The decision rule of every method: an element, ``None`` for none, or :data:`AS_METHOD`."""
     seed_replicates: ClassVar[tuple[int, ...]] = (0,)
-    """The seed replicates: 0 is the board, the others are seed studies."""
+    """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
 
     # machines
     cpu_machine: ClassVar[Hardware] = NOTSET
@@ -246,7 +248,7 @@ class RunConfig(TimeLimits):
 
     # bookkeeping
     name: ClassVar[str] = NOTSET
-    """The name of the run, for its stores and launches, and of its study when it departs from the board."""
+    """The name of the run, for its stores and launches, and of its study when it departs from the leaderboard."""
     release: ClassVar[str] = "TabArena-v0.2-dev-hub@2026.12.0-rc8"
     """The Data Foundry release, as ``name@version``."""
 
@@ -262,6 +264,16 @@ class RunConfig(TimeLimits):
         cls.check()
         stages = {"calibration": cls.calibration, "decision": cls.decision}
         return {stage: element for stage, element in stages.items() if element is not AS_METHOD}
+
+    @classmethod
+    def method_pipeline(cls, method: str) -> dict[str, Any]:
+        """The pipeline elements the run replaces for ``method``: those of every method, then the method's own.
+
+        A method the roster does not name gets those of every method.
+        """
+        cls.check()
+        own = cls.roster[method].overrides() if method in cls.roster else {}
+        return {**cls.pipeline(), **own}
 
     @classmethod
     def hardware(cls) -> dict[tuple[Track, str], Hardware]:
@@ -281,16 +293,31 @@ class RunConfig(TimeLimits):
         return EvaluationSettings(reference=tuple(cls.reference), anchor_elo=cls.anchor_elo)
 
     @classmethod
+    def settings(cls) -> RunSettings:
+        """The settings that plan this run and print its launches."""
+        from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
+
+        cls.check()
+        return RunSettings(
+            name=cls.name,
+            release=cls.release,
+            roster=dict(cls.roster),
+            subset=cls.subset,
+            policy=cls.policy(),
+            pipeline=cls.pipeline(),
+            seed_replicates=tuple(cls.seed_replicates),
+            hardware=cls.hardware(),
+            on_demand_above_s=cls.on_demand_above_s,
+            worker_hours=cls.worker_hours,
+            certify_tiers=tuple(cls.certify_tiers),
+            feature_cache=cls.feature_cache,
+            require_features=cls.require_features,
+            evaluation=cls.evaluation(),
+        )
+
+    @classmethod
     def context(
         cls, *, store: str | Path | None = None, certificates: str | Path | None = None
     ) -> TabArenaV0pt2Context:
         """The arena on this run's release, with its config counts and certify tiers."""
-        from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
-
-        return TabArenaV0pt2Context(
-            cls.release,
-            store=store,
-            n_configs=cls.configs(),
-            certificates=certificates,
-            certify_tiers=cls.certify_tiers,
-        )
+        return cls.settings().context(store=store, certificates=certificates)

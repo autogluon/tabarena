@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "ce9a027a6bcd14c9",
+   "fingerprint": "09209e46f7bfcbe5",
    "frozen": {
     "configs": {
      "count": 25,
@@ -125,7 +125,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -158,7 +158,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "GroupContext v3: last value independent of row order at tied times",
+   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
    "version": "1"
   }
  ]

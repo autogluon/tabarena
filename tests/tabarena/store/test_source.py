@@ -9,9 +9,18 @@ import pytest
 from tabarena.legacy.benchmark.result.source import LegacySource
 from tabarena.pipeline import pooled_oof
 from tabarena.run import read_arrays
-from tabarena.store import RecordSource, ResultStore, charged_seconds, layout, pack, repository_of, sides_of
+from tabarena.store import (
+    RecordSource,
+    ResultStore,
+    charged_seconds,
+    layout,
+    pack,
+    record_times,
+    repository_of,
+    sides_of,
+)
 from tabarena.store.convert import LEGACY_ROW, config_of, convert_legacy
-from tabarena.store.source import RESULT_COLUMNS, config_name
+from tabarena.store.source import RECORD_TIMES, RESULT_COLUMNS, config_name
 
 from .helpers import ARENA
 
@@ -264,3 +273,39 @@ def test_a_run_that_ended_at_a_time_limit_is_charged_the_whole_budget_of_its_clo
     assert charged("predict_timeout", "predict") == 12.0 + 30.0
     assert charged("hard_kill_timeout", "predict") == 12.0 + 30.0
     assert charged("preempted", "setup", {}) == 0.0, "a failure a launcher wrote states no clocks"
+
+
+def test_the_final_fit_of_a_record_is_its_refit_or_its_whole_model_phase(tuned):
+    record = tuned.store().record(method="ToyTuned", config=0, dataset="toy_reg", repeat=0, fold=0)
+
+    def times(refit: bool, **timing) -> dict[str, float]:
+        changed = record.timing.model_copy(update={"parts": {"model": 6.0, "post": 1.0}, **timing})
+        method = record.method.model_copy(update={"refit": refit})
+        return record_times(record.model_copy(update={"timing": changed, "method": method}))
+
+    refit = times(True, refit_s=2.0, child_fit_s=[3.0, 3.0])
+    assert (refit["time_final_fit_s"], refit["time_model_fit_s"]) == (2.0, 6.0), "the refit is the final model"
+    bagged = times(False, refit_s=None, child_fit_s=[4.0, 4.0, 4.0])
+    assert bagged["time_final_fit_s"] == 6.0, "the fold models of a CV ensemble are the final model, fit in parallel"
+    assert bagged["time_model_fit_sequential_s"] == 12.0
+    single = times(False, refit_s=None, child_fit_s=[])
+    assert single["time_final_fit_s"] == single["time_model_fit_sequential_s"] == 6.0, "a fit without validation"
+    assert single["time_post_s"] == 1.0
+
+
+def test_the_features_of_a_record_count_their_stored_seconds_in_place_of_the_cache_read(tuned):
+    record = tuned.store().record(method="ToyTuned", config=0, dataset="toy_reg", repeat=0, fold=0)
+    parts = {"features": 5.0, "feature_cache_read": 1.0, "features_test": 2.0, "feature_cache_read_test": 0.5}
+    timing = record.timing.model_copy(
+        update={"parts": {**parts, "model": 3.0}, "cached_fit_s": 40.0, "cached_predict_s": 4.0, "predict_s": 7.5}
+    )
+    times = record_times(record.model_copy(update={"timing": timing}))
+    assert times["time_features_fit_s"] == 44.0 and times["time_features_predict_s"] == 5.5
+    assert times["time_model_predict_s"] == 7.5 + 4.0 - 5.5, "the charged predict clock without the features"
+    assert set(record_times(record.model_copy(update={"timing": None}))) == set(RECORD_TIMES)
+
+    attempts = RecordSource(tuned.store(), "ToyTuned", dataset="toy_reg").attempts()
+    assert {*RECORD_TIMES, "fit_charged_s", "cpus", "gpus"} <= set(attempts.columns)
+    done = attempts.iloc[0]
+    assert done.fit_charged_s + done.predict_s == pytest.approx(done.charged_s)
+    assert done.cpus == record.resources.cpus and done.gpus == record.resources.gpus

@@ -128,6 +128,11 @@ def charged_seconds(record: RunRecord) -> float:
     A run that ended at a time limit is charged the whole budget of the clock it was on. A failure that states
     no clocks (a launcher wrote it for an item it lost) is charged nothing.
     """
+    return float(sum(charged_clocks(record).values()))
+
+
+def charged_clocks(record: RunRecord) -> dict[str, float]:
+    """The seconds of :func:`charged_seconds` per clock: ``fit`` and ``predict``."""
     failure, timing = record.failure, record.timing
     charged = {"fit": 0.0, "predict": 0.0}
     if timing is not None:
@@ -140,7 +145,74 @@ def charged_seconds(record: RunRecord) -> float:
             limit = (use.get("budget") or {}).get(f"{clock}_s")
             if limit is not None:
                 charged[clock] = max(float(limit), charged[clock])
-    return float(charged["fit"] + charged["predict"])
+    return {clock: float(seconds) for clock, seconds in charged.items()}
+
+
+PHASES = (
+    "open",
+    "test_sample",
+    "warmup",
+    "sampler",
+    "read",
+    "fit",
+    "read_test",
+    "prepare_predict",
+    "predict",
+    "score",
+    "save",
+)
+"""The phases of an item that nest in no other (:func:`tabarena.run.item.run_item`)."""
+RECORD_TIMES = (
+    "time_features_fit_s",
+    "time_model_fit_s",
+    "time_model_fit_sequential_s",
+    "time_final_fit_s",
+    "time_post_s",
+    "time_features_predict_s",
+    "time_model_predict_s",
+    "time_machine_s",
+)
+"""The time measures of one record (:func:`record_times`)."""
+
+
+def record_times(record: RunRecord) -> dict[str, float]:
+    """The time measures of one record, in seconds; each is missing for a record without clocks.
+
+    - ``time_features_fit_s``: the feature steps on the train rows, with the stored seconds of cache hits in
+      place of the seconds it took to read them.
+    - ``time_model_fit_s``: the ``model`` phase, wall clock: inner folds that fit at one time count once.
+    - ``time_model_fit_sequential_s``: the fit seconds of the inner folds summed, as if they fit one after the
+      other; the model phase for a fit without inner folds.
+    - ``time_final_fit_s``: the fit the deployed predictor needs. The refit for a run that refit after its
+      validation, and the whole model phase otherwise: the fold models of an ensemble of the inner folds are
+      the final model, and a fit without validation is its own final fit. The model phase minus it is what
+      the validation cost.
+    - ``time_post_s``: the post-processing fitted after the model.
+    - ``time_features_predict_s``: the feature steps on the test rows, as on the train rows.
+    - ``time_model_predict_s``: the charged predict clock minus the feature steps on the test rows.
+    - ``time_machine_s``: every phase of the item, the harness and the warm-up included. It is measured for
+      the maintainers and is no measure of a method.
+    """
+    timing = record.timing
+    if timing is None:
+        return dict.fromkeys(RECORD_TIMES, float("nan"))
+    parts = timing.parts
+    model = float(parts.get("model", float("nan")))
+    features_fit = timing.cached_fit_s + max(parts.get("features", 0.0) - parts.get("feature_cache_read", 0.0), 0.0)
+    features_predict = timing.cached_predict_s + max(
+        parts.get("features_test", 0.0) - parts.get("feature_cache_read_test", 0.0), 0.0
+    )
+    refit = record.method.refit and timing.refit_s is not None
+    return {
+        "time_features_fit_s": float(features_fit),
+        "time_model_fit_s": model,
+        "time_model_fit_sequential_s": float(sum(timing.child_fit_s)) if timing.child_fit_s else model,
+        "time_final_fit_s": float(timing.refit_s) if refit else model,
+        "time_post_s": float(parts.get("post", 0.0)),
+        "time_features_predict_s": float(features_predict),
+        "time_model_predict_s": max(timing.predict_s + timing.cached_predict_s - features_predict, 0.0),
+        "time_machine_s": float(sum(parts.get(phase, 0.0) for phase in PHASES)),
+    }
 
 
 RECORD_KEY = ("repeat", "fold", "config", "seed_replicate", "attempt")
@@ -360,7 +432,9 @@ class RecordSource:
         Returns:
             ``dataset``, ``repeat``, ``outer_fold``, ``config``, ``seed_replicate``, ``framework``, ``status``,
             ``exit_cause``, ``val_error``, ``test_error``, ``val_rows_hash``, ``charged_s``
-            (:func:`charged_seconds`), ``predict_s`` (the predict clock of a run that finished) and ``tags``:
+            (:func:`charged_seconds`), ``fit_charged_s`` (its fit clock), ``predict_s`` (the predict clock of
+            a run that finished), the time measures of :data:`RECORD_TIMES` (:func:`record_times`), ``cpus``
+            and ``gpus`` of the machine (missing when the record states none) and ``tags``:
             the elements of the run that are not the ones of ``default``
             (:func:`tabarena.pipeline.departures`), ``refit`` when one refit predicted the test rows,
             ``gap dropped`` when the inner folds were cut without the gap of the task
@@ -373,7 +447,7 @@ class RecordSource:
         rows = []
         for row in self._governing.itertuples(index=False):
             record = self._record(row)
-            timing = record.timing
+            timing, resources = record.timing, record.resources
             rows.append(
                 {
                     "dataset": row.dataset,
@@ -388,7 +462,11 @@ class RecordSource:
                     "test_error": None if record.scores is None else record.scores.test_error,
                     "val_rows_hash": None if record.data is None else record.data.val_rows_hash,
                     "charged_s": charged_seconds(record),
+                    "fit_charged_s": charged_clocks(record)["fit"],
                     "predict_s": None if timing is None else timing.predict_s + timing.cached_predict_s,
+                    **record_times(record),
+                    "cpus": None if resources is None else resources.cpus,
+                    "gpus": None if resources is None else resources.gpus,
                     "tags": (
                         *departures(record.pipeline, default),
                         *(("refit",) if record.method.refit else ()),
@@ -410,11 +488,16 @@ class RecordSource:
             "test_error",
             "val_rows_hash",
             "charged_s",
+            "fit_charged_s",
             "predict_s",
+            *RECORD_TIMES,
+            "cpus",
+            "gpus",
             "tags",
         ]
         frame = pd.DataFrame(rows, columns=columns)
-        return frame.astype({"val_error": "float64", "test_error": "float64", "predict_s": "float64"})
+        numbers = ("val_error", "test_error", "predict_s", *RECORD_TIMES, "cpus", "gpus")
+        return frame.astype(dict.fromkeys(numbers, "float64"))
 
     def results(self) -> pd.DataFrame:
         """One row per record: :data:`RESULT_COLUMNS`, and the record's own key and facts under their names.

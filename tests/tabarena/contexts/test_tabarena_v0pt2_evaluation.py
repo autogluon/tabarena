@@ -210,12 +210,24 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert len(evaluation.view("headline", kinds=["system"])) == 10 * 4 and evaluation.view(kinds=["model"]).empty
     rows = context.cells(TWO_SPLITS).set_index(["dataset", "fold"])
     at = pd.MultiIndex.from_frame(evaluation.results[["dataset", "fold"]])
-    for seconds, count in (("time_train_s", "n_train"), ("time_infer_s", "n_test")):
+    rows = rows.assign(n_rows=rows.n_train + rows.n_test)
+    for seconds, count in (
+        ("time_to_deploy_s", "n_train"),
+        ("time_infer_s", "n_test"),
+        ("time_end_to_end_s", "n_rows"),
+    ):
         per_1k = evaluation.results[seconds].to_numpy() / rows[count].reindex(at).to_numpy() * 1000
         assert evaluation.results[f"{seconds}_per_1k"].to_numpy() == pytest.approx(per_1k)
     assert cell.time_infer_s_per_1k == reference.time_infer_s_per_1k, "an imputed cell has the reference's seconds"
+    measured = evaluation.results
+    assert np.allclose(measured.time_end_to_end_s, measured.time_to_deploy_s + measured.time_infer_s)
+    assert "time_machine_s" not in measured, "the machine time is on no board"
     board = evaluation.leaderboard(include_elo=False)
-    assert {"time_train_s", "time_train_s_per_1k", "time_infer_s", "median_time_infer_s_per_1k"} <= set(board.columns)
+    named = {"time_to_deploy_s", "time_to_deploy_s_per_1k", "median_time_infer_s_per_1k", "median_time_final_fit_s"}
+    assert named | {"time_model_fit_s", "median_time_end_to_end_s_per_1k"} <= set(board.columns)
+    assert measured.cost_to_deploy_usd.isna().all(), "a toy machine has no price"
+    assert not any(column.startswith(("cost", "median_cost")) for column in board.columns), "nor a cost on a board"
+    assert not any("machine" in column or "time_train" in column for column in board.columns)
     assert board.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
     assert board.loc["ToyTuned (tuned@2)", "tags"] == "calibration: temperature"
     assert board.loc[[REFERENCE, "ToyTuned (default)"], "imputed"].tolist() == [0.0, 0.25], "one of four cells"
@@ -378,7 +390,9 @@ def test_a_cell_no_reference_has_keeps_its_entry_out_of_the_views_that_hold_it()
     cells = pd.DataFrame({"dataset": ["d", "d", "d", "e"], "fold": [0, 1, 2, 0]})
 
     def entry(method: str, errors: list[float | None]) -> pd.DataFrame:
-        frame = cells.assign(method=method, base_method=method, metric_error=errors, time_train_s=1.0, time_infer_s=0.1)
+        frame = cells.assign(
+            method=method, base_method=method, metric_error=errors, time_to_deploy_s=1.0, time_infer_s=0.1
+        )
         return frame.assign(status=np.where(frame.metric_error.isna(), "failed", "ok"))
 
     entries = pd.concat([entry("A", [0.2, 0.4, None, None]), entry("R", [0.5, 0.1, 0.3, None])], ignore_index=True)
@@ -400,7 +414,7 @@ def test_a_dataset_is_imputed_whole_only_under_a_limit_on_its_failed_share():
     errors = {"A": [0.2, None, None], "R": [0.5, 0.1, 0.3]}
     entries = pd.concat(
         [
-            cells.assign(method=m, base_method=m, metric_error=e, time_train_s=1.0, time_infer_s=0.1)
+            cells.assign(method=m, base_method=m, metric_error=e, time_to_deploy_s=1.0, time_infer_s=0.1)
             for m, e in errors.items()
         ],
         ignore_index=True,

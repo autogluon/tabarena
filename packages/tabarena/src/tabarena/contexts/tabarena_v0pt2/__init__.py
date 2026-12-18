@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.bridge import bridge_agreement, bridge_panel, shared_datasets
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
-from tabarena.contexts.tabarena_v0pt2.config import Board, FirstRun, FirstRunAllSplits, FirstTrial
+from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
 from tabarena.contexts.tabarena_v0pt2.run_config import (
@@ -24,6 +24,7 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
     hours,
     minutes,
 )
+from tabarena.contexts.tabarena_v0pt2.runs import LEADERBOARD, MACHINES, RunSettings
 from tabarena.contexts.tabarena_v0pt2.studies import STUDY_PLANS, StudyPlan, against_board, post_effect, seed_spread
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
@@ -41,6 +42,8 @@ __all__ = [
     "AS_METHOD",
     "FEATURE_CACHE",
     "GRID_AXES",
+    "LEADERBOARD",
+    "MACHINES",
     "NOTSET",
     "POLICY",
     "RTX_PRO_6000",
@@ -50,20 +53,18 @@ __all__ = [
     "T2D_STANDARD_16",
     "T2D_STANDARD_32",
     "TUNING_VIEWS",
-    "Board",
     "CertificateError",
     "Evaluation",
     "EvaluationSettings",
-    "FirstRun",
-    "FirstRunAllSplits",
-    "FirstTrial",
     "Hardware",
     "Method",
     "MethodState",
     "RunConfig",
+    "RunSettings",
     "ScaledLimit",
     "StudyPlan",
     "Subset",
+    "TabArenaV0pt2Alpha",
     "TabArenaV0pt2Context",
     "TimeLimits",
     "TimesFit",

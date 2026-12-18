@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "f88d26abb7732588",
+   "fingerprint": "3cf58196c57ad320",
    "frozen": {
     "configs": {
      "count": 25,
@@ -125,7 +125,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -156,7 +156,7 @@
     }
    },
    "frozen_on": "2026-12-17",
-   "note": "GroupContext v3: last value independent of row order at tied times",
+   "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
    "version": "1"
   },
   {
@@ -165,7 +165,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "25cca90d6ff70d98",
+   "fingerprint": "67103b0d8f467bbd",
    "frozen": {
     "configs": {
      "count": 25,
@@ -283,7 +283,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
