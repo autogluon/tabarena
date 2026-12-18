@@ -105,7 +105,14 @@ A new method has to compete with the established tuned baselines (gradient-boost
 forests, MLPs); one at the level of the default RandomForest or below is closed as a rule
 (autogluon/tabarena#616, #736). A model that builds on an entrant already on the leaderboard (a
 fine-tune of its checkpoint, a new head or readout on its backbone, a fixed configuration of it) also
-has to improve on that entrant (#735); note such a parent in the plan. A method accepted at a
+has to improve on that entrant (#735); note such a parent in the plan. A second entry built on the
+same base model as another entry, from the same submission or an earlier one (a "Fast", "Light" or
+"Mini" variant), needs an architecture of its own, for example a smaller network with fewer
+parameters, or a maintainer's sign-off. A variant that differs only in its inference settings (fewer
+ensemble members, a smaller context) or in a light extra training of the same weights is a
+configuration of that model, not an entry (Causilo 1.5 Light in #754, EXAONE-Tabular-1.5-Fast in
+#798). A different file hash or name proves nothing: load both checkpoints and compare them (Step 7,
+lens B of the review). A method accepted at a
 peer-reviewed venue is welcome either way. Maintainers can make exceptions case by case, and the
 call is theirs, so do not decide it for them. Step 9 checks the results against the bar.
 
