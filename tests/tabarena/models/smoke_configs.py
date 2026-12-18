@@ -115,6 +115,8 @@ SMOKE_OVERRIDES: dict[str, ModelSmokeTest] = {
     "Seldon-Mini": ModelSmokeTest(verify_single_prediction_equivalent_to_multi=False),
     "TabSTAR-v1.1": ModelSmokeTest({"max_epochs": 1}),
     "TabFM": ModelSmokeTest({"n_estimators": 1}),
+    # EpICL is regression only; the small checkpoint with one estimator keeps the fit fast.
+    "EpICL": ModelSmokeTest({"size": "small", "n_estimators": 1}, problem_types=("regression",)),
     "Nori": ModelSmokeTest(problem_types=("regression",)),
     "Nori-30M": ModelSmokeTest(problem_types=("regression",)),
     # iLTM runs CUDA float32 matmuls in TF32 (`allow_tf32=True`, the authors' recipe), so a row predicted alone
