@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "275a50bd4e213c1e",
+   "fingerprint": "238a10095edbde49",
    "frozen": {
     "configs": {
      "count": 25,
@@ -127,7 +127,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
@@ -169,7 +169,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "9ea0366ff6c4e672",
+   "fingerprint": "6c6d4dd97b734927",
    "frozen": {
     "configs": {
      "count": 25,
@@ -289,7 +289,7 @@
        "stop_fraction": null,
        "temporal": "blocked"
       },
-      "version": 1
+      "version": 2
      },
      "weighting": {
       "id": "pass_or_resample",
