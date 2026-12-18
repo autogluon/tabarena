@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from tabarena.models.tabh2o.model import TabH2OModel
     from tabarena.models.tabicl.model import TabICLModel, TabICLv2Model
     from tabarena.models.tabldm.model import TabLDMModel
+    from tabarena.models.tabldm_v2.model import TabLDMv2Model
     from tabarena.models.tabm.model import TabMModel
     from tabarena.models.tabpack.model import TabPackModel
     from tabarena.models.tabpfn_3.model import TabPFN3Model
@@ -114,6 +115,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "TabICLModel": "tabarena.models.tabicl.model",
     "TabICLv2Model": "tabarena.models.tabicl.model",
     "TabLDMModel": "tabarena.models.tabldm.model",
+    "TabLDMv2Model": "tabarena.models.tabldm_v2.model",
     "TabMModel": "tabarena.models.tabm.model",
     "TabPackModel": "tabarena.models.tabpack.model",
     "TabPFN35FastModel": "tabarena.models.tabpfn_3_5.model",
