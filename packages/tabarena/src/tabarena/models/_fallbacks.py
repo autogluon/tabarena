@@ -43,16 +43,18 @@ SEQUENTIAL_FOLDS = {"set.parallel_folds": False}
 _UNSET = object()
 
 
-def row_cap(max_rows: int, max_cells: int) -> dict[str, Any]:
+def row_cap(max_rows: int, max_cells: int, *, min_rows: int = 1) -> dict[str, Any]:
     """The config key that fits the model on at most ``max_rows`` rows and ``max_cells`` cells of the train side.
 
-    The cells count the feature columns of the task as it ships them. The value is the reference of the
-    pipeline's ``stratified_subsample`` sampler, written out so that a model module does not import the pipeline.
+    The cells count the feature columns of the task as it ships them, and leave at least ``min_rows`` rows however
+    wide the task is (a model with a column cap fits fewer columns than the cells count). The value is the reference
+    of the pipeline's ``stratified_subsample`` sampler, written out so that a model module does not import the
+    pipeline.
     The sample is drawn within the rows Data Foundry drew for the row budget, with the task's groups and time
     kept: the feature steps are fitted on Data Foundry's rows and read the cache every method shares, and only
     the model gets fewer.
     """
-    params = {"max_rows": max_rows, "max_cells": max_cells, "min_rows": 1, "above_classes": None}
+    params = {"max_rows": max_rows, "max_cells": max_cells, "min_rows": min_rows, "above_classes": None}
     return {"pipe.sampler": {"id": "stratified_subsample", "version": 2, "params": params}}
 
 

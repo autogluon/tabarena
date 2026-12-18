@@ -21,7 +21,6 @@ def stub_fit(monkeypatch):
     monkeypatch.setattr(limix_model, "_build_limix2_predictor", build)
     monkeypatch.setattr(limix_model.LimiX2Model, "prefetch_weights", classmethod(lambda cls: "unused.ckpt"))
     monkeypatch.setattr(limix_model.LimiX2Model, "_resolve_fit_device", lambda self, num_gpus: "cpu")
-    monkeypatch.setattr(limix_model.LimiX2Model, "predict_limit_s", 600, raising=False)
 
     def fit(tmp_path, shape=(40_000, 300), **hyperparameters):
         rng = np.random.default_rng(0)
@@ -43,18 +42,6 @@ def test_a_native_fit_takes_the_caps_alone(tmp_path, stub_fit):
     assert model._X_train.shape == (LIMIX2_MAX_ROWS, 300)
     assert len(built["inference_config"]["pipelines"]) == 32
     assert built["hps"]["test_batch_size"] == LIMIX2_TEST_BATCH_SIZE
-    assert model._query_batch is None  # the query rows go to the predictor in one call
-
-
-def test_the_first_fallback_step_sizes_the_predict(tmp_path, stub_fit):
-    from tabarena.models.limix_2.model import limix2_predict_seconds, limix2_test_batch
-
-    model, built = stub_fit(tmp_path, plan_predict=True)
-    members = len(built["inference_config"]["pipelines"])
-    rows, cols = model._X_train.shape
-    assert members < 32
-    assert built["hps"]["test_batch_size"] == model._query_batch == limix2_test_batch(rows, cols)
-    assert limix2_predict_seconds(20_000, rows, cols, members=members, task_type="Regression") <= 0.75 * 600
 
 
 def test_a_native_fit_under_the_cell_cap_is_untouched(tmp_path, stub_fit):
@@ -62,33 +49,48 @@ def test_a_native_fit_under_the_cell_cap_is_untouched(tmp_path, stub_fit):
     assert model._X_train.shape == (120_000, 12)
     assert len(built["inference_config"]["pipelines"]) == 32
     assert "test_batch_size" not in built["hps"]  # the library's own query batching
-    assert model._query_batch is None
 
 
-def test_a_fallback_step_sizes_a_table_under_the_cell_cap(tmp_path, stub_fit):
-    """A narrow table with many rows carries every row into each forward pass: the plan sizes it too, within the
-    training-row ceiling the cost model holds under.
-    """
+def test_a_narrow_table_takes_larger_batches_within_the_forward_cells():
     from tabarena.models.limix_2.model import (
         LIMIX2_FORWARD_CELLS,
-        LIMIX2_MAX_ROWS,
-        limix2_predict_seconds,
+        LIMIX2_MAX_TEST_BATCH_SIZE,
+        LIMIX2_TEST_BATCH_SIZE,
         limix2_test_batch,
     )
 
-    model, built = stub_fit(tmp_path, shape=(120_000, 12), plan_predict=True)
-    members = len(built["inference_config"]["pipelines"])
-    rows, cols = model._X_train.shape
-    assert (rows, cols) == (LIMIX2_MAX_ROWS, 12)
-    assert built["hps"]["test_batch_size"] == model._query_batch == limix2_test_batch(rows, cols)
-    assert (rows + model._query_batch) * cols <= LIMIX2_FORWARD_CELLS
-    assert limix2_predict_seconds(60_000, rows, cols, members=members, task_type="Regression") <= 0.75 * 600
+    assert limix2_test_batch(20_000, 24) == LIMIX2_MAX_TEST_BATCH_SIZE
+    assert limix2_test_batch(20_000, 108) == LIMIX2_FORWARD_CELLS // 108 - 20_000
+    assert limix2_test_batch(20_000, 200) == LIMIX2_TEST_BATCH_SIZE  # no room: the smallest batch
 
 
-def test_a_fallback_step_keeps_at_most_its_members(tmp_path, stub_fit):
-    """The member cap holds whatever the cost model says: a wide table that filled the card was off by over 2x."""
-    model, built = stub_fit(tmp_path, shape=(5_000, 20), plan_predict=True, max_members=16)
+def test_a_fallback_step_takes_its_table_and_members_as_given(tmp_path, stub_fit):
+    """In a step the sampler and the column cap shaped the table; the cap of a first attempt does not cut it again."""
+    from tabarena.method.settings import class_settings, fallback_config
+    from tabarena.models.limix_2.model import LimiX2Model, limix2_test_batch
+
+    step = fallback_config(class_settings(LimiX2Model), {}, 1)
+    hyperparameters = {k: v for k, v in step.items() if not k.startswith(("pipe.", "ag."))}
+    model, built = stub_fit(tmp_path, shape=(40_000, 300), **hyperparameters)
+    assert model._X_train.shape == (40_000, 200)  # 200 columns of the highest F-score, every row given
+    assert len(model._keep_cols) == 200
     assert len(built["inference_config"]["pipelines"]) == 16
-    assert model._X_train.shape == (5_000, 20)
-    model, built = stub_fit(tmp_path, max_members=16)  # a native fit takes no step
-    assert len(built["inference_config"]["pipelines"]) == 32
+    assert built["hps"]["test_batch_mode"] == "fixed"
+    assert built["hps"]["test_batch_size"] == limix2_test_batch(40_000, 200)
+
+
+def test_the_steps_draw_fewer_rows_columns_and_members():
+    from tabarena.method.settings import class_settings, fallback_config
+    from tabarena.models._fallbacks import MAX_COLS
+    from tabarena.models.limix_2.model import LimiX2Model
+
+    settings = class_settings(LimiX2Model)
+    assert fallback_config(settings, {}, 0) == {}
+    steps = [fallback_config(settings, {}, level) for level in (1, 2)]
+    sampled = [step["pipe.sampler"]["params"] for step in steps]
+    assert [(p["max_rows"], p["max_cells"], p["min_rows"]) for p in sampled] == [
+        (20_000, 2_000_000, 5_000),
+        (10_000, 1_000_000, 2_500),
+    ]
+    assert [(step[MAX_COLS], step["max_members"]) for step in steps] == [(200, 16), (100, 8)]
+    assert all(step["max_cells"] is None and step["ag.max_batch_size"] == 100_000 for step in steps)
