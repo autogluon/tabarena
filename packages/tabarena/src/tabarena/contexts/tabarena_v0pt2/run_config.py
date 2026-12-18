@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
-from tabarena.pipeline import DEFAULT_FEATURES, NoValidation
+from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, NoValidation
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, BudgetPolicy
 
 if TYPE_CHECKING:
@@ -220,6 +220,16 @@ class RunConfig(TimeLimits):
     seed_replicates: ClassVar[tuple[int, ...]] = (0,)
     """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
 
+    # the default pipeline of a model, which every method's version freezes (a system has its own)
+    sampler: ClassVar[Any] = DEFAULT_PIPELINE.sampler
+    """The rows of a train side a model is fitted on (``tabarena.pipeline.RowSampler``)."""
+    features: ClassVar[FeatureSteps] = DEFAULT_PIPELINE.features
+    """The feature steps a model's rows pass before its fit: types, text, dates, SMILES, spectra, group context."""
+    weighting: ClassVar[Any] = DEFAULT_PIPELINE.weighting
+    """How the row weights of a task reach a model."""
+    final: ClassVar[Any] = DEFAULT_PIPELINE.final
+    """Which models predict the test rows: the fold models, or a refit on all rows."""
+
     # machines
     cpu_machine: ClassVar[Hardware] = NOTSET
     """The machine of a CPU method on a task of the default tier."""
@@ -237,6 +247,11 @@ class RunConfig(TimeLimits):
     """The entries that stand in for a missing result; the first one is the Elo anchor."""
     anchor_elo: ClassVar[int] = 1000
     """The Elo of the first reference entry."""
+    max_imputed_share: ClassVar[float | None] = None
+    """The largest share of imputed cells a method may have and stay on the leaderboard; ``None`` for no bound."""
+    max_failed_share_of_dataset: ClassVar[float | None] = None
+    """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
+    bound."""
 
     # what a method needs to be planned
     certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
@@ -251,6 +266,27 @@ class RunConfig(TimeLimits):
     """The name of the run, for its stores and launches, and of its study when it departs from the leaderboard."""
     release: ClassVar[str] = "TabArena-v0.2-dev-hub@2026.12.0-rc8"
     """The Data Foundry release, as ``name@version``."""
+
+    @classmethod
+    def check(cls) -> None:
+        """Raise when the config leaves a required field unset or states another default pipeline of a model.
+
+        The default pipeline is frozen into the version of every method that uses it, so it changes in
+        ``tabarena.pipeline.DEFAULT_PIPELINE`` together with new versions of those methods, and a config only
+        states it.
+        """
+        super().check()
+        stated = DEFAULT_PIPELINE.replace(
+            sampler=cls.sampler, features=cls.features, weighting=cls.weighting, final=cls.final
+        ).refs()
+        usual = DEFAULT_PIPELINE.refs()
+        other = sorted(name for name in ("sampler", "features", "weighting", "final") if stated[name] != usual[name])
+        if other:
+            raise ValueError(
+                f"{cls.__name__} states another {', '.join(other)} than the default pipeline of a model; that "
+                "pipeline is frozen into the methods' versions, so change it in tabarena.pipeline.DEFAULT_PIPELINE "
+                "with new versions of the methods."
+            )
 
     @classmethod
     def configs(cls) -> dict[str, int]:
@@ -290,7 +326,12 @@ class RunConfig(TimeLimits):
     def evaluation(cls) -> EvaluationSettings:
         """The settings of the run's evaluation; the thresholds are :class:`EvaluationSettings`' own."""
         cls.check()
-        return EvaluationSettings(reference=tuple(cls.reference), anchor_elo=cls.anchor_elo)
+        return EvaluationSettings(
+            reference=tuple(cls.reference),
+            anchor_elo=cls.anchor_elo,
+            max_imputed_share=cls.max_imputed_share,
+            max_failed_share_of_dataset=cls.max_failed_share_of_dataset,
+        )
 
     @classmethod
     def settings(cls) -> RunSettings:

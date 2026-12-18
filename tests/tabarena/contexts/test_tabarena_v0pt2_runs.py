@@ -24,7 +24,7 @@ from tabarena.contexts.tabarena_v0pt2 import (
 )
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.method import MethodEntry, register_method
-from tabarena.pipeline import DEFAULT_FEATURES, DefaultValidation, NoValidation
+from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, DefaultValidation, NoValidation, TfidfText
 from tabarena.run import BudgetPolicy
 from tests.tabarena.run.helpers import ToySystem
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
@@ -93,6 +93,19 @@ def test_the_leaderboard_fits_under_beyondarenas_limits():
     assert TabArenaV0pt2Alpha.pipeline() == {"calibration": None, "decision": None}
     assert TabArenaV0pt2Alpha.evaluation().reference == ("XGBoost (default)",)
     assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.subset) == ("tabarena-v0pt2-alpha", "lite")
+
+
+def test_the_leaderboard_states_the_default_pipeline_of_a_model_and_cannot_change_it():
+    assert {name: getattr(TabArenaV0pt2Alpha, name) for name in ("sampler", "features", "weighting", "final")} == {
+        name: getattr(DEFAULT_PIPELINE, name) for name in ("sampler", "features", "weighting", "final")
+    }
+    assert TabArenaV0pt2Alpha.features.names == ["types", "text", "datetime", "smiles", "spectrum", "group_context"]
+
+    class OtherText(TabArenaV0pt2Alpha):
+        features = DEFAULT_FEATURES.swap("text", TfidfText(n_components=16))
+
+    with pytest.raises(ValueError, match="another features than the default pipeline"):
+        OtherText.check()
 
 
 def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
