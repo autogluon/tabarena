@@ -163,6 +163,7 @@ from tabarena.models.xrfm.info import xrfm_method_metadata as xrfm_metadata
 
 # Systems (whole pipelines rather than single models) have their own per-system `info.py`.
 from tabarena.systems.chakra_tab.info import chakra_tab_full_metadata, chakra_tab_medium_metadata
+from tabarena.systems.hyperbox.info import hyperbox_best_metadata, hyperbox_fast_metadata, hyperbox_standard_metadata
 from tabarena.systems.tabfm_plus.info import tabfm_plus_method_metadata
 from tabarena.systems.tabldm_plus.info import tabldm_plus_method_metadata
 from tabarena.systems.tabpfn_plus.info import tabpfn_4_plus_method_metadata
@@ -227,6 +228,9 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         ag_160_noncomm_4h_metadata,
         chakra_tab_full_metadata,
         chakra_tab_medium_metadata,
+        hyperbox_standard_metadata,
+        hyperbox_fast_metadata,
+        hyperbox_best_metadata,
         tabfm_plus_method_metadata,
         tabldm_plus_method_metadata,
         tabpfn_3_5_thinking_xhigh_metadata,
