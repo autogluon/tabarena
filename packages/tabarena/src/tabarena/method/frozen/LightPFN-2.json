@@ -7,7 +7,7 @@
     "autogluon.tabular": "1.6.4.dev0",
     "numpy": "2.5.5"
    },
-   "fingerprint": "b8122262540f67fa",
+   "fingerprint": "5c2430b4cd96d0de",
    "frozen": {
     "configs": {
      "count": 2,
@@ -140,6 +140,15 @@
     },
     "settings": {
      "can_refit_full": true,
+     "fallbacks": [
+      {
+       "host_contexts": true
+      },
+      {
+       "host_contexts": true,
+       "max_context": 200000
+      }
+     ],
      "fit_metric": "task",
      "fits_at_predict": false,
      "max_cells": null,

@@ -69,13 +69,14 @@ def test_a_column_limit_of_autogluon_is_not_taken_over_and_one_the_method_states
 
 def test_a_fallback_step_fits_on_fewer_rows_through_the_sampler_of_its_config():
     from tabarena.method.settings import fallback_config
-
-    step = dataclasses.asdict(ref_of(StratifiedSubsample(max_rows=500_000, max_cells=1_000_000_000)))
+    from tabarena.models._fallbacks import row_cap
 
     class Capped:
         ag_key, ag_name = "CAPPED", "Capped"
-        fallbacks = ({"pipe.sampler": step},)
+        fallbacks = (row_cap(500_000, 1_000_000_000),)
 
+    step = row_cap(500_000, 1_000_000_000)["pipe.sampler"]
+    assert step == dataclasses.asdict(ref_of(StratifiedSubsample(max_rows=500_000, max_cells=1_000_000_000)))
     config = fallback_config(class_settings(Capped), {"n_estimators": 10}, 1)
     settings = settings_of(Capped, config)
     assert settings.pipeline.sampler == StratifiedSubsample(max_rows=500_000, max_cells=1_000_000_000)
@@ -84,10 +85,11 @@ def test_a_fallback_step_fits_on_fewer_rows_through_the_sampler_of_its_config():
 
 def test_a_set_key_of_a_fallback_step_changes_the_settings_and_never_reaches_the_model():
     from tabarena.method.settings import fallback_config, split_config
+    from tabarena.models._fallbacks import SEQUENTIAL_FOLDS
 
     class Sequential:
         ag_key, ag_name = "SEQUENTIAL", "Sequential"
-        fallbacks = ({"set.parallel_folds": False},)
+        fallbacks = (SEQUENTIAL_FOLDS,)
 
     config = fallback_config(class_settings(Sequential), {"n_estimators": 10}, 1)
     assert settings_of(Sequential, config).parallel_folds is False
