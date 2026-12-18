@@ -9,7 +9,8 @@ a subclass that overrides attributes, as :class:`TabArenaV0pt2Alpha` (the alpha 
         fit_min_s = fit_max_s = 3600  # one hour a fit
         predict_s = 3600
 
-``Config.context()`` gives the arena on the run's release. :class:`TabArenaV0pt2Context` reads its
+``Config.settings()`` gives the :class:`~tabarena.contexts.tabarena_v0pt2.runs.RunSettings` that plan the run and
+print its launches, and ``Config.context()`` the arena on its release. :class:`TabArenaV0pt2Context` reads its
 defaults (budget policy, config count, certify tiers, release) from the config it names in its attribute
 ``config``, so a context subclass with another config is the arena under that config. A run whose budget or
 pipeline departs from the board's is planned as a study named after the run, and its results never mix with the
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
     from tabarena.pipeline import FeatureSteps
 
 Track = Literal["cpu", "gpu"]
@@ -179,19 +181,33 @@ class TabArenaV0pt2Config:
         )
 
     @classmethod
+    def settings(cls) -> RunSettings:
+        """The settings that plan this run and print its launches."""
+        from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
+
+        return RunSettings(
+            name=cls.name,
+            release=cls.release,
+            roster=dict(cls.roster),
+            subset=cls.subset,
+            policy=cls.policy(),
+            pipeline=dict(cls.pipeline),
+            seed_replicates=tuple(cls.seed_replicates),
+            hardware=dict(cls.hardware),
+            on_demand_above_s=cls.on_demand_above_s,
+            worker_hours=cls.worker_hours,
+            certify_tiers=tuple(cls.certify_tiers),
+            feature_cache=cls.feature_cache,
+            require_features=cls.require_features,
+            evaluation=cls.evaluation,
+        )
+
+    @classmethod
     def context(
         cls, *, store: str | Path | None = None, certificates: str | Path | None = None
     ) -> TabArenaV0pt2Context:
         """The arena on this run's release, with its config counts and certify tiers."""
-        from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
-
-        return TabArenaV0pt2Context(
-            cls.release,
-            store=store,
-            n_configs=dict(cls.roster) or cls.n_configs,
-            certificates=certificates,
-            certify_tiers=cls.certify_tiers,
-        )
+        return cls.settings().context(store=store, certificates=certificates)
 
 
 class TabArenaV0pt2Alpha(TabArenaV0pt2Config):
