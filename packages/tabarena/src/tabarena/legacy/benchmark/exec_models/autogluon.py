@@ -1682,7 +1682,14 @@ class AGModelWrapper(AbstractExecModel):
         )
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs):
-        """Instantiate ``model_cls`` and fit it directly on the (preprocessed) data."""
+        """Instantiate ``model_cls`` and fit it directly on the (preprocessed) data.
+
+        The fitted model-agnostic feature generator's feature metadata goes along, as it does on the
+        ``TabularPredictor`` path, so the special types the generator assigned (``bool``,
+        ``datetime_as_int``, the text types, ...) reach the model. Without it the model infers its
+        metadata from the dtypes of the transformed frame, which carry none of them. A
+        ``feature_metadata`` the caller put in ``fit_kwargs`` is kept.
+        """
         self.model = self.model_cls(
             path="",
             name=self.model_cls.__name__,
@@ -1690,11 +1697,10 @@ class AGModelWrapper(AbstractExecModel):
             eval_metric=self.eval_metric,
             hyperparameters=self.hyperparameters,
         )
-        self.model.fit(
-            X=X,
-            y=y,
-            **self.fit_kwargs,
-        )
+        fit_kwargs = dict(self.fit_kwargs)
+        if self.preprocess_data and self._feature_generator is not None:
+            fit_kwargs.setdefault("feature_metadata", self._feature_generator.feature_metadata)
+        self.model.fit(X=X, y=y, **fit_kwargs)
         return self
 
     def pre_predict(self):
