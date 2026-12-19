@@ -1,0 +1,417 @@
+"""The machinery behind :mod:`tabarena.contexts.tabarena_v0pt2.config`: what a run config is made of.
+
+A run config is a subclass of :class:`RunConfig` whose attributes are the run's choices. A field without a
+reasonable default is :data:`NOTSET`, and a config that leaves one unset raises an error naming it as soon as it
+is used. :class:`TimeLimits` holds the time limits alone.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
+
+from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
+from tabarena.contexts.tabarena_v0pt2.prices import PRICES, MachinePrice
+from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, NoValidation
+from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, BudgetPolicy
+from tabarena.run.seeds import Seeds
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
+    from tabarena.pipeline import FeatureSteps
+
+Track = Literal["cpu", "gpu"]
+
+
+class _Marker:
+    def __init__(self, name: str):
+        self.name = name
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+NOTSET: Any = _Marker("NOTSET")
+"""The value of a required field that a config has not set."""
+AS_METHOD: Any = _Marker("AS_METHOD")
+"""A pipeline element the run keeps as the arena runs each method: the element the leaderboard's config gives
+the method, or else the one of the method's own settings."""
+VALIDATION: Any = _Marker("VALIDATION")
+"""The inner validation of a roster method that is the config's own (:attr:`RunConfig.validation`)."""
+SAME_AS_FIT = "fit"
+"""A prediction limit equal to the item's fit limit."""
+
+FEATURE_CACHE = "TabArena/TabArena-v0.2-features"
+"""The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
+
+It holds the outputs of the costly feature steps for the leaderboard and for the studies the arena names
+(``tabflow prepare --features``, ``tabflow features --publish``, or ``TABARENA_FEATURE_CACHE``). A release holds
+no entry: the cache grows with every study and step version, and it can be deleted and built again.
+"""
+
+
+def hours(n: float) -> float:
+    """``n`` hours in seconds."""
+    return n * 3600.0
+
+
+def minutes(n: float) -> float:
+    """``n`` minutes in seconds."""
+    return n * 60.0
+
+
+# ---------------------------------------------------------------------------------------------------- time limits
+@dataclass(frozen=True)
+class ScaledLimit:
+    """A fit limit of ``seconds_per_sqrt_cell * sqrt(cells)`` seconds, held between ``at_least`` and ``at_most``.
+
+    The cells of a task are its train rows times the columns the feature steps of ``count_columns`` hand a model
+    (a text column counts as its 32 components, a SMILES as its 1,407 descriptors).
+    """
+
+    seconds_per_sqrt_cell: float
+    at_least: float
+    at_most: float
+
+
+@dataclass(frozen=True)
+class TimesFit:
+    """A system's fit limit as a multiple of a model's fit limit on the same task."""
+
+    multiple: float
+
+
+class TimeLimits:
+    """The time limits of every item of a run. Subclass and set the fields that are :data:`NOTSET`."""
+
+    fit_limit: ClassVar[float | ScaledLimit] = NOTSET
+    """The fit limit of a model: seconds, the same for every task, or a :class:`ScaledLimit`."""
+    predict_limit: ClassVar[float | str | None] = NOTSET
+    """The limit of the prediction of the test rows: seconds, :data:`SAME_AS_FIT`, or ``None`` for none."""
+    system_fit_limit: ClassVar[TimesFit] = NOTSET
+    """The fit limit of a system."""
+    setup_limit: ClassVar[float] = minutes(15)
+    """The limit of the warm-up and of loading the fitted models before the prediction."""
+    part_caps: ClassVar[Mapping[str, float] | None] = None
+    """Limits of single phases of an item (``sampler``, ``features``, ``post``) in seconds; ``None`` for none."""
+    large_above_cells: ClassVar[float | None] = 4_000_000
+    """A task with more train cells runs on the large machine tier, for every method. The 45 tasks of the dev
+    release fall into two groups, 30 with at most 3.0 million cells and 15 with 5.4 million or more; the bound
+    is between them."""
+    count_columns: ClassVar[FeatureSteps | None] = DEFAULT_FEATURES
+    """The feature steps whose columns the cells count; ``None`` counts the columns as the task ships them."""
+
+    @classmethod
+    def missing(cls) -> list[str]:
+        """The required fields the config leaves unset."""
+        return sorted(name for name in dir(cls) if not name.startswith("_") and getattr(cls, name) is NOTSET)
+
+    @classmethod
+    def check(cls) -> None:
+        """Raise when the config leaves a required field unset."""
+        missing = cls.missing()
+        if missing:
+            raise TypeError(f"{cls.__name__} leaves required fields unset: {', '.join(missing)}.")
+
+    @classmethod
+    def policy(cls) -> BudgetPolicy:
+        """The budget policy of the time limits."""
+        cls.check()
+        if isinstance(cls.fit_limit, ScaledLimit):
+            scaled = cls.fit_limit
+            a, b, low, high = float(scaled.seconds_per_sqrt_cell), 0.5, float(scaled.at_least), float(scaled.at_most)
+        else:
+            a, b, low, high = 0.0, 1.0, float(cls.fit_limit), float(cls.fit_limit)
+        return BudgetPolicy(
+            a=a,
+            b=b,
+            fit_min_s=low,
+            fit_max_s=high,
+            predict=cls.predict_limit,
+            setup_s=cls.setup_limit,
+            system_multiple=float(cls.system_fit_limit.multiple),
+            part_caps=None if cls.part_caps is None else dict(cls.part_caps),
+            large_above_cells=cls.large_above_cells,
+            features=cls.count_columns,
+        )
+
+
+# ------------------------------------------------------------------------------------------------------- machines
+@dataclass(frozen=True)
+class Hardware:
+    """The machine of one track and tier, as a launch asks the backend for it.
+
+    Args:
+        cpus: Virtual CPUs, as the backend counts them.
+        memory_gb: Memory of the machine.
+        gpus: GPUs of the machine.
+        accelerator: The GPU, with ``gpus``; a SkyPilot name such as ``RTXPRO6000``.
+        instance_type: A machine type the launch pins in place of the minimums of ``cpus`` and ``memory_gb``.
+            ``cpus`` and ``memory_gb`` then describe it.
+    """
+
+    cpus: int
+    memory_gb: int
+    gpus: int = 0
+    accelerator: str | None = None
+    instance_type: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.gpus > 0) != (self.accelerator is not None):
+            raise ValueError("A machine with GPUs names its accelerator, and one without names none.")
+
+    def launch_flags(self) -> str:
+        """The options of ``tabflow launch`` that ask for this machine."""
+        if self.instance_type is not None:
+            flags = f"--instance-type {self.instance_type}"
+        else:
+            flags = f"--cpus {self.cpus} --memory-gb {self.memory_gb}"
+        return flags + (f" --gpus {self.gpus} --accelerator {self.accelerator}" if self.gpus else "")
+
+
+T2D_STANDARD_16 = Hardware(cpus=16, memory_gb=64, instance_type="t2d-standard-16")
+"""16 physical cores (one per virtual CPU) and 64 GB."""
+T2D_STANDARD_32 = Hardware(cpus=32, memory_gb=128, instance_type="t2d-standard-32")
+"""32 physical cores (one per virtual CPU) and 128 GB."""
+RTX_PRO_6000 = Hardware(cpus=48, memory_gb=180, gpus=1, accelerator="RTXPRO6000", instance_type="g4-standard-48")
+"""One RTX PRO 6000 (96 GB) on its whole host, ``g4-standard-48``: 48 virtual CPUs (24 physical cores) and 180 GB.
+GCP serves one card only on this host, and the launch pins it by name, so the GPU runs stay on the machine the
+first runs used."""
+
+
+# ------------------------------------------------------------------------------------------------------- the run
+@dataclass(frozen=True)
+class Method:
+    """A method of a run's roster.
+
+    Args:
+        configs: The configs the method runs, counted from its default. A method whose list is shorter runs its
+            whole list.
+        validation: The inner validation of every fit: :data:`VALIDATION` for the config's own
+            (:attr:`RunConfig.validation`), an element such as ``DefaultValidation(folds=5)``, ``None`` for one fit
+            on all sampled rows, or :data:`AS_METHOD`.
+    """
+
+    configs: int
+    validation: Any = VALIDATION
+
+    def __post_init__(self) -> None:
+        if self.configs < 1:
+            raise ValueError(f"A method runs at least its default config, not {self.configs}.")
+
+    def resolved(self, validation: Any) -> Method:
+        """The method with :data:`VALIDATION` replaced by ``validation``, the config's own."""
+        return replace(self, validation=validation) if self.validation is VALIDATION else self
+
+    def overrides(self) -> dict[str, Any]:
+        """The pipeline elements of the method that the run replaces."""
+        if self.validation is VALIDATION:
+            raise ValueError("Resolve the config's validation first (Method.resolved).")
+        if self.validation is AS_METHOD:
+            return {}
+        return {"validation": NoValidation() if self.validation is None else self.validation}
+
+
+class RunConfig(TimeLimits):
+    """A run of TabArena-v0.2. Subclass and set every field that is :data:`NOTSET`."""
+
+    # what runs
+    subset: ClassVar[str] = NOTSET
+    """A subset of the arena (``tabarena.contexts.tabarena_v0pt2.subsets.SUBSETS``): ``lite``, ``full``, ..."""
+    roster: ClassVar[Mapping[str, Method]] = NOTSET
+    """Every method of the run, by name."""
+    calibration: ClassVar[Any] = NOTSET
+    """The calibration of every method: an element, ``None`` for none, or :data:`AS_METHOD`."""
+    decision: ClassVar[Any] = NOTSET
+    """The decision rule of every method: an element, ``None`` for none, or :data:`AS_METHOD`."""
+    seed_replicates: ClassVar[tuple[int, ...]] = (0,)
+    """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
+    seeds: ClassVar[Any] = Seeds.derive
+    """How the seeds of an item are derived from the root seed of its task, which Data Foundry ships
+    (``TaskSpec.seed``), each the top 30 bits of numpy's ``SeedSequence`` of: ``[root, replicate, repeat, fold]``
+    for the data seed (inner folds and seeded samplers, the same for every method and config on a split),
+    ``[root, replicate, repeat, fold, config]`` for the model seed, and ``[model seed, REFIT_KEY]`` for the refit.
+    A bag child gets the model seed plus its number where the method varies it, else the model seed. The rule is
+    frozen with a table of its values (``tests/tabarena/run/test_seeds_budget_work.py``), so a config states it and
+    chooses only :attr:`seed_replicates`."""
+    validation: ClassVar[Any] = NOTSET
+    """The inner validation of a roster method that states :data:`VALIDATION`, such as
+    ``DefaultValidation(folds=5)``: the folds follow the task's regime (``DefaultValidation.split``)."""
+    run_until_pass: ClassVar[bool] = True
+    """Every item runs until it passes: an attempt that runs out of memory or time runs again at the next fallback
+    step its model declares (``fallbacks``), and an item that still fails is fixed and run again, so the results
+    have no imputed cell. The workers and the triage always do this, so a config states it and cannot switch it
+    off; the steps and their order are in the benchmark-model skill, section "Fallback steps"."""
+    per_model_pipeline: ClassVar[bool] = True
+    """The pipeline elements may differ per model: the roster's inner validation, and the elements a model's
+    fallback steps change (``row_cap`` sets the sampler). Planning always allows this, so a config states it and
+    cannot switch it off, like :attr:`run_until_pass`."""
+
+    # the default pipeline of a model, which every method's version freezes (a system has its own)
+    sampler: ClassVar[Any] = DEFAULT_PIPELINE.sampler
+    """The rows of a train side a model is fitted on (``tabarena.pipeline.RowSampler``)."""
+    features: ClassVar[FeatureSteps] = DEFAULT_PIPELINE.features
+    """The feature steps a model's rows pass before its fit: types, text, dates, SMILES, spectra, group context."""
+    weighting: ClassVar[Any] = DEFAULT_PIPELINE.weighting
+    """How the row weights of a task reach a model."""
+    final: ClassVar[Any] = DEFAULT_PIPELINE.final
+    """Which models predict the test rows: the fold models, or a refit on all rows."""
+
+    # machines
+    cpu_machine: ClassVar[Hardware] = NOTSET
+    """The machine of a CPU method on a task of the default tier."""
+    cpu_large_machine: ClassVar[Hardware] = T2D_STANDARD_32
+    """The machine of a CPU method on a task above ``large_above_cells``."""
+    gpu_machine: ClassVar[Hardware] = NOTSET
+    """The machine of a GPU method, on both tiers."""
+    on_demand_above_s: ClassVar[float | None] = None
+    """Items with a longer fit limit run on machines that are not preempted; ``None`` runs every item on spot."""
+    worker_hours: ClassVar[float] = 24.0
+    """The backend's limit on one worker's job."""
+    prices: ClassVar[Mapping[str, MachinePrice]] = PRICES
+    """The spot price of each machine type, behind the cost axis of the evaluation (``prices.PRICES``). The
+    evaluation reads them from ``tabarena.contexts.tabarena_v0pt2.prices``, so a config states them and a change
+    goes there."""
+
+    # evaluation
+    reference: ClassVar[tuple[str, ...]] = NOTSET
+    """The entries that stand in for a missing result; the first one is the Elo anchor."""
+    anchor_elo: ClassVar[int] = 1000
+    """The Elo of the first reference entry."""
+    max_imputed_share: ClassVar[float | None] = None
+    """The largest share of imputed cells a method may have and stay on the leaderboard; ``None`` for no bound."""
+    max_failed_share_of_dataset: ClassVar[float | None] = None
+    """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
+    bound."""
+
+    # what a method needs to be planned
+    certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
+    """The certify tiers whose gates a method has passed to be planned."""
+    feature_cache: ClassVar[str] = FEATURE_CACHE
+    """The Hub repository the cached feature steps are read from."""
+    require_features: ClassVar[bool] = True
+    """Whether an item fails on a cached feature step without an entry, in place of computing it."""
+
+    # bookkeeping
+    name: ClassVar[str] = NOTSET
+    """The name of the run, for its stores and launches, and of its study when it departs from the leaderboard."""
+    release: ClassVar[str] = "TabArena-v0.2-dev-hub@2026.12.0-rc8"
+    """The Data Foundry release, as ``name@version``."""
+
+    @classmethod
+    def check(cls) -> None:
+        """Raise when the config leaves a required field unset or states another default pipeline of a model.
+
+        The default pipeline is frozen into the version of every method that uses it, so it changes in
+        ``tabarena.pipeline.DEFAULT_PIPELINE`` together with new versions of those methods, and a config only
+        states it.
+        """
+        super().check()
+        fixed = {
+            "run_until_pass": (cls.run_until_pass, True),
+            "per_model_pipeline": (cls.per_model_pipeline, True),
+            "seeds": (cls.seeds, Seeds.derive),
+            "prices": (dict(cls.prices), PRICES),
+        }
+        unlike = sorted(name for name, (stated, actual) in fixed.items() if stated != actual)
+        if unlike:
+            raise ValueError(
+                f"{cls.__name__} states another {', '.join(unlike)} than the code runs with; these are stated, not "
+                "chosen (see each field)."
+            )
+        stated = DEFAULT_PIPELINE.replace(
+            sampler=cls.sampler, features=cls.features, weighting=cls.weighting, final=cls.final
+        ).refs()
+        usual = DEFAULT_PIPELINE.refs()
+        other = sorted(name for name in ("sampler", "features", "weighting", "final") if stated[name] != usual[name])
+        if other:
+            raise ValueError(
+                f"{cls.__name__} states another {', '.join(other)} than the default pipeline of a model; that "
+                "pipeline is frozen into the methods' versions, so change it in tabarena.pipeline.DEFAULT_PIPELINE "
+                "with new versions of the methods."
+            )
+
+    @classmethod
+    def methods(cls) -> dict[str, Method]:
+        """The roster, with the config's validation in place of :data:`VALIDATION`."""
+        cls.check()
+        return {name: method.resolved(cls.validation) for name, method in cls.roster.items()}
+
+    @classmethod
+    def configs(cls) -> dict[str, int]:
+        """The configs of every method of the roster."""
+        cls.check()
+        return {name: method.configs for name, method in cls.roster.items()}
+
+    @classmethod
+    def pipeline(cls) -> dict[str, Any]:
+        """The pipeline elements the run replaces for every method, by name; ``None`` switches a stage off."""
+        cls.check()
+        stages = {"calibration": cls.calibration, "decision": cls.decision}
+        return {stage: element for stage, element in stages.items() if element is not AS_METHOD}
+
+    @classmethod
+    def method_pipeline(cls, method: str) -> dict[str, Any]:
+        """The pipeline elements the run replaces for ``method``: those of every method, then the method's own.
+
+        A method the roster does not name gets those of every method.
+        """
+        cls.check()
+        own = cls.methods()[method].overrides() if method in cls.roster else {}
+        return {**cls.pipeline(), **own}
+
+    @classmethod
+    def hardware(cls) -> dict[tuple[Track, str], Hardware]:
+        """The machine of every track and tier."""
+        cls.check()
+        return {
+            ("cpu", DEFAULT_MACHINE): cls.cpu_machine,
+            ("cpu", LARGE_MACHINE): cls.cpu_large_machine,
+            ("gpu", DEFAULT_MACHINE): cls.gpu_machine,
+            ("gpu", LARGE_MACHINE): cls.gpu_machine,
+        }
+
+    @classmethod
+    def evaluation(cls) -> EvaluationSettings:
+        """The settings of the run's evaluation; the thresholds are :class:`EvaluationSettings`' own."""
+        cls.check()
+        return EvaluationSettings(
+            reference=tuple(cls.reference),
+            anchor_elo=cls.anchor_elo,
+            max_imputed_share=cls.max_imputed_share,
+            max_failed_share_of_dataset=cls.max_failed_share_of_dataset,
+        )
+
+    @classmethod
+    def settings(cls) -> RunSettings:
+        """The settings that plan this run and print its launches."""
+        from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
+
+        cls.check()
+        return RunSettings(
+            name=cls.name,
+            release=cls.release,
+            roster=cls.methods(),
+            subset=cls.subset,
+            policy=cls.policy(),
+            pipeline=cls.pipeline(),
+            seed_replicates=tuple(cls.seed_replicates),
+            hardware=cls.hardware(),
+            on_demand_above_s=cls.on_demand_above_s,
+            worker_hours=cls.worker_hours,
+            certify_tiers=tuple(cls.certify_tiers),
+            feature_cache=cls.feature_cache,
+            require_features=cls.require_features,
+            evaluation=cls.evaluation(),
+        )
+
+    @classmethod
+    def context(
+        cls, *, store: str | Path | None = None, certificates: str | Path | None = None
+    ) -> TabArenaV0pt2Context:
+        """The arena on this run's release, with its config counts and certify tiers."""
+        return cls.settings().context(store=store, certificates=certificates)

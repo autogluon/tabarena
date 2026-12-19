@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from tabarena.contexts.tabarena_v0pt2.budget import N_CONFIGS, POLICY
+from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2.run_config import FEATURE_CACHE
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 
 if TYPE_CHECKING:
@@ -17,16 +18,11 @@ if TYPE_CHECKING:
 
     from tabarena.certify import Certificate
     from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
+    from tabarena.contexts.tabarena_v0pt2.run_config import RunConfig
     from tabarena.run import BudgetPolicy, SampledTest, WorkBatch
     from tabarena.store import ResultStore
 
-FEATURE_CACHE = "TabArena/TabArena-v0.2-features"
-"""The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
-
-It holds the outputs of the costly feature steps for the leaderboard and for the studies the arena names
-(``tabflow prepare --features``, ``tabflow features --publish``, or ``TABARENA_FEATURE_CACHE``). A release holds
-no entry: the cache grows with every study and step version, and it can be deleted and built again.
-"""
+__all__ = ["FEATURE_CACHE", "CertificateError", "TabArenaV0pt2Context"]
 
 
 class CertificateError(RuntimeError):
@@ -36,34 +32,48 @@ class CertificateError(RuntimeError):
 class TabArenaV0pt2Context:
     """TabArena-v0.2 on one Data Foundry release.
 
+    The release, budget policy, config counts, certify tiers and the pipeline elements a method runs with come
+    from :attr:`config`, the leaderboard (:class:`~tabarena.contexts.tabarena_v0pt2.config.TabArenaV0pt2Alpha`).
+    A subclass that names another run config is the arena under it::
+
+        class SmallArena(TabArenaV0pt2Context):
+            config = SmallRun
+
     Args:
-        release: The release, as ``name@version``.
+        release: The release, as ``name@version``; the config's when ``None``.
         store: Where the release is read from; Data Foundry's default when ``None``.
-        policy: How budgets follow from a task.
+        policy: How budgets follow from a task; the config's when ``None``.
         n_configs: The configs of a method that every split runs, counted from the default: one number for all
-            methods, or one per method. A method that a mapping does not name runs its default config.
+            methods, or one per method. A method that a mapping does not name runs its default config. The
+            config's roster when ``None``.
         subsets: The subsets of the arena by name.
         certificates: The folder certificates are read from; certify's default when ``None``.
-        certify_tiers: The tiers whose gates a method has to have passed to be planned.
+        certify_tiers: The tiers whose gates a method has to have passed to be planned; the config's when ``None``.
     """
 
     name = "TabArena-v0.2"
+    config: type[RunConfig] = TabArenaV0pt2Alpha
+    """The leaderboard the arena plans and evaluates (:mod:`tabarena.contexts.tabarena_v0pt2.config`)."""
 
     def __init__(
         self,
-        release: str,
+        release: str | None = None,
         *,
         store: str | Path | None = None,
-        policy: BudgetPolicy = POLICY,
-        n_configs: int | Mapping[str, int] = N_CONFIGS,
+        policy: BudgetPolicy | None = None,
+        n_configs: int | Mapping[str, int] | None = None,
         subsets: Mapping[str, Subset] = SUBSETS,
         certificates: str | Path | None = None,
-        certify_tiers: Sequence[str] = ("fast",),
+        certify_tiers: Sequence[str] | None = None,
     ):
-        self.release, self.store = release, store
-        self.policy, self.n_configs = policy, n_configs
+        config = self.config
+        config.check()
+        self.release, self.store = release or config.release, store
+        self.policy = config.policy() if policy is None else policy
+        self.n_configs = config.configs() if n_configs is None else n_configs
         self.subsets = dict(subsets)
-        self.certificates, self.certify_tiers = certificates, tuple(certify_tiers)
+        self.certificates = certificates
+        self.certify_tiers = tuple(config.certify_tiers if certify_tiers is None else certify_tiers)
         self._specs: dict[str, TaskSpec] | None = None
         self._builds: dict[str, dict[str, str]] = {}
 
@@ -140,7 +150,7 @@ class TabArenaV0pt2Context:
 
         The results of a study are in no leaderboard of the arena. This context reads them as a leaderboard of
         their own, which is how the ``smoke`` study ends: ``context.of_study("smoke").evaluate(
-        store.of_study("smoke"), methods, subset="pilot")``. The seconds per 1,000 rows of such a leaderboard
+        store.of_study("smoke"), methods, subset="lite")``. The seconds per 1,000 rows of such a leaderboard
         are stated against the rows of the arena's splits (:meth:`cells`), so those of a study that samples
         rows are too low by the share it leaves out.
 
@@ -154,7 +164,7 @@ class TabArenaV0pt2Context:
             raise KeyError(f"{self.name} names no study {name!r}; it names {sorted(STUDY_PLANS)}.")
         found = STUDY_PLANS[name]
         counts = n_configs if n_configs is not None else found.configs
-        return TabArenaV0pt2Context(
+        return type(self)(
             self.release,
             store=self.store,
             policy=found.budget or self.policy,
@@ -575,11 +585,13 @@ class TabArenaV0pt2Context:
             budget: Another budget policy than the arena's. Such a plan is a study.
             configs: Configs per method, counted from the default: one number for all, or one per method. The
                 arena's count when ``None``. A method with a shorter list of configs runs its whole list.
-            seed_replicates: 0 is the leaderboard; other values are seed studies.
-            study: Changes to the methods' settings, the same for every item.
+            seed_replicates: 0 is the leaderboard's; other values are seed studies.
+            study: Changes to the methods' settings, the same for every item, on top of the pipeline elements
+                the config replaces for each method (:meth:`RunConfig.method_pipeline`), which every item runs
+                with.
             study_name: The name of the study. A plan with ``study``, with ``test_sample``, with another
                 ``budget`` than the arena's or with a seed replicate other than 0 is a study and needs one. Its
-                results are stored under the name, beside the leaderboard results of the methods, and :meth:`study`
+                results are stored under the name, beside the leaderboard's results of the methods, and :meth:`study`
                 reads them.
             test_sample: The test rows every item predicts and scores in place of the whole test side.
             on_demand_above_s: Items with a longer fit budget are planned on machines that are not preempted.
@@ -596,7 +608,7 @@ class TabArenaV0pt2Context:
         if budget is not None and budget != self.policy and not study_name:
             raise ValueError(
                 "A plan under another budget policy than the arena's is a study: give it a study_name. Its "
-                "results are stored under that name, beside the leaderboard results of the method."
+                "results are stored under that name, beside the leaderboard's results of the method."
             )
         chosen = self.subset(subset)
         names = [spec.name for spec in self.tasks(chosen, datasets)]
@@ -626,6 +638,7 @@ class TabArenaV0pt2Context:
             splits=chosen.pairs,
             seed_replicates=seed_replicates,
             study=study,
+            pipelines={method: self.config.method_pipeline(method) for method in methods},
             study_name=study_name,
             test_sample=test_sample,
             on_demand_above_s=on_demand_above_s,

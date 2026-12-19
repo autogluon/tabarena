@@ -66,11 +66,11 @@ def test_a_plan_of_some_tasks_is_evaluated_on_those_tasks(tmp_path):
     run, rerun = tmp_path / "run", tmp_path / "rerun"
     _batch(toy_item(task), toy_item(task, fold=1)).save(run / "batch.json")
     _batch(toy_item(task, fold=1).retry()).save(rerun / "batch.json")
-    pilot = SUBSETS["pilot"]
-    subset, planned = smoke._planned_subset(pilot, [run, rerun])
-    assert planned == 1 and (subset.name, subset.splits, subset.published) == ("pilot", pilot.splits, False)
+    lite = SUBSETS["lite"]
+    subset, planned = smoke._planned_subset(lite, [run, rerun])
+    assert planned == 1 and (subset.name, subset.splits, subset.published) == ("lite", lite.splits, False)
     assert subset.tasks(SimpleNamespace(name="toy")) and not subset.tasks(SimpleNamespace(name="another"))
-    nothing = dataclasses.replace(pilot, tasks=lambda spec: False)  # the subset's own rule still holds
+    nothing = dataclasses.replace(lite, tasks=lambda spec: False)  # the subset's own rule still holds
     assert not smoke._planned_subset(nothing, [run])[0].tasks(SimpleNamespace(name="toy"))
 
 

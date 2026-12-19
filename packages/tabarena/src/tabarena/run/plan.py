@@ -54,6 +54,7 @@ def plan(
     splits: Callable[[TaskSpec], Sequence[tuple[int, int]]] | None = None,
     seed_replicates: Sequence[int] = (0,),
     study: dict | None = None,
+    pipelines: Mapping[str, dict] | None = None,
     study_name: str = "",
     test_sample: SampledTest | None = None,
     on_demand_above_s: float | None = None,
@@ -74,6 +75,8 @@ def plan(
         seed_replicates: 0 is the leaderboard; other values are seed studies.
         study: Changes to the methods' settings, the same for every item: a pipeline element name to the element
             that replaces the method's, to its reference, or to ``None`` for a stage switched off.
+        pipelines: Per method, the elements the arena replaces in its settings, in the form of ``study``: the
+            arena's own choice for the method, so a plan with them alone is no study. ``study`` goes on top.
         study_name: The name of the study the items belong to; empty for the leaderboard. A plan with ``study``, with
             ``test_sample`` or with a seed replicate other than 0 is a study and needs one: every item and its
             record state the name, and the results are stored under it, beside the leaderboard results of the method.
@@ -119,7 +122,6 @@ def plan(
             "A plan samples the test side or has a seed replicate other than 0, not both: the sample is drawn "
             "with the data seed, which another replicate changes."
         )
-    study = stored_study(study)
     sampled = None if test_sample is None else test_sample.to_dict()
     specs = {spec.name: spec for spec in get_release(release, store=store).tasks()}
     unknown = sorted(set(datasets or ()) - set(specs))
@@ -128,6 +130,7 @@ def plan(
     items = []
     for method in methods:
         system = method_entry(method).kind == "system"
+        changes = stored_study({**(pipelines or {}).get(method, {}), **(study or {})})
         for name in datasets or sorted(specs):
             spec = specs[name]
             budget = policy.budget(spec, system=system)
@@ -146,7 +149,7 @@ def plan(
                     budget,
                     replicate,
                     preemptible,
-                    study,
+                    changes,
                     certificate=key,
                     study_name=study_name,
                     machine=machine,

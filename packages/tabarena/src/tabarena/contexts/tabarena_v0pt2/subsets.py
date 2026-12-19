@@ -44,7 +44,8 @@ class Subset:
 
 SUBSETS: dict[str, Subset] = {
     "full": Subset("full"),
-    "pilot": Subset("pilot", splits=_first_split, published=False),
+    "lite": Subset("lite", splits=_first_split, published=False),
 }
-"""``full`` is every split of every task and the reference until a default subset is chosen. ``pilot`` is the first
-split of every task: for the pilot and the budget values, and its numbers are never published."""
+"""``full`` is every split of every task and the reference until a default subset is chosen. ``lite`` is the first
+split of every task, as TabArena-Lite was in v0.1: for the pilot and the budget values, and its numbers are
+not published yet."""

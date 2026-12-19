@@ -118,7 +118,7 @@ STUDY_PLANS: dict[str, StudyPlan] = {
                 system_multiple=1.0,
                 large_above_cells=None,
             ),
-            subset="pilot",
+            subset="lite",
             configs=1,
             test_sample=SampledTest(max_rows=SMOKE_ROWS, max_cells=SMOKE_CELLS, min_rows=SMOKE_MIN_ROWS),
         ),
