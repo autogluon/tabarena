@@ -15,13 +15,8 @@ from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorch
 from scipy.sparse.linalg import ArpackError
 from sklearn.decomposition import TruncatedSVD
 
-from tabarena.models._fallbacks import MAX_COLS, ColumnCapMixin, ladder, row_cap
-from tabarena.utils.wrapper_utils import (
-    import_many_class_classifier,
-    rows_within_budget,
-    stratified_row_subsample,
-    univariate_top_columns,
-)
+from tabarena.models._fallbacks import MAX_COLS, ladder, row_cap
+from tabarena.utils.wrapper_utils import import_many_class_classifier, rows_within_budget, stratified_row_subsample
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +246,7 @@ class _LimiX2SklearnWrapper:
         return self
 
 
-class LimiX2Model(ColumnCapMixin, AbstractTorchModel):
+class LimiX2Model(AbstractTorchModel):
     """LimiX-2 TabArena integration.
 
     A stored in-context training table above ``LIMIX2_MAX_CELLS`` cells is cut to ``LIMIX2_MAX_COLS`` columns
@@ -259,7 +254,7 @@ class LimiX2Model(ColumnCapMixin, AbstractTorchModel):
     such a fit scores the query rows in fixed batches (:mod:`tabarena.utils.wrapper_utils`): LimiX has no cap
     of its own and, on tables of that size, spent hours per fold in its smaller-batch fallback before
     AutoGluon's fold scheduler gave up. The ``max_cells`` and ``max_rows`` hyperparameters override the defaults
-    (``max_cells=None`` disables the cap). ``max_cols`` is the shared column cap (:class:`ColumnCapMixin`), and
+    (``max_cells=None`` disables the cap). ``ag.keep_top_features`` is AutoGluon's column cap (``MAX_COLS``), and
     ``max_members`` keeps at most that many of the packaged members.
 
     LimiX-2 is Stable AI's 400M-parameter tabular foundation model, a Contextual Mechanism Network
@@ -357,7 +352,6 @@ class LimiX2Model(ColumnCapMixin, AbstractTorchModel):
         super().__init__(**kwargs)
         self._X_train: pd.DataFrame | None = None
         self._y_train: np.ndarray | None = None
-        self._keep_cols: list | None = None  # the kept columns; ColumnCapMixin applies them to every later frame
         self._use_many_class = False  # True when ManyClassClassifier (ECOC) is active
 
     def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
@@ -423,10 +417,13 @@ class LimiX2Model(ColumnCapMixin, AbstractTorchModel):
         n_rows, n_cols = self._X_train.shape
         if max_cells is not None and n_rows * n_cols > max_cells:
             if n_cols > LIMIX2_MAX_COLS:
-                self._keep_cols = univariate_top_columns(
+                from autogluon.core.utils.data_reduction import top_features_by_f_score
+
+                # AutoGluon keeps these for every later frame, as for its own ``ag.keep_top_features``
+                self._kept_features = top_features_by_f_score(
                     self._X_train, self._y_train, LIMIX2_MAX_COLS, classification=classification
                 )
-                self._X_train = self._X_train[self._keep_cols]
+                self._X_train = self._X_train[self._kept_features]
             n_keep = rows_within_budget(n_rows, self._X_train.shape[1], max_cells)
             if max_rows is not None:
                 n_keep = min(n_keep, max_rows)
@@ -503,7 +500,7 @@ class LimiX2Model(ColumnCapMixin, AbstractTorchModel):
         """One in-context pass over the stored training table and the query rows (LimiX has no
         sklearn fit API). The regression decoder can return a tensor; both come back as float32.
         """
-        X_test = self.preprocess(X, **kwargs)  # with the kept columns (ColumnCapMixin)
+        X_test = self.preprocess(X, **kwargs)  # with the kept columns
         if self._use_many_class:
             # ManyClassClassifier (ECOC) exposes its own predict_proba, which internally
             # dispatches to each sub-estimator's predict_proba (i.e.

@@ -10,7 +10,6 @@ from tabarena.models._fallbacks import (
     MAX_COLS,
     SEQUENTIAL_FOLDS,
     CapsMixin,
-    ColumnCapMixin,
     GpuFoldsMixin,
     ladder,
     row_cap,
@@ -31,11 +30,7 @@ class _Records(AbstractModel):
         return np.full(len(X), self.model)
 
 
-class _Capped(ColumnCapMixin, _Records):
-    pass
-
-
-class _OnCard(ColumnCapMixin, GpuFoldsMixin, _Records):
+class _OnCard(GpuFoldsMixin, _Records):
     """A GPU model whose host estimate counts its tensors: 1,000 bytes per cell."""
 
     @classmethod
@@ -59,41 +54,15 @@ def _data(n_rows: int = 200, n_cols: int = 12) -> tuple[pd.DataFrame, pd.Series]
     return X, y
 
 
-def test_a_capped_fit_keeps_the_columns_of_the_highest_f_score_for_fit_and_predict(tmp_path):
+def test_the_column_cap_of_a_step_is_autogluons_and_the_library_never_gets_it(tmp_path):
     X, y = _data()
-    model = _Capped(path=str(tmp_path), name="capped", problem_type="regression", hyperparameters={MAX_COLS: 3})
+    model = _Records(path=str(tmp_path), name="capped", problem_type="regression", hyperparameters={MAX_COLS: 3})
 
     model.fit(X=X, y=y)
     model.predict(X)
 
     assert model.fit_columns == ["c3", "c7", "c10"] == model.predict_columns
-    assert MAX_COLS not in model.fit_params  # the library never gets the cap
-
-
-def test_a_fit_without_the_cap_or_on_a_narrow_table_keeps_every_column(tmp_path):
-    X, y = _data()
-    for hyperparameters in ({}, {MAX_COLS: 20}):
-        model = _Capped(path=str(tmp_path), name="plain", problem_type="regression", hyperparameters=hyperparameters)
-        model.fit(X=X, y=y)
-        model.predict(X)
-        assert model.fit_columns == list(X.columns) == model.predict_columns
-
-
-def test_the_memory_estimate_counts_the_kept_columns(tmp_path):
-    X, y = _data(n_cols=40)
-    capped = _Capped(path=str(tmp_path), name="c", problem_type="regression", hyperparameters={MAX_COLS: 4})
-    plain = _Capped(path=str(tmp_path), name="p", problem_type="regression", hyperparameters={})
-    for model in (capped, plain):
-        model.initialize(X=X, y=y)
-
-    assert capped.estimate_memory_usage(X=X) < plain.estimate_memory_usage(X=X)
-
-
-def test_the_feature_metadata_names_the_kept_columns_after_a_capped_fit(tmp_path):
-    X, y = _data()
-    model = _Capped(path=str(tmp_path), name="capped", problem_type="regression", hyperparameters={MAX_COLS: 3})
-    model.fit(X=X, y=y)
-    assert model._feature_metadata.get_features() == ["c3", "c7", "c10"]
+    assert MAX_COLS not in model.fit_params
 
 
 def test_the_gpu_estimate_of_a_model_on_the_card_counts_the_kept_columns_and_never_skips_a_fit(tmp_path):

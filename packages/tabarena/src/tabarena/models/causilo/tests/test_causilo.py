@@ -16,6 +16,7 @@ pytest.importorskip("causilo")
 
 from tabarena.method.settings import class_settings, fallback_config
 from tabarena.models import _weights as registry
+from tabarena.models._fallbacks import MAX_COLS, SUBSAMPLE_CELLS
 from tabarena.models.causilo.model import Causilo15Model, CausiloModel, CausiloModelBase
 
 
@@ -183,8 +184,8 @@ def test_category_labels_survive_another_dtype_at_predict(tmp_path):
 def test_a_fit_is_native_by_default(cls, tmp_path, binary_table):
     X, y = binary_table
     model = _fit(cls, tmp_path, "defaults", X, y, "binary")
-    assert (model.params["max_cols"], model.params["max_cells"]) == (None, None)
-    assert model.get_info()["size_caps"] == {"rows": [96, 96], "features": [4, 4]}
+    assert model._kept_features is None
+    assert (model.params_aux.get("keep_top_features"), model.params_aux.get("subsample_cells")) == (None, None)
 
 
 @pytest.mark.parametrize(
@@ -201,8 +202,8 @@ def test_each_fallback_step_tightens_the_caps(cls, steps):
     for level, (max_cols, max_cells) in enumerate(steps, start=1):
         assert fallback_config(settings, config, level) == {
             "n_estimators": 2,
-            "max_cols": max_cols,
-            "max_cells": max_cells,
+            MAX_COLS: max_cols,
+            SUBSAMPLE_CELLS: max_cells,
         }
     with pytest.raises(ValueError):
         fallback_config(settings, config, len(steps) + 1)
@@ -213,18 +214,17 @@ def test_a_fallback_step_reaches_the_fit(cls, tmp_path):
     rng = np.random.default_rng(7)
     X = pd.DataFrame(rng.normal(size=(200, 8)), columns=[f"x{i}" for i in range(8)])
     y = pd.Series((X["x1"] > 0).astype(int))
-    step = {"max_cols": 3, "max_cells": 300}  # the shape of a step, scaled to a toy table
+    step = {MAX_COLS: 3, SUBSAMPLE_CELLS: 300}  # the shape of a step, scaled to a toy table
     model = _fit(cls, tmp_path, "step", X, y, "binary", n_estimators=1, **step)
-    assert model.get_info()["size_caps"] == {"rows": [200, 100], "features": [8, 3]}
-    assert "x1" in model._keep_cols
+    assert len(model._features) == 3 and "x1" in model._kept_features
     assert len(model.predict_proba(X)) == 200  # every query row is predicted
 
 
 @pytest.mark.parametrize("cls", [CausiloModel, Causilo15Model])
 def test_a_table_within_the_caps_fits_as_without_caps(cls, tmp_path, binary_table):
     X, y = binary_table
-    capped = _fit(cls, tmp_path, "capped", X, y, "binary")
-    uncapped = _fit(cls, tmp_path, "uncapped", X, y, "binary", max_cols=None, max_cells=None)
+    capped = _fit(cls, tmp_path, "capped", X, y, "binary", **{MAX_COLS: 100, SUBSAMPLE_CELLS: 10**9})
+    uncapped = _fit(cls, tmp_path, "uncapped", X, y, "binary")
     np.testing.assert_array_equal(capped.predict_proba(X), uncapped.predict_proba(X))
 
 
@@ -233,9 +233,8 @@ def test_a_wide_table_keeps_the_columns_that_carry_the_label(cls, tmp_path):
     rng = np.random.default_rng(5)
     X = pd.DataFrame(rng.normal(size=(120, 30)), columns=[f"x{i}" for i in range(30)])
     y = pd.Series(X["x3"] + 0.5 * X["x17"] + rng.normal(scale=0.1, size=120))
-    model = _fit(cls, tmp_path, "wide", X, y, "regression", max_cols=2)
-    assert model._keep_cols == ["x3", "x17"]
-    assert model.get_info()["size_caps"] == {"rows": [120, 120], "features": [30, 2]}
+    model = _fit(cls, tmp_path, "wide", X, y, "regression", **{MAX_COLS: 2})
+    assert model._kept_features == ["x3", "x17"]
     expected = model.predict(X)  # predict takes every column and reads the kept ones
     np.testing.assert_array_equal(
         model.predict(X[["x17", "x3"] + [f"x{i}" for i in range(30) if i not in (3, 17)]]), expected
@@ -248,7 +247,6 @@ def test_a_table_above_the_cell_cap_keeps_a_stratified_sample_of_rows(cls, tmp_p
     rng = np.random.default_rng(6)
     X = pd.DataFrame(rng.normal(size=(400, 3)), columns=list("abc"))
     y = pd.Series(np.where(rng.random(400) < 0.1, 2, (X["a"] > 0).astype(int)))
-    model = _fit(cls, tmp_path, "rows", X, y, "multiclass", num_classes=3, max_cells=300)
-    assert model.get_info()["size_caps"] == {"rows": [400, 100], "features": [3, 3]}
+    model = _fit(cls, tmp_path, "rows", X, y, "multiclass", num_classes=3, **{SUBSAMPLE_CELLS: 300})
     assert set(model.model.classes_) == {0, 1, 2}  # every class stays in the sample
     assert model.predict_proba(X).shape == (400, 3)  # every query row is predicted

@@ -367,7 +367,7 @@
      "autogluon.tabular": "1.6.4.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "7b4b118930d87c20",
+    "fingerprint": "f1235b7f69c4cdb9",
     "frozen": {
      "configs": {
       "count": 25,
@@ -497,17 +497,17 @@
       "can_refit_full": true,
       "fallbacks": [
        {
+        "ag.keep_top_features": 5000,
         "caps": {
          "interactions": 500
         },
-        "max_cols": 5000,
         "set.parallel_folds": false
        },
        {
+        "ag.keep_top_features": 1000,
         "caps": {
          "interactions": 500
         },
-        "max_cols": 1000,
         "pipe.sampler": {
          "id": "stratified_subsample",
          "params": {
@@ -521,10 +521,10 @@
         "set.parallel_folds": false
        },
        {
+        "ag.keep_top_features": 1000,
         "caps": {
          "interactions": 500
         },
-        "max_cols": 1000,
         "pipe.sampler": {
          "id": "stratified_subsample",
          "params": {
@@ -559,7 +559,7 @@
      }
     },
     "frozen_on": "2026-12-18",
-    "note": "The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows.",
+    "note": "The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns.",
     "version": "3"
    }
   ]

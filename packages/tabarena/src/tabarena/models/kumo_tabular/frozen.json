@@ -196,7 +196,7 @@
      "autogluon.tabular": "1.6.4.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "3430a169c213531f",
+    "fingerprint": "fde9f1b01f0ba236",
     "frozen": {
      "configs": {
       "count": 2,
@@ -334,16 +334,16 @@
         "num_estimators": 8
        },
        {
-        "max_cols": 1000,
+        "ag.keep_top_features": 1000,
         "num_estimators": 8
        },
        {
-        "max_cols": 1000,
+        "ag.keep_top_features": 1000,
         "max_context_size": 100000,
         "num_estimators": 8
        },
        {
-        "max_cols": 500,
+        "ag.keep_top_features": 500,
         "max_context_size": 50000,
         "num_estimators": 8
        }
@@ -384,7 +384,7 @@
      }
     },
     "frozen_on": "2026-12-18",
-    "note": "The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache.",
+    "note": "The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns.",
     "version": "2"
    }
   ]
@@ -592,7 +592,7 @@
      "autogluon.tabular": "1.6.4.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "783402a851dd4d7b",
+    "fingerprint": "fb6ac7dc4cf0b42c",
     "frozen": {
      "configs": {
       "count": 2,
@@ -736,16 +736,16 @@
         "num_estimators": 4
        },
        {
-        "max_cols": 1000,
+        "ag.keep_top_features": 1000,
         "num_estimators": 4
        },
        {
-        "max_cols": 1000,
+        "ag.keep_top_features": 1000,
         "max_context_size": 100000,
         "num_estimators": 4
        },
        {
-        "max_cols": 500,
+        "ag.keep_top_features": 500,
         "max_context_size": 50000,
         "num_estimators": 4
        }
@@ -786,7 +786,7 @@
      }
     },
     "frozen_on": "2026-12-18",
-    "note": "The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache.",
+    "note": "The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns.",
     "version": "2"
    }
   ]
@@ -994,7 +994,7 @@
      "autogluon.tabular": "1.6.4.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "843a8d316d160416",
+    "fingerprint": "c64900bbf792c38d",
     "frozen": {
      "configs": {
       "count": 2,
@@ -1138,16 +1138,16 @@
         "num_estimators": 4
        },
        {
-        "max_cols": 1000,
+        "ag.keep_top_features": 1000,
         "num_estimators": 4
        },
        {
-        "max_cols": 1000,
+        "ag.keep_top_features": 1000,
         "max_context_size": 100000,
         "num_estimators": 4
        },
        {
-        "max_cols": 500,
+        "ag.keep_top_features": 500,
         "max_context_size": 50000,
         "num_estimators": 4
        }
@@ -1188,7 +1188,7 @@
      }
     },
     "frozen_on": "2026-12-18",
-    "note": "The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache.",
+    "note": "The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns.",
     "version": "2"
    }
   ]

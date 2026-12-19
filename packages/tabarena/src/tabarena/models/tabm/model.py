@@ -14,14 +14,14 @@ from typing import ClassVar
 import pandas as pd
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, GpuFoldsMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, GpuFoldsMixin, ladder, row_cap
 
 from ._internal.tabm_utils import get_tabm_auto_batch_size
 
 logger = logging.getLogger(__name__)
 
 
-class TabMModel(ColumnCapMixin, GpuFoldsMixin, AbstractTorchModel):
+class TabMModel(GpuFoldsMixin, AbstractTorchModel):
     """TabM is an efficient ensemble of MLPs that is trained simultaneously with mostly shared parameters.
 
     TabM is one of the top performing methods overall on TabArena-v0.1: https://tabarena.ai

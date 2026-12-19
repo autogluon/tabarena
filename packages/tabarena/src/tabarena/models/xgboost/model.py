@@ -3,7 +3,7 @@
 XGBoost's ``hist`` method keeps gradient histograms of every column per node, about 0.29 GB per 1,000 columns at
 depth 6 and 256 bins (measured on 506 rows, XGBoost 3.4.1): gse40279_methylation_age, 506 rows x 473,035 columns,
 needs about 136 GB, and AutoGluon's memory check (155 GB estimated) stopped the fit on a 128 GB host. A fit runs on
-all columns; the fallback steps cap them (``max_cols``, :class:`~tabarena.models._fallbacks.ColumnCapMixin`).
+all columns; the fallback steps cap them (``ag.keep_top_features``, AutoGluon's column cap).
 """
 
 from __future__ import annotations
@@ -12,11 +12,11 @@ from typing import ClassVar
 
 from autogluon.tabular.models import XGBoostModel as _AutoGluonXGBoostModel
 
-from tabarena.models._fallbacks import CAPS, MAX_COLS, SEQUENTIAL_FOLDS, CapsMixin, ColumnCapMixin, ladder, row_cap
+from tabarena.models._fallbacks import CAPS, MAX_COLS, SEQUENTIAL_FOLDS, CapsMixin, ladder, row_cap
 
 
-class XGBoostModel(ColumnCapMixin, CapsMixin, _AutoGluonXGBoostModel):
-    """AutoGluon's ``XGBoostModel``; with ``max_cols`` set, a wider table is fitted on its columns of highest F-score."""
+class XGBoostModel(CapsMixin, _AutoGluonXGBoostModel):
+    """AutoGluon's ``XGBoostModel`` with the fallback steps of TabArena."""
 
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
     #: every dataset, all rows first. Every step fits the folds one after the other (one copy of the data in

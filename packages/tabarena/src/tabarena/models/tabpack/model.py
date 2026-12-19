@@ -11,7 +11,7 @@ import pandas as pd
 from autogluon.core.utils.exceptions import TimeLimitExceeded
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, ColumnCapMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ def _drop_training_checkpoints(estimator) -> None:
     estimator.tabpack_._checkpoints.state_dicts.clear()
 
 
-class TabPackModel(ColumnCapMixin, AbstractTorchModel):
+class TabPackModel(AbstractTorchModel):
     """TabPack trains many MLPs with different hyperparameters in parallel and ensembles them greedily.
 
     One fit samples 64 MLPs (per-member depth, dropout, embedding and optimizer hyperparameters),

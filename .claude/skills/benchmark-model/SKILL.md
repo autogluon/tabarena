@@ -536,13 +536,15 @@ Order the steps so every config keeps as much of the data as it can, from the le
    unless the class reads it as a number (`_cap_value`: EBM reads `interactions="3x"` as 3 pairs per feature).
    Configs that ran within the limits keep their values, so the step changes only the expensive configs and
    every config still fits on all rows.
-3. Cap the columns (`ColumnCapMixin`, `max_cols`), engaged only on tables wider than the cap.
+3. Cap the columns (`MAX_COLS`, AutoGluon's `ag.keep_top_features`), engaged only on tables wider than the cap.
 4. Subsample the rows (`row_cap(max_rows, max_cells)`), the last step. A table too large for the host at any
    setting (numerai_v5_2_1m, 1M rows x 2,377 columns) is subsampled; the method has to become more efficient
    to fit it whole. Data Foundry's draw for the row budget stays the first reduction either way. A model that
    subsamples per estimator itself (Kumo-Tabular draws a context per member) keeps its own subsampling in its
-   steps, with a smaller fixed size per step, since members that read different rows use more of the data;
-   every other model gets `row_cap`, which keeps whole groups and the newest rows of a temporal task.
+   steps, with a smaller fixed size per step, since members that read different rows use more of the data. A
+   model that fits a context per fit (Causilo) takes `SUBSAMPLE_CELLS`, AutoGluon's `ag.subsample_cells`, drawn
+   in each fold's fit (whole groups when the bag has them, else each class's share). Every other model gets
+   `row_cap`, one sample before the inner folds that keeps whole groups and the newest rows of a temporal task.
 
 A cap is a fallback step only, never a change to the search space or to the first attempt: it engages after
 an attempt failed, and the failed configs show which hyperparameter to cap. Take the cap from a quick
@@ -581,8 +583,8 @@ Which reduction suits which failure:
 - out of memory or time in fit on many rows: subsample the rows (the model's own cap as a fallback step, or
   the benchmark's sampler below), engaged only above the shape that failed. A fallback step sets the sampler
   with `row_cap(max_rows, max_cells)` from `tabarena.models._fallbacks` (its `pipe.sampler` key).
-- out of memory on many columns: a column cap in that model only (`ColumnCapMixin` from the same module gives
-  a model the `max_cols` hyperparameter, which keeps the columns of highest F-score on the fit's train rows). No model states `max_features` (or
+- out of memory on many columns: a column cap in that model only (`MAX_COLS` from the same module is
+  AutoGluon's `ag.keep_top_features`, which keeps the columns of highest F-score on the fit's train rows). No model states `max_features` (or
   `max_cells`) unless it failed without one. A limit only skips tasks, and the limits taken over from
   stock AutoGluon or from earlier declarations were not measured for this benchmark.
 - a crash on a dtype (`pandas.NA` in scikit-learn, `uint32` in torch): a general rule in the feature steps

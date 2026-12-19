@@ -232,12 +232,12 @@ def test_a_smaller_context_is_drawn_per_member_in_both_paths(tmp_path):
             hyperparameters={
                 "num_estimators": 2,
                 "max_context_size": 150,
-                "max_cols": 3,
+                "ag.keep_top_features": 3,
                 "cache_context": cache_context,
             },
         )
         model.fit(X=X.iloc[:250], y=y.iloc[:250], num_gpus=0)
-        assert model._context_subsampled and len(model._keep_cols) == 3  # the cached path too
+        assert model._context_subsampled and len(model._kept_features) == 3  # the cached path too
         model.save()
         predictions[cache_context] = kumo.KumoTabularSmallModel.load(model.path).predict_proba(X.iloc[250:])
 

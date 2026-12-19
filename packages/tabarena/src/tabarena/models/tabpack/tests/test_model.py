@@ -198,7 +198,7 @@ def test_a_column_cap_that_drops_a_categorical_feature_fits_on_the_kept_columns(
     y = pd.Series((X["num"] > 0).astype(int))
     X_val = _frame(100, seed=1)
     y_val = pd.Series((X_val["num"] > 0).astype(int))
-    hps = {"n_models": 2, "max_epochs": 1, "max_total_categories": 30, "max_cols": 1}
+    hps = {"n_models": 2, "max_epochs": 1, "max_total_categories": 30, "ag.keep_top_features": 1}
     model = _fit(tmp_path, X, y, "binary", "roc_auc", X_val=X_val, y_val=y_val, hyperparameters=hps)
 
     assert model._cat_features == [] and model._num_features == ["num"]

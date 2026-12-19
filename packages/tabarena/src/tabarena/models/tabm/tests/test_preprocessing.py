@@ -55,7 +55,7 @@ def test_a_column_cap_that_drops_a_bool_feature_fits_on_the_kept_columns(tmp_pat
         name="TabM",
         problem_type="binary",
         eval_metric=get_metric("roc_auc", "binary"),
-        hyperparameters={"max_cols": 1, "n_epochs": 1, "d_block": 32, "n_blocks": 1, "tabm_k": 2},
+        hyperparameters={"ag.keep_top_features": 1, "n_epochs": 1, "d_block": 32, "n_blocks": 1, "tabm_k": 2},
     )
     model.fit(
         X=X.iloc[:200],
@@ -77,7 +77,7 @@ def test_the_memory_estimate_is_also_the_gpu_estimate_that_places_the_folds(tmp_
 
     rng = np.random.default_rng(0)
     X = pd.DataFrame(rng.normal(size=(1_000, 50)), columns=[f"x{i}" for i in range(50)])
-    kwargs = {"X": X, "hyperparameters": {"max_cols": 10}, "problem_type": "regression", "num_classes": 1}
+    kwargs = {"X": X, "hyperparameters": {"ag.keep_top_features": 10}, "problem_type": "regression", "num_classes": 1}
     assert TabMModel.can_estimate_gpu_memory_usage_static()
     gpu = TabMModel.estimate_gpu_memory_usage_static(**kwargs)
     assert gpu == TabMModel.estimate_memory_usage_static(**kwargs)

@@ -6,11 +6,11 @@ from typing import ClassVar
 
 from autogluon.tabular.models import CatBoostModel as _AutoGluonCatBoostModel
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 
-class CatBoostModel(ColumnCapMixin, _AutoGluonCatBoostModel):
-    """AutoGluon's ``CatBoostModel``; with ``max_cols`` set, a wider table is fitted on its columns of highest F-score."""
+class CatBoostModel(_AutoGluonCatBoostModel):
+    """AutoGluon's ``CatBoostModel`` with the fallback steps of TabArena."""
 
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
     #: every dataset, all rows first. Every step fits the folds one after the other (one copy of the data in memory

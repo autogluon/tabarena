@@ -14,27 +14,24 @@ step it ran (``item.fallback``), and a new step is a new version of the method.
 takes them: :data:`SEQUENTIAL_FOLDS` fits the folds of a bag one after the other, so one copy of the data is in
 memory instead of one per fold (the last resort for a memory estimate that is still too low, see the
 benchmark-model skill); :class:`CapsMixin` gives a model the ``caps`` and ``floors`` hyperparameters, bounds that
-lower or raise only the configs past them; :class:`ColumnCapMixin` gives a model the ``max_cols`` hyperparameter,
-which fits a wider table on its columns of the highest univariate F-score; and :func:`row_cap` is a step's
-``pipe.sampler`` key, a sample of the train rows within Data Foundry's draw that keeps whole groups and the
-newest rows of a temporal task. :class:`GpuFoldsMixin` is no step: it gives a GPU model whose host estimate
+lower or raise only the configs past them; :data:`MAX_COLS` is AutoGluon's ``ag.keep_top_features``, which fits a
+wider table on its columns of the highest univariate F-score; and :func:`row_cap` is a step's ``pipe.sampler`` key,
+a sample of the train rows within Data Foundry's draw that keeps whole groups and the newest rows of a temporal
+task, drawn once before the inner folds. :class:`GpuFoldsMixin` is no step: it gives a GPU model whose host estimate
 counts its tensors on the card a GPU estimate, so its folds share the card without running out of it.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
-import numpy as np
-from autogluon.core.constants import BINARY, MULTICLASS
-
-from tabarena.utils.wrapper_utils import univariate_top_columns
-
-if TYPE_CHECKING:
-    import pandas as pd
-
-MAX_COLS = "max_cols"
-"""The hyperparameter that caps the columns; :class:`ColumnCapMixin` reads it and the library never sees it."""
+MAX_COLS = "ag.keep_top_features"
+"""The hyperparameter that caps the columns: AutoGluon keeps that many of the highest univariate F-score on the train
+rows of a fit, for every later frame too, and counts only them in its memory estimates."""
+SUBSAMPLE_CELLS = "ag.subsample_cells"
+"""The hyperparameter that fits a model on a sample of its train rows within that many cells (rows x kept columns),
+drawn by AutoGluon in each fit: whole groups when the bag gets them, else each class's share. For a model that samples
+its own context per fit; other models take :func:`row_cap`, one sample before the inner folds."""
 CAPS = "caps"
 """The hyperparameter of upper bounds on other hyperparameters (``{"max_depth": 7}``); :class:`CapsMixin` applies it."""
 FLOORS = "floors"
@@ -80,95 +77,6 @@ def ladder(*steps: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         out.append(merged)
         current = merged
     return tuple(out)
-
-
-class ColumnCapMixin:
-    """With ``max_cols`` set, a table wider than that is fitted on its ``max_cols`` columns of the highest F-score.
-
-    Put it first in the bases. It hooks AutoGluon's ``fit`` and ``_preprocess_align_features``, which the models
-    do not override, so it works the same under a model's own ``_fit`` and ``_preprocess``. The columns are picked
-    on the train rows of the fit (the frame with as many rows as the labels ``fit`` was given), after AutoGluon's
-    feature preprocessing, and every later frame the model preprocesses (validation rows, query rows) keeps them.
-    The feature metadata then names the kept columns only, so a model's ``_preprocess`` reads its column groups
-    from it as on a narrower table. The library never gets ``max_cols``, and the memory estimates (host and GPU,
-    instance and static) count the kept columns only, or AutoGluon's memory check would stop the fit the cap
-    makes possible.
-    """
-
-    def _max_cols(self) -> int | None:
-        return (getattr(self, "params", None) or {}).get(MAX_COLS)
-
-    def fit(self, **kwargs):
-        self._keep_cols, self._cols_before_cap = None, None
-        self._cap_y = kwargs.get("y")
-        try:
-            return super().fit(**kwargs)
-        finally:
-            self._cap_y = None
-
-    def _get_model_params(self, convert_search_spaces_to_default: bool = False) -> dict:
-        params = super()._get_model_params(convert_search_spaces_to_default=convert_search_spaces_to_default)
-        params.pop(MAX_COLS, None)
-        return params
-
-    def _preprocess_align_features(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
-        X = super()._preprocess_align_features(X, **kwargs)
-        max_cols, y = self._max_cols(), getattr(self, "_cap_y", None)
-        if getattr(self, "_keep_cols", None) is None and max_cols is not None and y is not None:
-            if X.shape[1] > max_cols and len(X) == len(y):
-                classification = self.problem_type in (BINARY, MULTICLASS)
-                self._keep_cols = univariate_top_columns(X, np.asarray(y), max_cols, classification=classification)
-                self._cols_before_cap = X.shape[1]
-                self._feature_metadata = self._feature_metadata.keep_features(self._keep_cols)
-        keep = getattr(self, "_keep_cols", None)
-        return X if keep is None else X[keep]
-
-    @property
-    def _features(self) -> list[str]:
-        """The columns the model fits on: the kept ones once the fit picked them (EBM names its features from it)."""
-        features, keep = super()._features, getattr(self, "_keep_cols", None)
-        if features is None or keep is None:
-            return features
-        kept = set(keep)
-        return [feature for feature in features if feature in kept]
-
-    def _on_kept_columns(self, estimate, X: pd.DataFrame, **kwargs):
-        """``estimate`` on the kept columns, or on as many columns as the cap keeps before the fit picked them."""
-        max_cols, keep = self._max_cols(), getattr(self, "_keep_cols", None)
-        if keep is not None:
-            return estimate(X=X[[c for c in keep if c in X.columns]], **kwargs)
-        if max_cols is None or X.shape[1] <= max_cols:
-            return estimate(X=X, **kwargs)
-        self._keep_cols = list(X.columns[:max_cols])  # the features a model names in its estimate (EBM) match X
-        try:
-            return estimate(X=X[self._keep_cols], **kwargs)
-        finally:
-            self._keep_cols = None
-
-    def _estimate_memory_usage(self, X: pd.DataFrame, **kwargs) -> int:
-        return self._on_kept_columns(super()._estimate_memory_usage, X, **kwargs)
-
-    def _estimate_gpu_memory_usage(self, X: pd.DataFrame, **kwargs) -> int | None:
-        return self._on_kept_columns(super()._estimate_gpu_memory_usage, X, **kwargs)
-
-    @classmethod
-    def estimate_memory_usage_static(cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs) -> int:
-        X, hyperparameters = _capped(X, hyperparameters)
-        return super().estimate_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
-
-    @classmethod
-    def estimate_gpu_memory_usage_static(cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs) -> int:
-        X, hyperparameters = _capped(X, hyperparameters)
-        return super().estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
-
-
-def _capped(X: pd.DataFrame, hyperparameters: dict | None) -> tuple[pd.DataFrame, dict]:
-    """``X`` cut to the count of columns ``max_cols`` keeps, and the hyperparameters without it, for a static estimate."""
-    hyperparameters = dict(hyperparameters or {})
-    max_cols = hyperparameters.pop(MAX_COLS, None)
-    if max_cols is not None and X.shape[1] > max_cols:
-        X = X.iloc[:, :max_cols]
-    return X, hyperparameters
 
 
 class GpuFoldsMixin:

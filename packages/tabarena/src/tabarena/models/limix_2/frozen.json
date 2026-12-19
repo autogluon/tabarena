@@ -190,7 +190,7 @@
      "autogluon.tabular": "1.6.4.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "db41d7195b4109fc",
+    "fingerprint": "9912ce2cd0638d43",
     "frozen": {
      "configs": {
       "count": 2,
@@ -320,9 +320,9 @@
       "can_refit_full": true,
       "fallbacks": [
        {
+        "ag.keep_top_features": 200,
         "ag.max_batch_size": 100000,
         "max_cells": null,
-        "max_cols": 200,
         "max_members": 16,
         "pipe.sampler": {
          "id": "stratified_subsample",
@@ -337,9 +337,9 @@
         "test_batch_mode": "fixed"
        },
        {
+        "ag.keep_top_features": 100,
         "ag.max_batch_size": 100000,
         "max_cells": null,
-        "max_cols": 100,
         "max_members": 8,
         "pipe.sampler": {
          "id": "stratified_subsample",
@@ -388,7 +388,7 @@
      }
     },
     "frozen_on": "2026-12-18",
-    "note": "The fallback steps draw the training rows with the pipeline's sampler, which keeps whole groups and the newest rows (at most 20,000 rows and 2M cells, at least 5,000 rows; then 10,000 rows and 1M cells, at least 2,500), keep 200 then 100 columns and 16 then 8 members, and score the query rows in parts of 100,000 rows. Fits are no longer sized from a model of the predict time.",
+    "note": "The fallback steps draw the training rows with the pipeline's sampler, which keeps whole groups and the newest rows (at most 20,000 rows and 2M cells, at least 5,000 rows; then 10,000 rows and 1M cells, at least 2,500), keep 200 then 100 columns and 16 then 8 members, and score the query rows in parts of 100,000 rows. Fits are no longer sized from a model of the predict time. Column cap: AutoGluon's ag.keep_top_features, same columns.",
     "version": "2"
    }
   ]

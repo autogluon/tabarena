@@ -53,7 +53,13 @@ dependencies = [
   # foundation-model wrappers import. The 1.6.4 release was cut from a branch without that API,
   # so it is excluded; the nightlies after it (1.6.5b) have it. A pin that names a pre-release
   # also lets pip consider the nightlies without `--pre`.
-  "autogluon.tabular>=1.6.4b20261109,!=1.6.4,<1.7",
+  # PINNED until LennartPurucker/autogluon#37 is merged: the fallback steps use its `ag.keep_top_features` and
+  # `ag.subsample_cells`. Back to the nightly range above (`autogluon.tabular>=1.6.4b20261109,!=1.6.4,<1.7`) on
+  # the first nightly that has them.
+  "autogluon.common @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=common",
+  "autogluon.features @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=features",
+  "autogluon.core @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=core",
+  "autogluon.tabular @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=tabular",
   # core's [ray] extra is exactly ray[default] at the range autogluon.core pins, so the
   # two cannot drift apart. (Not autogluon.tabular[ray]: that maps to core[all], which
   # additionally drags in raytune's hyperopt/stevedore/ray[tune].) autogluon.core is

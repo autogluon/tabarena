@@ -7,7 +7,7 @@ from autogluon.core.constants import BINARY, MULTICLASS, REGRESSION
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, ColumnCapMixin, ladder
+from tabarena.models._fallbacks import MAX_COLS, ladder
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -53,7 +53,7 @@ def _context_steps(members: int) -> tuple[dict, ...]:
 
     Fewer members is a cheaper model on the same rows: each member reads its own random sample of
     ``max_context_size`` training rows (:func:`context_subsample_index`), so 8 members of 200k rows still read every
-    row of a 1M-row task. A wider table then keeps its ``max_cols`` columns of the highest F-score, and last each
+    row of a 1M-row task. A wider table then keeps its ``ag.keep_top_features`` columns of the highest F-score, and last each
     member reads fewer rows. On the first TabArena-v0.2 trial (RTX PRO 6000, 96 GB card, 180 GB host) the
     largest context that passed held 3.18e9 cells (16 members x 200k x 995). The KV cache grows with the context rows, the
     members and, above 10 classes, the code tasks of ``ECOC``: force_2020 (11 classes) needs about 165 GB of host
@@ -90,7 +90,7 @@ def stack_member_contexts(x_context, y_context, context_index):
     return x_context[index].unflatten(0, context_index.shape), y_context[index].unflatten(0, context_index.shape)
 
 
-class KumoTabularModel(ColumnCapMixin, AbstractTorchModel):
+class KumoTabularModel(AbstractTorchModel):
     """Kumo Tabular: NVIDIA's pretrained in-context-learning tabular foundation model (large checkpoint).
 
     An interleaved row/column encoder (induced set attention across rows per feature group, then

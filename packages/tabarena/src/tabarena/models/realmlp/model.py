@@ -12,7 +12,7 @@ from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 from sklearn.impute import SimpleImputer
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ColumnCapMixin, GpuFoldsMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, GpuFoldsMixin, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ def set_logger_level(logger_name: str, level: int):
 
 
 # pip install pytabkit
-class RealMLPModel(ColumnCapMixin, GpuFoldsMixin, AbstractTorchModel):
+class RealMLPModel(GpuFoldsMixin, AbstractTorchModel):
     """RealMLP is an improved multilayer perception (MLP) model
     through a bag of tricks and better default hyperparameters.
 
@@ -40,7 +40,7 @@ class RealMLPModel(ColumnCapMixin, GpuFoldsMixin, AbstractTorchModel):
     Codebase: https://github.com/dholzmueller/pytabkit
     License: Apache-2.0
 
-    A fit runs on all columns; the fallback steps cap them (``max_cols``, :class:`ColumnCapMixin`). The memory
+    A fit runs on all columns; the fallback steps cap them (``ag.keep_top_features``). The memory
     estimate is pytabkit's estimate of the tensors on the card, so it also places the folds of a bag on the GPU
     (:class:`GpuFoldsMixin`).
     """
@@ -189,7 +189,7 @@ class RealMLPModel(ColumnCapMixin, GpuFoldsMixin, AbstractTorchModel):
         impute_bool = hyp.pop("impute_bool", True)
         name_categories = hyp.pop("name_categories", True)
 
-        n_features = min(X.shape[1], self._max_cols() or X.shape[1])  # the columns a column cap keeps
+        n_features = min(X.shape[1], self.params_aux.get("keep_top_features") or X.shape[1])  # the columns kept
         hyp = self._set_predict_batch_size(hyp=hyp, n_features=n_features)
         self._hp_override_large_features(hyp=hyp, n_features=n_features)
         self.model = model_cls(

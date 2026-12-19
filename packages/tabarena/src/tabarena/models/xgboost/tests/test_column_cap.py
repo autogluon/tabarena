@@ -29,7 +29,7 @@ def test_a_native_fit_is_autogluons_on_all_columns(tmp_path):
     ours, stock = _model(XGBoostModel, tmp_path / "a"), _model(AutoGluonXGBoostModel, tmp_path / "b")
     ours.fit(X=X, y=y)
     stock.fit(X=X, y=y)
-    assert ours._keep_cols is None
+    assert ours._kept_features is None
     np.testing.assert_allclose(ours.predict(X), stock.predict(X))
     estimate = XGBoostModel._estimate_memory_usage_static(X=X, hyperparameters={}, num_classes=1)
     assert estimate == AutoGluonXGBoostModel._estimate_memory_usage_static(X=X, hyperparameters={}, num_classes=1)
@@ -41,10 +41,10 @@ def test_the_fallback_steps_fit_the_folds_in_sequence_then_cap_the_depth_and_the
     assert build("XGBoost", 0).hyperparameters == {}
     assert build("XGBoost", 0).settings.parallel_folds
     assert fallback_steps("XGBoost") == 4
-    assert build("XGBoost", 0, fallback=1).hyperparameters == {"max_cols": 50_000}
+    assert build("XGBoost", 0, fallback=1).hyperparameters == {"ag.keep_top_features": 50_000}
     assert not build("XGBoost", 0, fallback=1).settings.parallel_folds
-    assert build("XGBoost", 0, fallback=2).hyperparameters == {"max_cols": 50_000, "caps": {"max_depth": 7}}
-    capped = {"max_cols": 25_000, "caps": {"max_depth": 7}}
+    assert build("XGBoost", 0, fallback=2).hyperparameters == {"ag.keep_top_features": 50_000, "caps": {"max_depth": 7}}
+    capped = {"ag.keep_top_features": 25_000, "caps": {"max_depth": 7}}
     assert build("XGBoost", 0, fallback=3).hyperparameters == capped  # and fewer rows, by the sampler
 
 
@@ -52,12 +52,12 @@ def test_a_capped_fit_keeps_the_columns_of_the_highest_f_score(tmp_path):
     from tabarena.models.xgboost.model import XGBoostModel
 
     X, y = _wide()
-    model = _model(XGBoostModel, tmp_path, max_cols=10)
+    model = _model(XGBoostModel, tmp_path, **{"ag.keep_top_features": 10})
     model.fit(X=X, y=y)
-    assert len(model._keep_cols) == 10 and {"c7", "c41"} <= set(model._keep_cols)
-    assert model._keep_cols == sorted(model._keep_cols, key=list(X.columns).index)  # in their order
-    assert model.params["max_cols"] == 10  # kept for the estimates, not given to XGBoost
-    assert "max_cols" not in model.model.get_params()
+    assert len(model._kept_features) == 10 and {"c7", "c41"} <= set(model._kept_features)
+    assert model._kept_features == sorted(model._kept_features, key=list(X.columns).index)  # in their order
+    assert model.params_aux["keep_top_features"] == 10  # AutoGluon's, not given to XGBoost
+    assert "keep_top_features" not in model.model.get_params()
     X_test, _ = _wide(seed=1)
     shuffled = X_test[X_test.columns[::-1]]  # the query rows are read by name
     np.testing.assert_allclose(model.predict(shuffled), model.predict(X_test))
@@ -68,6 +68,6 @@ def test_the_memory_estimate_counts_the_kept_columns():
 
     X, _ = _wide(cols=60)
     kwargs = {"problem_type": "regression", "num_classes": 1}
-    capped = XGBoostModel.estimate_memory_usage_static(X=X, hyperparameters={"max_cols": 10}, **kwargs)
+    capped = XGBoostModel.estimate_memory_usage_static(X=X, hyperparameters={"ag.keep_top_features": 10}, **kwargs)
     assert capped == XGBoostModel.estimate_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, **kwargs)
     assert capped < XGBoostModel.estimate_memory_usage_static(X=X, hyperparameters={}, **kwargs)

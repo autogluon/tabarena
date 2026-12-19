@@ -70,10 +70,10 @@ def test_a_fallback_step_takes_its_table_and_members_as_given(tmp_path, stub_fit
     from tabarena.models.limix_2.model import LimiX2Model, limix2_test_batch
 
     step = fallback_config(class_settings(LimiX2Model), {}, 1)
-    hyperparameters = {k: v for k, v in step.items() if not k.startswith(("pipe.", "ag."))}
+    hyperparameters = {k: v for k, v in step.items() if not k.startswith("pipe.") and k != "ag.max_batch_size"}
     model, built = stub_fit(tmp_path, shape=(40_000, 300), **hyperparameters)
     assert model._X_train.shape == (40_000, 200)  # 200 columns of the highest F-score, every row given
-    assert len(model._keep_cols) == 200
+    assert len(model._kept_features) == 200
     assert len(built["inference_config"]["pipelines"]) == 16
     assert built["hps"]["test_batch_mode"] == "fixed"
     assert built["hps"]["test_batch_size"] == limix2_test_batch(40_000, 200)
