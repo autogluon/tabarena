@@ -12,6 +12,7 @@ that has no default (a config that leaves one unset raises an error naming it).
 
 from __future__ import annotations
 
+from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     FEATURE_CACHE,
     RTX_PRO_6000,
@@ -36,11 +37,10 @@ from tabarena.pipeline import (
     TfidfText,
     Types,
 )
+from tabarena.run.seeds import Seeds
 
 NO_VALIDATION = Method(configs=1, validation=None)
 """The default config, fit once on all sampled rows."""
-FIVE_FOLDS = DefaultValidation(folds=5)
-"""5 inner folds of the default splitter."""
 
 
 class TabArenaV0pt2Alpha(RunConfig):
@@ -60,18 +60,34 @@ class TabArenaV0pt2Alpha(RunConfig):
         "Seldon-Mini": NO_VALIDATION,
         "LightPFN-2": NO_VALIDATION,
         "KNN": NO_VALIDATION,
-        "XGBoost": Method(configs=20, validation=FIVE_FOLDS),
-        "Linear": Method(configs=20, validation=FIVE_FOLDS),
-        "RandomForest": Method(configs=20, validation=FIVE_FOLDS),
-        "ExtraTrees": Method(configs=20, validation=FIVE_FOLDS),
-        "RealMLP": Method(configs=1, validation=FIVE_FOLDS),
-        "LightGBM": Method(configs=1, validation=FIVE_FOLDS),
-        "CatBoost": Method(configs=1, validation=FIVE_FOLDS),
-        "TabM": Method(configs=1, validation=FIVE_FOLDS),
-        "TabPack": Method(configs=1, validation=FIVE_FOLDS),
-        "EBM": Method(configs=1, validation=FIVE_FOLDS),
+        "XGBoost": Method(configs=20),
+        "Linear": Method(configs=20),
+        "RandomForest": Method(configs=20),
+        "ExtraTrees": Method(configs=20),
+        "RealMLP": Method(configs=1),
+        "LightGBM": Method(configs=1),
+        "CatBoost": Method(configs=1),
+        "TabM": Method(configs=1),
+        "TabPack": Method(configs=1),
+        "EBM": Method(configs=1),
     }
     seed_replicates = (0,)
+    # Seeds from the task's root seed (Data Foundry), each SeedSequence([root, replicate, repeat, fold]) for the
+    # data (inner folds, samplers) and with the config appended for the model; frozen, so only stated here.
+    seeds = Seeds.derive
+
+    # The inner validation of a roster method without its own: 5 folds, cut by the task's regime.
+    # IID: stratified k-fold on the target (k-fold on a regression).
+    # Grouped: group k-fold, whole groups per fold, stratified by a group's class where the outer split is.
+    # Temporal: blocked folds, contiguous blocks in time, without the outer gap around a validation block.
+    # Every regime keeps entities apart as the outer split does, leaves classes with fewer than 2 rows (or
+    # groups) out of validation, and repeats the 5 folds 5 times at or below 500 rows or groups (not in time).
+    validation = DefaultValidation(folds=5)
+
+    # Every model runs until its items pass, with its own fallback steps, and its pipeline elements may differ
+    # from the others' (its validation, the sampler of a row-capped step); both are how the code runs.
+    run_until_pass = True
+    per_model_pipeline = True
 
     # The default pipeline of a model. Every method's version freezes it, so it is stated here and changes in
     # tabarena.pipeline.DEFAULT_PIPELINE with new method versions. A system gets no feature steps and no
@@ -106,6 +122,9 @@ class TabArenaV0pt2Alpha(RunConfig):
     gpu_machine = RTX_PRO_6000
     on_demand_above_s = None  # every item on spot
     worker_hours = 24.0
+    # Spot USD per hour behind the cost axis (SkyPilot's GCP catalog of 2026-12-17, mean over zones):
+    # t2d-standard-16 0.361, t2d-standard-32 0.723, g4-standard-48 with its RTX PRO 6000 1.614.
+    prices = PRICES
 
     reference = ("XGBoost (default)",)
     anchor_elo = 1000
