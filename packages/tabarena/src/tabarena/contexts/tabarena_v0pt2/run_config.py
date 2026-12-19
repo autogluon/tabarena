@@ -8,12 +8,14 @@ is used. :class:`TimeLimits` holds the time limits alone.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
+from tabarena.contexts.tabarena_v0pt2.prices import PRICES, MachinePrice
 from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, NoValidation
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, BudgetPolicy
+from tabarena.run.seeds import Seeds
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,6 +40,8 @@ NOTSET: Any = _Marker("NOTSET")
 AS_METHOD: Any = _Marker("AS_METHOD")
 """A pipeline element the run keeps as the arena runs each method: the element the leaderboard's config gives
 the method, or else the one of the method's own settings."""
+VALIDATION: Any = _Marker("VALIDATION")
+"""The inner validation of a roster method that is the config's own (:attr:`RunConfig.validation`)."""
 SAME_AS_FIT = "fit"
 """A prediction limit equal to the item's fit limit."""
 
@@ -187,19 +191,26 @@ class Method:
     Args:
         configs: The configs the method runs, counted from its default. A method whose list is shorter runs its
             whole list.
-        validation: The inner validation of every fit: an element such as ``DefaultValidation(folds=5)``,
-            ``None`` for one fit on all sampled rows, or :data:`AS_METHOD`.
+        validation: The inner validation of every fit: :data:`VALIDATION` for the config's own
+            (:attr:`RunConfig.validation`), an element such as ``DefaultValidation(folds=5)``, ``None`` for one fit
+            on all sampled rows, or :data:`AS_METHOD`.
     """
 
     configs: int
-    validation: Any
+    validation: Any = VALIDATION
 
     def __post_init__(self) -> None:
         if self.configs < 1:
             raise ValueError(f"A method runs at least its default config, not {self.configs}.")
 
+    def resolved(self, validation: Any) -> Method:
+        """The method with :data:`VALIDATION` replaced by ``validation``, the config's own."""
+        return replace(self, validation=validation) if self.validation is VALIDATION else self
+
     def overrides(self) -> dict[str, Any]:
         """The pipeline elements of the method that the run replaces."""
+        if self.validation is VALIDATION:
+            raise ValueError("Resolve the config's validation first (Method.resolved).")
         if self.validation is AS_METHOD:
             return {}
         return {"validation": NoValidation() if self.validation is None else self.validation}
@@ -219,6 +230,26 @@ class RunConfig(TimeLimits):
     """The decision rule of every method: an element, ``None`` for none, or :data:`AS_METHOD`."""
     seed_replicates: ClassVar[tuple[int, ...]] = (0,)
     """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
+    seeds: ClassVar[Any] = Seeds.derive
+    """How the seeds of an item are derived from the root seed of its task, which Data Foundry ships
+    (``TaskSpec.seed``), each the top 30 bits of numpy's ``SeedSequence`` of: ``[root, replicate, repeat, fold]``
+    for the data seed (inner folds and seeded samplers, the same for every method and config on a split),
+    ``[root, replicate, repeat, fold, config]`` for the model seed, and ``[model seed, REFIT_KEY]`` for the refit.
+    A bag child gets the model seed plus its number where the method varies it, else the model seed. The rule is
+    frozen with a table of its values (``tests/tabarena/run/test_seeds_budget_work.py``), so a config states it and
+    chooses only :attr:`seed_replicates`."""
+    validation: ClassVar[Any] = NOTSET
+    """The inner validation of a roster method that states :data:`VALIDATION`, such as
+    ``DefaultValidation(folds=5)``: the folds follow the task's regime (``DefaultValidation.split``)."""
+    run_until_pass: ClassVar[bool] = True
+    """Every item runs until it passes: an attempt that runs out of memory or time runs again at the next fallback
+    step its model declares (``fallbacks``), and an item that still fails is fixed and run again, so the results
+    have no imputed cell. The workers and the triage always do this, so a config states it and cannot switch it
+    off; the steps and their order are in the benchmark-model skill, section "Fallback steps"."""
+    per_model_pipeline: ClassVar[bool] = True
+    """The pipeline elements may differ per model: the roster's inner validation, and the elements a model's
+    fallback steps change (``row_cap`` sets the sampler). Planning always allows this, so a config states it and
+    cannot switch it off, like :attr:`run_until_pass`."""
 
     # the default pipeline of a model, which every method's version freezes (a system has its own)
     sampler: ClassVar[Any] = DEFAULT_PIPELINE.sampler
@@ -241,6 +272,10 @@ class RunConfig(TimeLimits):
     """Items with a longer fit limit run on machines that are not preempted; ``None`` runs every item on spot."""
     worker_hours: ClassVar[float] = 24.0
     """The backend's limit on one worker's job."""
+    prices: ClassVar[Mapping[str, MachinePrice]] = PRICES
+    """The spot price of each machine type, behind the cost axis of the evaluation (``prices.PRICES``). The
+    evaluation reads them from ``tabarena.contexts.tabarena_v0pt2.prices``, so a config states them and a change
+    goes there."""
 
     # evaluation
     reference: ClassVar[tuple[str, ...]] = NOTSET
@@ -276,6 +311,18 @@ class RunConfig(TimeLimits):
         states it.
         """
         super().check()
+        fixed = {
+            "run_until_pass": (cls.run_until_pass, True),
+            "per_model_pipeline": (cls.per_model_pipeline, True),
+            "seeds": (cls.seeds, Seeds.derive),
+            "prices": (dict(cls.prices), PRICES),
+        }
+        unlike = sorted(name for name, (stated, actual) in fixed.items() if stated != actual)
+        if unlike:
+            raise ValueError(
+                f"{cls.__name__} states another {', '.join(unlike)} than the code runs with; these are stated, not "
+                "chosen (see each field)."
+            )
         stated = DEFAULT_PIPELINE.replace(
             sampler=cls.sampler, features=cls.features, weighting=cls.weighting, final=cls.final
         ).refs()
@@ -287,6 +334,12 @@ class RunConfig(TimeLimits):
                 "pipeline is frozen into the methods' versions, so change it in tabarena.pipeline.DEFAULT_PIPELINE "
                 "with new versions of the methods."
             )
+
+    @classmethod
+    def methods(cls) -> dict[str, Method]:
+        """The roster, with the config's validation in place of :data:`VALIDATION`."""
+        cls.check()
+        return {name: method.resolved(cls.validation) for name, method in cls.roster.items()}
 
     @classmethod
     def configs(cls) -> dict[str, int]:
@@ -308,7 +361,7 @@ class RunConfig(TimeLimits):
         A method the roster does not name gets those of every method.
         """
         cls.check()
-        own = cls.roster[method].overrides() if method in cls.roster else {}
+        own = cls.methods()[method].overrides() if method in cls.roster else {}
         return {**cls.pipeline(), **own}
 
     @classmethod
@@ -342,7 +395,7 @@ class RunConfig(TimeLimits):
         return RunSettings(
             name=cls.name,
             release=cls.release,
-            roster=dict(cls.roster),
+            roster=cls.methods(),
             subset=cls.subset,
             policy=cls.policy(),
             pipeline=cls.pipeline(),

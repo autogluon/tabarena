@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import (
@@ -11,6 +13,7 @@ from tabarena.contexts.tabarena_v0pt2 import (
     POLICY,
     RTX_PRO_6000,
     SAME_AS_FIT,
+    VALIDATION,
     Hardware,
     Method,
     RunConfig,
@@ -23,9 +26,11 @@ from tabarena.contexts.tabarena_v0pt2 import (
     hours,
 )
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
+from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.method import MethodEntry, register_method
 from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, DefaultValidation, NoValidation, TfidfText
 from tabarena.run import BudgetPolicy
+from tabarena.run.seeds import Seeds
 from tests.tabarena.run.helpers import ToySystem
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
 
@@ -109,7 +114,8 @@ def test_the_leaderboard_states_the_default_pipeline_of_a_model_and_cannot_chang
 
 
 def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
-    roster = TabArenaV0pt2Alpha.roster
+    roster = TabArenaV0pt2Alpha.methods()
+    assert TabArenaV0pt2Alpha.validation == DefaultValidation(folds=5)
     five = {name for name, method in roster.items() if method.validation == DefaultValidation(folds=5)}
     assert five == FIVE_FOLDS | {"EBM"}
     assert all(roster[name].validation is None for name in set(roster) - five)
@@ -124,7 +130,29 @@ def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
     assert TabArenaV0pt2Alpha.method_pipeline("Not-In-The-Roster") == {"calibration": None, "decision": None}
 
 
+def test_the_leaderboard_states_what_the_code_runs_with_and_cannot_change_it():
+    alpha = TabArenaV0pt2Alpha
+    assert (alpha.run_until_pass, alpha.per_model_pipeline, alpha.seeds) == (True, True, Seeds.derive)
+    assert alpha.prices["g4-standard-48"].usd_per_hour == PRICES["g4-standard-48"].usd_per_hour
+    changes = {
+        "run_until_pass": False,
+        "per_model_pipeline": False,
+        "seeds": staticmethod(lambda *args: None),
+        "prices": {**PRICES, "t2d-standard-16": dataclasses.replace(PRICES["t2d-standard-16"], usd_per_hour=0.1)},
+    }
+    for name, value in changes.items():
+        other = type("Other", (alpha,), {name: value})
+        with pytest.raises(ValueError, match=f"another {name} than the code runs with"):
+            other.check()
+
+
 def test_a_method_states_what_the_run_replaces():
+    assert Method(configs=1).validation is VALIDATION
+    assert Method(configs=1).resolved(DefaultValidation(folds=5)).overrides() == {
+        "validation": DefaultValidation(folds=5)
+    }
+    with pytest.raises(ValueError, match="Resolve the config's validation"):
+        Method(configs=1).overrides()
     assert Method(configs=1, validation=None).overrides() == {"validation": NoValidation()}
     assert Method(configs=2, validation=AS_METHOD).overrides() == {}
     with pytest.raises(ValueError, match="at least its default config"):
