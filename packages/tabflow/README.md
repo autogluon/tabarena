@@ -26,6 +26,14 @@ SkyPilot with `--ship`) starts with a build of torch without CUDA. A worker asks
 whatever its launch gave it. `launch` can be repeated: it adds workers, and they pick up whatever is
 left.
 
+Every machine of a launch with `--ship` reads the whole environment and mirror from the run store, which
+for a full run is about 120 GB. A machine on another continent than the bucket pays for that transfer each
+time it starts, again after each preemption. `--ship-copy us=gs://cache-us` (repeat it per continent: `us`,
+`eu`, `asia`) copies the shipped files once, bucket to bucket, into the run store's path below that root, and a
+machine reads the copy on its own continent, which it takes from its zone. A copy is read only once it is
+complete for this ship: the launch writes its marker after every other file. Without a copy on its continent a
+machine reads the run store. The copies keep the files of earlier ships, so delete them with the run store.
+
 `features` computes the feature cache entries a batch can read (the text, group-context, SMILES and spectrum
 steps) into the mirror, and `prepare --features` fetches the ones a cache holds. A worker computes a cached step
 that has no entry. `launch --require-features` fails the item instead, so every method of a run reads the same
