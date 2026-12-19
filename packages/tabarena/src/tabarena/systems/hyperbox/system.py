@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import time
 from typing import TYPE_CHECKING
 
 from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -13,7 +16,13 @@ if TYPE_CHECKING:
 
 
 class HyperboxSystemModel(ExternalSystemModel):
-    """TabArena system wrapper for ``hyperbox-gbdt`` (``HyperboxRegressor`` / ``HyperboxClassifier``)."""
+    """TabArena system wrapper for ``hyperbox-gbdt`` (``HyperboxRegressor`` / ``HyperboxClassifier``).
+
+    ``time_limit`` is best effort: hyperbox checks it between boosting rounds and chains. On every fold, the linear and
+    spline base fits, feature binning, and the first boosting round run to completion, so a short budget can be exceeded.
+    """
+
+    warmup_modules = ("hyperbox_gbdt",)
 
     def __init__(self, *, mode: str = "standard", n_folds: int = 8, **kwargs):
         super().__init__(**kwargs)
@@ -36,7 +45,7 @@ class HyperboxSystemModel(ExternalSystemModel):
         memory_limit: float | None,
         time_limit: float | None,
         random_state: int | None,
-    ) -> None:
+    ) -> HyperboxSystemModel:
         from hyperbox_gbdt import HyperboxClassifier, HyperboxRegressor, make_temporal_folds
 
         t0 = time.monotonic()
@@ -54,13 +63,19 @@ class HyperboxSystemModel(ExternalSystemModel):
                 groups = X[present[0]] if len(present) == 1 else X[present].astype(str).agg("_".join, axis=1)
                 self._drop_cols = present
                 X = X.drop(columns=present)
+            else:
+                missing = [col for col in group_cols if col not in X.columns]
+                logger.warning("Dropping group_on=%r; missing columns in X: %s", group_col, missing)
 
         time_col = getattr(validation_metadata, "time_on", None)
+        if groups is not None and isinstance(time_col, str) and time_col in X.columns:
+            logger.info("Ignoring time_on=%r because group_on=%r is active.", time_col, group_col)
         if groups is None and isinstance(time_col, str) and time_col in X.columns:
             y_arr = None if problem_type == "regression" else y.to_numpy()
             try:
                 folds = make_temporal_folds(X[time_col], n_folds=self.n_folds, y=y_arr)
-            except ValueError:
+            except ValueError as exc:
+                logger.warning("Falling back from temporal folds on %r: %s", time_col, exc)
                 folds = None
 
         if problem_type == "regression":
@@ -84,10 +99,14 @@ class HyperboxSystemModel(ExternalSystemModel):
         fit_time_limit = None
         if time_limit is not None:
             remaining = float(time_limit) - (time.monotonic() - t0)
-            fit_time_limit = max(1.0, 0.9 * remaining)
+            fit_time_limit = max(0.0, 0.9 * remaining)
 
         model.fit(X, y, groups=groups, folds=folds, time_limit=fit_time_limit)
+        for attr in ("oof_", "oof_covered_"):
+            if hasattr(model, attr):
+                delattr(model, attr)
         self._model = model
+        return self
 
     def _prepare_predict_X(self, X: pd.DataFrame) -> pd.DataFrame:
         if not self._drop_cols:
