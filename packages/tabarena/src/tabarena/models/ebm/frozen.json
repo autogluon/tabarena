@@ -156,9 +156,411 @@
       "weights": []
      }
     },
-    "frozen_on": "2026-12-18",
+    "frozen_on": "2026-12-17",
     "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
     "version": "1"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.4.dev0",
+     "autogluon.tabular": "1.6.4.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "217fcb6b68adb786",
+    "frozen": {
+     "configs": {
+      "count": 25,
+      "sha256": "ba7b92ac7c81c5de4ea2b9899936b58bb8dda280e02d84e095325289e8dcaa6a"
+     },
+     "default_config": {},
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fallbacks": [
+       {
+        "caps": {
+         "interactions": 500
+        },
+        "max_cols": 5000,
+        "set.parallel_folds": false
+       },
+       {
+        "caps": {
+         "interactions": 500
+        },
+        "max_cols": 1000,
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 250000000,
+          "max_rows": 250000,
+          "min_rows": 1
+         },
+         "version": 1
+        },
+        "set.parallel_folds": false
+       },
+       {
+        "caps": {
+         "interactions": 500
+        },
+        "max_cols": 1000,
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 100000000,
+          "max_rows": 100000,
+          "min_rows": 1
+         },
+         "version": 1
+        },
+        "set.parallel_folds": false
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": true,
+      "state_growth": "none",
+      "uses_sample_weight": true,
+      "weights": []
+     }
+    },
+    "frozen_on": "2026-12-17",
+    "note": "Fallback steps after a failure on memory or time: folds one after the other, interactions capped at 500 pairs, at most 5,000 then 1,000 columns, then a row sample.",
+    "version": "2"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.4.dev0",
+     "autogluon.tabular": "1.6.4.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "f1235b7f69c4cdb9",
+    "frozen": {
+     "configs": {
+      "count": 25,
+      "sha256": "ba7b92ac7c81c5de4ea2b9899936b58bb8dda280e02d84e095325289e8dcaa6a"
+     },
+     "default_config": {},
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fallbacks": [
+       {
+        "ag.keep_top_features": 5000,
+        "caps": {
+         "interactions": 500
+        },
+        "set.parallel_folds": false
+       },
+       {
+        "ag.keep_top_features": 1000,
+        "caps": {
+         "interactions": 500
+        },
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 250000000,
+          "max_rows": 250000,
+          "min_rows": 1
+         },
+         "version": 2
+        },
+        "set.parallel_folds": false
+       },
+       {
+        "ag.keep_top_features": 1000,
+        "caps": {
+         "interactions": 500
+        },
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 100000000,
+          "max_rows": 100000,
+          "min_rows": 1
+         },
+         "version": 2
+        },
+        "set.parallel_folds": false
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": true,
+      "state_growth": "none",
+      "uses_sample_weight": true,
+      "weights": []
+     }
+    },
+    "frozen_on": "2026-12-18",
+    "note": "The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns.",
+    "version": "3"
    }
   ]
  }

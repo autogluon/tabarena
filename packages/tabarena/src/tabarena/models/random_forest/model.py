@@ -28,6 +28,7 @@ import pickle
 import sys
 import time
 import warnings
+from typing import ClassVar
 
 import numpy as np
 from autogluon.common.utils.resource_utils import ResourceManager
@@ -36,6 +37,8 @@ from autogluon.core.utils.exceptions import NotEnoughMemoryError, TimeLimitExcee
 from autogluon.tabular.models import RFModel as _AutoGluonRFModel
 from joblib import effective_n_jobs
 from packaging.version import parse as parse_version
+
+from tabarena.models._fallbacks import CAPS, SEQUENTIAL_FOLDS, CapsMixin, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -113,10 +116,30 @@ def forest_oob_predictions(forest, X: np.ndarray, *, copy_max_bytes: int = OOB_C
     return oob_pred
 
 
-class ForestFixes:
+class ForestFixes(CapsMixin):
     """The fit and the out-of-bag predictions of a forest, for a subclass of AutoGluon's ``RFModel``, and the
     hyperparameter ``classification_criterion``.
     """
+
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset, all rows first. The trees are capped at 15,000 leaves already (AutoGluon's default), so the
+    #: memory goes to the copies of the data: step 1 fits the folds one after the other. Step 2 caps
+    #: ``max_features`` at 0.5: the split search, and with it the time, grows with the features a split looks at,
+    #: and the configs that ran past the 4 h limit on fugaku_hpc_job_failure_1m (1M rows) and papyrus_bioactivity
+    #: look at 0.88 to 0.95 of them, so the cap about halves their time. Steps 3 and 4 add a stratified sample of
+    #: at most 500,000 rows and 1B cells, then 250,000 rows and 250M cells (numerai_v5_2_1m, 2.4B cells).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        SEQUENTIAL_FOLDS,
+        {CAPS: {"max_features": 0.5}},
+        row_cap(500_000, 1_000_000_000),
+        row_cap(250_000, 250_000_000),
+    )
+
+    def _cap_default(self, name: str):
+        """scikit-learn's default of ``max_features``: all features on regression, the square root on classification."""
+        if name == "max_features":
+            return 1.0 if self.problem_type == REGRESSION else "sqrt"
+        return super()._cap_default(name)
 
     def _get_model_params(self, *args, **kwargs) -> dict:
         """The params of scikit-learn's forest: ``classification_criterion`` becomes ``criterion`` on classification."""

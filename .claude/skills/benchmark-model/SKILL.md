@@ -485,6 +485,111 @@ smoke run of TabArena-v0.2 is the example of what not to do: 39 failed items wer
 triage as `unfixable` by Claude, and two foundation models stood on top of a leaderboard with a third of
 their cells imputed. Every one of those failures had a fix:
 
+A fix belongs to the method, not to the run. It goes into the model's wrapper, its config or the settings
+its class states (`pipeline_elements`, a `MethodSettings` limit), is frozen as a version of the method
+(`python -P -m tabarena.method.history freeze <Method> --note ...`, with `--code-change` for a wrapper fix),
+recertified, and the items rerun from the triage (`status: fixed_in_version_N`, `rerun: affected`). A cap
+that the plan sets for single items (a study element or a limit on the failed items only) is no fix: the
+result would describe how the run was set up and not what the method is, and the next run of the method
+fails the same way. On a timeout or out of memory, reduce the compute so the model still gives its best,
+and take the least reduction that fits, measured on the failed shape.
+
+### Fallback steps
+
+Every item first runs the model as it is, on all its rows and columns. A reduction is a fallback step the
+model class states (`fallbacks`, a tuple of config changes, least reduction first): an attempt that failed
+on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in the workers and in a triage
+rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
+cell cap, a context size), so it leaves every table below that shape as it was.
+
+The steps write down what a practitioner does by hand when a model does not fit a table: try the same model
+with less and less compute until it fits, and change as little as possible on the way. A model that fits every
+table needs no steps, and a model with many steps is one that is hard to run, which is worth knowing. The
+benchmark states the steps once per model, instead of letting each run improvise, for three reasons: every
+dataset gets the same ladder (so a step is a property of the model and not of the datasets that failed), the
+record shows how far down a result went, and the next run of the model takes the same path. Write the steps
+with `ladder(...)` from `tabarena.models._fallbacks`, one argument per step stating only what it adds to the
+step before (`ladder(SEQUENTIAL_FOLDS, {CAPS: {"max_depth": 7}}, row_cap(250_000, 500_000_000))`), and put
+the measurement behind each step in the comment above `fallbacks`. A model whose later step drops a reduction
+of an earlier one (Kumo-Tabular fits without its KV cache first, then with a smaller cached context) states
+its steps whole.
+
+Order the steps so every config keeps as much of the data as it can, from the least reduction to the most:
+
+1. Fix the memory estimate, not the folds. AutoGluon's parallel fold strategy fits as many folds at once as
+   the estimates of the model and the data leave room for in host memory (and in GPU memory, for a model that
+   estimates it), down to one at a time. An item that runs out of memory with folds in parallel therefore means
+   the estimate is too low: fix it in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`),
+   measured against the record's peak memory. A GPU model without a GPU estimate gets every fold on one card;
+   when its host estimate already counts its tensors on the card (TabM, RealMLP), `GpuFoldsMixin` from
+   `tabarena.models._fallbacks` makes it the GPU estimate too, which only spreads the folds and never skips a
+   fit. Fitting the folds one after the other (`SEQUENTIAL_FOLDS`, the
+   config key `set.parallel_folds: False`) is a last resort for a new model: add it as a step only when the
+   estimate cannot be made right (the library's memory depends on something AutoGluon does not see, a bug in
+   the library, or a wrapper that overrides the fold strategy), and say which in the comment. The models of the
+   first trial of TabArena-v0.2 carry it as their first step from before this rule; their estimates get fixed
+   when one of them fails again.
+2. Cap the hyperparameters that make a config expensive (`CapsMixin`, the config keys `caps` and `floors`):
+   `{"caps": {"max_depth": 7}}` lowers a depth above 7 to 7 and leaves a smaller one as it is, `floors` raises
+   a value below the bound. A config that leaves the hyperparameter out is compared against the library's
+   default (`cap_defaults`, or `_cap_default` where it depends on the task). A string value is left alone
+   unless the class reads it as a number (`_cap_value`: EBM reads `interactions="3x"` as 3 pairs per feature).
+   Configs that ran within the limits keep their values, so the step changes only the expensive configs and
+   every config still fits on all rows.
+3. Cap the columns (`MAX_COLS`, AutoGluon's `ag.keep_top_features`), engaged only on tables wider than the cap.
+4. Subsample the rows (`row_cap(max_rows, max_cells)`), the last step. A table too large for the host at any
+   setting (numerai_v5_2_1m, 1M rows x 2,377 columns) is subsampled; the method has to become more efficient
+   to fit it whole. Data Foundry's draw for the row budget stays the first reduction either way. A model that
+   subsamples per estimator itself (Kumo-Tabular draws a context per member) keeps its own subsampling in its
+   steps, with a smaller fixed size per step, since members that read different rows use more of the data. A
+   model that fits a context per fit (Causilo) takes `SUBSAMPLE_CELLS`, AutoGluon's `ag.subsample_cells`, drawn
+   in each fold's fit (whole groups when the bag has them, else each class's share). Every other model gets
+   `row_cap`, one sample before the inner folds that keeps whole groups and the newest rows of a temporal task.
+
+A cap is a fallback step only, never a change to the search space or to the first attempt: it engages after
+an attempt failed, and the failed configs show which hyperparameter to cap. Take the cap from a quick
+estimate, not an exhaustive sweep: napkin math on what grows with the hyperparameter (the histograms of
+XGBoost grow with the nodes of a level, the split search of a forest with the features a split looks at) or
+a proxy fit on a synthetic table of the failed shape, and write the estimate in the comment above
+`fallbacks`. In the first trial of TabArena-v0.2 XGBoost caps `max_depth` at 7 (a proxy of 300,000 x 400 rows
+took 1.1 GB above the data at depth 10 and none at depth 7), RandomForest caps `max_features` at 0.5 and
+ExtraTrees at 0.25 (the configs past the time limit looked at 0.88 to 0.95 and 0.5 to 0.75 of the features),
+and EBM caps `interactions` at 500 pairs (its fold models held 42.8 GB at about 3,900 pairs and 20 classes).
+A failure after the fit, while the fitted models are held, needs a cap on what the model keeps, not on the data.
+
+How a run takes the steps. Every item runs until it passes; the leaderboard's config states this as
+`run_until_pass = True`, and the policy lives here, not in the config:
+
+- An attempt that runs out of memory or time runs again at the model's next step while the model has one
+  (`tabflow.worker.falls_back`); the steps do not count against the attempts.
+- A failure the method had no part in (`infra`, `preempted`) runs again up to `MAX_ATTEMPTS` (3) attempts in
+  all (`tabflow work --max-attempts`).
+- Anything else, and a failure past the last step, goes to triage (`tabflow triage`): fix it as a new step or
+  a wrapper fix, which is a new method version, and run the item again (`tabflow rerun`). A test run ends
+  with no imputed cell.
+- A step that changes only parallelism (`SEQUENTIAL_FOLDS`) does not make a fit faster, and the workers do not
+  skip it after a timeout. A triage rerun of a timeout can start at the next step that reduces compute; a
+  model that times out gets no such step as its next one.
+
+A limit is one rule for every dataset, never a change for the datasets that failed. Before the rerun of a
+new step is planned, list the items that passed without it and lie above the shape where the step engages
+(the shapes of the failed and the passed items, against the step's caps). Each such item either runs again
+with the step, or the step is made general enough that it does not change them, and the maintainer decides
+which, case by case. Report that list with the fix; leave the decision to the maintainer.
+Which reduction suits which failure:
+
+- out of memory at predict: predict the test rows in batches, or fix the wrapper's own batch estimate.
+  Neither touches the train rows, so the model is unchanged; prefer it to a subsample.
+- out of memory or time in fit on many rows: subsample the rows (the model's own cap as a fallback step, or
+  the benchmark's sampler below), engaged only above the shape that failed. A fallback step sets the sampler
+  with `row_cap(max_rows, max_cells)` from `tabarena.models._fallbacks` (its `pipe.sampler` key).
+- out of memory on many columns: a column cap in that model only (`MAX_COLS` from the same module is
+  AutoGluon's `ag.keep_top_features`, which keeps the columns of highest F-score on the fit's train rows). No model states `max_features` (or
+  `max_cells`) unless it failed without one. A limit only skips tasks, and the limits taken over from
+  stock AutoGluon or from earlier declarations were not measured for this benchmark.
+- a crash on a dtype (`pandas.NA` in scikit-learn, `uint32` in torch): a general rule in the feature steps
+  (`Types` hands numeric columns on in NumPy dtypes), never a cast for one dataset.
+
 | Failure | Fix |
 |---|---|
 | killed at the time limit on the large tasks | the model stops early enough inside its budget, or it subsamples with the benchmark's sampler (`StratifiedSubsample` as the method's `sampler`, which a model class states in `pipeline_elements`, with `above_classes` when only the tasks with many classes are too large; a smoke run subsamples every task) |

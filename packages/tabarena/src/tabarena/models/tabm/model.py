@@ -14,12 +14,14 @@ from typing import ClassVar
 import pandas as pd
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, GpuFoldsMixin, ladder, row_cap
+
 from ._internal.tabm_utils import get_tabm_auto_batch_size
 
 logger = logging.getLogger(__name__)
 
 
-class TabMModel(AbstractTorchModel):
+class TabMModel(GpuFoldsMixin, AbstractTorchModel):
     """TabM is an efficient ensemble of MLPs that is trained simultaneously with mostly shared parameters.
 
     TabM is one of the top performing methods overall on TabArena-v0.1: https://tabarena.ai
@@ -31,6 +33,18 @@ class TabMModel(AbstractTorchModel):
     """
 
     needs_validation = True  # without X_val the fit holds out a random third of the training rows
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset. Every step fits the folds one after the other, so one fold at a time holds the card. Step 1
+    #: changes nothing else; then the 20,000 columns of the highest F-score and a stratified sample of at most 250,000 rows and
+    #: 100M cells, then 5,000 columns, 100,000 rows and 40M cells. On the 96 GB card the fit ran out of memory on
+    #: cooking_time_1m (1M x 205), ieee_fraud_detection (447,995 x 443), maps_router_eta_1m (1M x 997),
+    #: numerai_v5_2_1m and papyrus_bioactivity, and of host memory on gse40279_methylation_age (506 x 473,035).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        SEQUENTIAL_FOLDS,
+        {MAX_COLS: 20_000, **row_cap(250_000, 100_000_000)},
+        {MAX_COLS: 5_000, **row_cap(100_000, 40_000_000)},
+    )
+
     ag_key = "TA-TABM"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabarena.models.tabm._internal._tabm_internal",)
     #: Knobs that make the warm-up's dummy fit cheap: training runs until early stopping (``n_epochs``
@@ -139,9 +153,7 @@ class TabMModel(AbstractTorchModel):
 
         if is_train:
             self._bool_to_cat = bool_to_cat
-            self._features_bool = self._feature_metadata.get_features(
-                required_special_types=["bool"],
-            )
+            self._features_bool = self._feature_metadata.get_features(required_special_types=["bool"])
         if self._bool_to_cat and self._features_bool:
             # FIXME: Use CategoryFeatureGenerator? Or tell the model which is category
             X = X.copy(deep=True)
@@ -178,9 +190,12 @@ class TabMModel(AbstractTorchModel):
     ) -> int:
         """Heuristic estimate of the peak tensor footprint of a TabM fit.
 
-        Covers parameters + optimizer state + forward/backward activations. On GPU fits
-        these tensors live in VRAM, so benchmark runs pair this estimate with a VRAM-sized
-        memory budget (``fake_memory_for_estimates``) to cap parallel bagging folds by VRAM.
+        Covers parameters + optimizer state + forward/backward activations, plus a 5 GB margin. On GPU fits
+        these tensors live in VRAM, so the estimate is also the GPU estimate that places the folds of a bag
+        (:class:`GpuFoldsMixin`). On the split1 tables whose five parallel folds ran out of the 96 GB card, at
+        640,000 rows a fold, it comes to about 33 GB a fold for numerai_v5_2_1m (2,377 columns: two folds at
+        once) and 25 GB for maps_router_eta_1m (988 columns: three), and above the card for cooking_time_1m
+        and ieee_fraud_detection by the category levels their task specs count (one fold at a time).
         """
         if num_classes is None:
             num_classes = 1
