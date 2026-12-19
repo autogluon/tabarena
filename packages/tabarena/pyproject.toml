@@ -56,10 +56,10 @@ dependencies = [
   # PINNED until LennartPurucker/autogluon#37 is merged: the fallback steps use its `ag.keep_top_features` and
   # `ag.subsample_cells`. Back to the nightly range above (`autogluon.tabular>=1.6.4b20261109,!=1.6.4,<1.7`) on
   # the first nightly that has them.
-  "autogluon.common @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=common",
-  "autogluon.features @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=features",
-  "autogluon.core @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=core",
-  "autogluon.tabular @ git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21#subdirectory=tabular",
+  "autogluon.common @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=common",
+  "autogluon.features @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=features",
+  "autogluon.core @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=core",
+  "autogluon.tabular @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=tabular",
   # core's [ray] extra is exactly ray[default] at the range autogluon.core pins, so the
   # two cannot drift apart. (Not autogluon.tabular[ray]: that maps to core[all], which
   # additionally drags in raytune's hyperopt/stevedore/ray[tune].) autogluon.core is
