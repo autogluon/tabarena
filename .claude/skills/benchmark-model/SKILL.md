@@ -555,6 +555,20 @@ ExtraTrees at 0.25 (the configs past the time limit looked at 0.88 to 0.95 and 0
 and EBM caps `interactions` at 500 pairs (its fold models held 42.8 GB at about 3,900 pairs and 20 classes).
 A failure after the fit, while the fitted models are held, needs a cap on what the model keeps, not on the data.
 
+How a run takes the steps. Every item runs until it passes; the leaderboard's config states this as
+`run_until_pass = True`, and the policy lives here, not in the config:
+
+- An attempt that runs out of memory or time runs again at the model's next step while the model has one
+  (`tabflow.worker.falls_back`); the steps do not count against the attempts.
+- A failure the method had no part in (`infra`, `preempted`) runs again up to `MAX_ATTEMPTS` (3) attempts in
+  all (`tabflow work --max-attempts`).
+- Anything else, and a failure past the last step, goes to triage (`tabflow triage`): fix it as a new step or
+  a wrapper fix, which is a new method version, and run the item again (`tabflow rerun`). A test run ends
+  with no imputed cell.
+- A step that changes only parallelism (`SEQUENTIAL_FOLDS`) does not make a fit faster, and the workers do not
+  skip it after a timeout. A triage rerun of a timeout can start at the next step that reduces compute; a
+  model that times out gets no such step as its next one.
+
 A limit is one rule for every dataset, never a change for the datasets that failed. Before the rerun of a
 new step is planned, list the items that passed without it and lie above the shape where the step engages
 (the shapes of the failed and the passed items, against the step's caps). Each such item either runs again
