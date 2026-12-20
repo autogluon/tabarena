@@ -57,6 +57,7 @@ class SpyModel(AbstractModel):
             "columns": list(features.columns),
             "first_row": {name: float(value) for name, value in features.iloc[0].items()},
             "at": time.time(),
+            "gpu_ratio": self.params_aux.get("max_gpu_memory_usage_ratio", "unset"),
         }
         folder = Path(params["log"])
         folder.mkdir(parents=True, exist_ok=True)

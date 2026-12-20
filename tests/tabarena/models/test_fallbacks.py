@@ -66,7 +66,7 @@ def test_the_column_cap_of_a_step_is_autogluons_and_the_library_never_gets_it(tm
         ("tabarena.models.realmlp.model", "RealMLPModel", "autogluon.tabular.models.realmlp.realmlp_model"),
     ],
 )
-def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns_and_never_skips_a_fit_on_it(
+def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns(
     tmp_path, module, name, autogluon_module
 ):
     model_cls = getattr(pytest.importorskip(module), name)
@@ -77,9 +77,6 @@ def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns_and_never_s
     kept = autogluon_cls._estimate_gpu_memory_usage_static(X=X.iloc[:, :4], hyperparameters={})
     assert model_cls.estimate_gpu_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == kept
     assert kept < autogluon_cls._estimate_gpu_memory_usage_static(X=X, hyperparameters={})
-    model = model_cls(path=str(tmp_path), name="g", problem_type="regression")
-    model.initialize(X=X, y=y)
-    assert model.params_aux["max_gpu_memory_usage_ratio"] is None
 
 
 def _fit_params(tmp_path, hyperparameters: dict) -> dict:

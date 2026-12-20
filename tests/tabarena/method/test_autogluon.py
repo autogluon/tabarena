@@ -391,6 +391,13 @@ def test_the_limit_is_held_against_the_largest_single_fit(tmp_path):
         fit_method(LimitedSpyModel, task, {"log": str(tmp_path / "log3")}, study={"validation": NoValidation()})
 
 
+def test_no_fit_is_skipped_on_its_gpu_memory_estimate(tmp_path):
+    fit_method(SpyModel, toy_task(tmp_path, n=900), {"log": str(tmp_path / "log")}, study={"final": Refit()})
+    fits = logs(tmp_path / "log")
+    assert fits
+    assert {fit["gpu_ratio"] for fit in fits} == {None}
+
+
 # ------------------------------------------------------------------------------------------- the task scorer
 @pytest.mark.parametrize(
     ("problem", "metric"), [("binary", "roc_auc"), ("multiclass", "log_loss"), ("regression", "rmse")]

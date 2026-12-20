@@ -522,8 +522,8 @@ Order the steps so every config keeps as much of the data as it can, from the le
    the estimate is too low: fix it in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`),
    measured against the record's peak memory. A GPU model without a GPU estimate gets every fold on one card,
    so give it `_estimate_gpu_memory_usage_static` (AutoGluon's own where AutoGluon has the model, as TabM and
-   RealMLP reuse it), and set `_default_auxiliary_params_extra = {"max_gpu_memory_usage_ratio": None}` so the
-   estimate only spreads the folds and never skips a fit: a real out-of-memory error goes to the fallback steps.
+   RealMLP reuse it). The run sets `ag.max_gpu_memory_usage_ratio = None` for every model, so the estimate only
+   spreads the folds and never skips a fit: a real out-of-memory error goes to the fallback steps.
    Fitting the folds one after the other (`SEQUENTIAL_FOLDS`, the
    config key `set.parallel_folds: False`) is a last resort for a new model: add it as a step only when the
    estimate cannot be made right (the library's memory depends on something AutoGluon does not see, a bug in

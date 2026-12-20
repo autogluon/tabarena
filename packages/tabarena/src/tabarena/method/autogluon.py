@@ -561,6 +561,8 @@ class _Work:
         }
         # the limits are checked against the largest single fit before any call; a bag would check the whole train side
         hp.update({f"ag.{name}": None for name in ("max_rows", "max_features", "max_classes")})
+        # a GPU estimate places the folds but never skips a fit: a real out-of-memory error goes to the fallback steps
+        hp["ag.max_gpu_memory_usage_ratio"] = None
         steps = pipe.features.fold_steps()
         if steps:
             generators = [pair for step in steps for pair in as_generator(step, self.info)]

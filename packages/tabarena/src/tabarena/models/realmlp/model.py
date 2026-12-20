@@ -57,8 +57,6 @@ class RealMLPModel(AbstractTorchModel):
     seed_name = "random_state"
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
-    #: A fit is never skipped on the GPU estimate: a real out-of-memory error goes to the fallback steps.
-    _default_auxiliary_params_extra: ClassVar[dict] = {"max_gpu_memory_usage_ratio": None}
     default_resources_physical_cores_only = True
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
     #: every dataset. Step 1 fits the folds one after the other (one copy of the data on the card and the host).

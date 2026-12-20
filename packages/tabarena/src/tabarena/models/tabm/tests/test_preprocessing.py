@@ -84,5 +84,3 @@ def test_the_gpu_estimate_that_places_the_folds_is_autogluons_on_the_kept_column
     gpu = TabMModel.estimate_gpu_memory_usage_static(**kwargs)
     assert gpu == AutoGluonTabMModel._estimate_gpu_memory_usage_static(X=X.iloc[:, :10], hyperparameters={})
     assert gpu == TabMModel.estimate_gpu_memory_usage_static(**{**kwargs, "X": X.iloc[:, :10], "hyperparameters": {}})
-    model = TabMModel(path=str(tmp_path) + "/", name="TabM", problem_type="regression")
-    assert model._get_default_auxiliary_params()["max_gpu_memory_usage_ratio"] is None  # it never skips a fit

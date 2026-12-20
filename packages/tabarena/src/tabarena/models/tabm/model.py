@@ -56,8 +56,6 @@ class TabMModel(AbstractTorchModel):
     _default_ag_args_ensemble_extra: ClassVar[dict] = {"vary_seed_across_folds": True}  # trained: a seed per fold model
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
-    #: A fit is never skipped on the GPU estimate: a real out-of-memory error goes to the fallback steps.
-    _default_auxiliary_params_extra: ClassVar[dict] = {"max_gpu_memory_usage_ratio": None}
     default_resources_physical_cores_only = True
 
     def __init__(self, **kwargs):

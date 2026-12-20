@@ -69,8 +69,7 @@ def test_the_memory_estimate_counts_the_kept_columns():
     assert gpu == RealMLPModel.estimate_gpu_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, **kwargs)
 
 
-def test_the_gpu_estimate_places_the_folds_and_never_skips_a_fit(tmp_path):
+def test_the_model_has_a_gpu_estimate_to_place_the_folds():
     from tabarena.models.realmlp.model import RealMLPModel
 
     assert RealMLPModel.can_estimate_gpu_memory_usage_static()
-    assert _model(tmp_path)._get_default_auxiliary_params()["max_gpu_memory_usage_ratio"] is None
