@@ -13,15 +13,16 @@ from typing import ClassVar
 
 import pandas as pd
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
+from autogluon.tabular.models.tabm.tabm_model import TabMModel as _AutoGluonTabMModel
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, GpuFoldsMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 from ._internal.tabm_utils import get_tabm_auto_batch_size
 
 logger = logging.getLogger(__name__)
 
 
-class TabMModel(GpuFoldsMixin, AbstractTorchModel):
+class TabMModel(AbstractTorchModel):
     """TabM is an efficient ensemble of MLPs that is trained simultaneously with mostly shared parameters.
 
     TabM is one of the top performing methods overall on TabArena-v0.1: https://tabarena.ai
@@ -55,6 +56,8 @@ class TabMModel(GpuFoldsMixin, AbstractTorchModel):
     _default_ag_args_ensemble_extra: ClassVar[dict] = {"vary_seed_across_folds": True}  # trained: a seed per fold model
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
+    #: A fit is never skipped on the GPU estimate: a real out-of-memory error goes to the fallback steps.
+    _default_auxiliary_params_extra: ClassVar[dict] = {"max_gpu_memory_usage_ratio": None}
     default_resources_physical_cores_only = True
 
     def __init__(self, **kwargs):
@@ -190,12 +193,9 @@ class TabMModel(GpuFoldsMixin, AbstractTorchModel):
     ) -> int:
         """Heuristic estimate of the peak tensor footprint of a TabM fit.
 
-        Covers parameters + optimizer state + forward/backward activations, plus a 5 GB margin. On GPU fits
-        these tensors live in VRAM, so the estimate is also the GPU estimate that places the folds of a bag
-        (:class:`GpuFoldsMixin`). On the split1 tables whose five parallel folds ran out of the 96 GB card, at
-        640,000 rows a fold, it comes to about 33 GB a fold for numerai_v5_2_1m (2,377 columns: two folds at
-        once) and 25 GB for maps_router_eta_1m (988 columns: three), and above the card for cooking_time_1m
-        and ieee_fraud_detection by the category levels their task specs count (one fold at a time).
+        Covers parameters + optimizer state + forward/backward activations, plus a 5 GB margin: the host memory of
+        a CPU fit, which holds these tensors in RAM. A GPU fit holds them on the card, which
+        :meth:`_estimate_gpu_memory_usage_static` counts.
         """
         if num_classes is None:
             num_classes = 1
@@ -221,6 +221,20 @@ class TabMModel(GpuFoldsMixin, AbstractTorchModel):
             n_classes=num_classes,
             n_samples=len(X),
         )
+
+    @classmethod
+    def _estimate_gpu_memory_usage_static(
+        cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs
+    ) -> int:
+        """AutoGluon's estimate of the peak VRAM of a TabM fit and its prediction.
+
+        AutoGluon's fold scheduler reads it to put no more folds of a bag on one card than fit there; without a GPU
+        estimate every fold lands on the same card. It is calibrated on TabArena and BeyondArena tasks without an
+        underestimate. On split1's numerai_v5_2_1m (800,000 rows a fold, 2,377 columns) it comes to about 96 GB a
+        fold against a measured peak of 66 GB, and on maps_router_eta_1m (997 columns) to about 54 GB against 53 GB,
+        so both fit one fold at a time on the 96 GB card, where the host estimate had put two and three.
+        """
+        return _AutoGluonTabMModel._estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
 
     def _validate_fit_memory_usage(self, mem_error_threshold: float = 0.98, **kwargs):
         # Given the good mem estimates with overhead, we set the threshold to 1.

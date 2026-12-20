@@ -10,9 +10,10 @@ import numpy as np
 import pandas as pd
 from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
+from autogluon.tabular.models.realmlp.realmlp_model import RealMLPModel as _AutoGluonRealMLPModel
 from sklearn.impute import SimpleImputer
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, GpuFoldsMixin, ladder, row_cap
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ def set_logger_level(logger_name: str, level: int):
 
 
 # pip install pytabkit
-class RealMLPModel(GpuFoldsMixin, AbstractTorchModel):
+class RealMLPModel(AbstractTorchModel):
     """RealMLP is an improved multilayer perception (MLP) model
     through a bag of tricks and better default hyperparameters.
 
@@ -40,9 +41,9 @@ class RealMLPModel(GpuFoldsMixin, AbstractTorchModel):
     Codebase: https://github.com/dholzmueller/pytabkit
     License: Apache-2.0
 
-    A fit runs on all columns; the fallback steps cap them (``ag.keep_top_features``). The memory
-    estimate is pytabkit's estimate of the tensors on the card, so it also places the folds of a bag on the GPU
-    (:class:`GpuFoldsMixin`).
+    A fit runs on all columns; the fallback steps cap them (``ag.keep_top_features``). The host memory estimate
+    is pytabkit's estimate of the model's tensors; the GPU estimate, which places the folds of a bag on the card, is
+    AutoGluon's (:meth:`_estimate_gpu_memory_usage_static`).
     """
 
     ag_key = "TA-REALMLP"
@@ -56,6 +57,8 @@ class RealMLPModel(GpuFoldsMixin, AbstractTorchModel):
     seed_name = "random_state"
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
+    #: A fit is never skipped on the GPU estimate: a real out-of-memory error goes to the fallback steps.
+    _default_auxiliary_params_extra: ClassVar[dict] = {"max_gpu_memory_usage_ratio": None}
     default_resources_physical_cores_only = True
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
     #: every dataset. Step 1 fits the folds one after the other (one copy of the data on the card and the host).
@@ -356,6 +359,18 @@ class RealMLPModel(GpuFoldsMixin, AbstractTorchModel):
 
     def _get_default_stopping_metric(self):
         return self.eval_metric
+
+    @classmethod
+    def _estimate_gpu_memory_usage_static(
+        cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs
+    ) -> int:
+        """AutoGluon's estimate of the peak VRAM of a RealMLP fit and its prediction.
+
+        AutoGluon's fold scheduler reads it to put no more folds of a bag on one card than fit there; without a GPU
+        estimate every fold lands on the same card. It is calibrated on TabArena and BeyondArena tasks without an
+        underestimate (a 1.65 GB base, then terms per row, per feature and per cell).
+        """
+        return _AutoGluonRealMLPModel._estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
 
     @classmethod
     def _estimate_memory_usage_static(

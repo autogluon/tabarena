@@ -72,7 +72,9 @@ def test_a_column_cap_that_drops_a_bool_feature_fits_on_the_kept_columns(tmp_pat
     assert model._feature_metadata.get_features() == ["x"]  # the metadata names the kept columns only
 
 
-def test_the_memory_estimate_is_also_the_gpu_estimate_that_places_the_folds(tmp_path):
+def test_the_gpu_estimate_that_places_the_folds_is_autogluons_on_the_kept_columns(tmp_path):
+    from autogluon.tabular.models.tabm.tabm_model import TabMModel as AutoGluonTabMModel
+
     from tabarena.models.tabm.model import TabMModel
 
     rng = np.random.default_rng(0)
@@ -80,7 +82,7 @@ def test_the_memory_estimate_is_also_the_gpu_estimate_that_places_the_folds(tmp_
     kwargs = {"X": X, "hyperparameters": {"ag.keep_top_features": 10}, "problem_type": "regression", "num_classes": 1}
     assert TabMModel.can_estimate_gpu_memory_usage_static()
     gpu = TabMModel.estimate_gpu_memory_usage_static(**kwargs)
-    assert gpu == TabMModel.estimate_memory_usage_static(**kwargs)
-    assert gpu == TabMModel.estimate_memory_usage_static(**{**kwargs, "X": X.iloc[:, :10], "hyperparameters": {}})
+    assert gpu == AutoGluonTabMModel._estimate_gpu_memory_usage_static(X=X.iloc[:, :10], hyperparameters={})
+    assert gpu == TabMModel.estimate_gpu_memory_usage_static(**{**kwargs, "X": X.iloc[:, :10], "hyperparameters": {}})
     model = TabMModel(path=str(tmp_path) + "/", name="TabM", problem_type="regression")
     assert model._get_default_auxiliary_params()["max_gpu_memory_usage_ratio"] is None  # it never skips a fit

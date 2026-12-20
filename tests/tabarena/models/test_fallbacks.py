@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import importlib
+
 import numpy as np
 import pandas as pd
+import pytest
 from autogluon.core.models import AbstractModel
 
 from tabarena.models._fallbacks import (
@@ -10,7 +13,6 @@ from tabarena.models._fallbacks import (
     MAX_COLS,
     SEQUENTIAL_FOLDS,
     CapsMixin,
-    GpuFoldsMixin,
     ladder,
     row_cap,
 )
@@ -28,14 +30,6 @@ class _Records(AbstractModel):
         X = self.preprocess(X)
         self.predict_columns = list(X.columns)
         return np.full(len(X), self.model)
-
-
-class _OnCard(GpuFoldsMixin, _Records):
-    """A GPU model whose host estimate counts its tensors: 1,000 bytes per cell."""
-
-    @classmethod
-    def _estimate_memory_usage_static(cls, *, X, **kwargs) -> int:
-        return 1_000 * X.shape[0] * X.shape[1]
 
 
 class _Bounded(CapsMixin, _Records):
@@ -65,15 +59,26 @@ def test_the_column_cap_of_a_step_is_autogluons_and_the_library_never_gets_it(tm
     assert MAX_COLS not in model.fit_params
 
 
-def test_the_gpu_estimate_of_a_model_on_the_card_counts_the_kept_columns_and_never_skips_a_fit(tmp_path):
-    X, y = _data(n_cols=40)
+@pytest.mark.parametrize(
+    ("module", "name", "autogluon_module"),
+    [
+        ("tabarena.models.tabm.model", "TabMModel", "autogluon.tabular.models.tabm.tabm_model"),
+        ("tabarena.models.realmlp.model", "RealMLPModel", "autogluon.tabular.models.realmlp.realmlp_model"),
+    ],
+)
+def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns_and_never_skips_a_fit_on_it(
+    tmp_path, module, name, autogluon_module
+):
+    model_cls = getattr(pytest.importorskip(module), name)
+    autogluon_cls = getattr(importlib.import_module(autogluon_module), name)
+    X, y = _data(n_rows=1_000, n_cols=40)
     static = {"X": X, "problem_type": "regression", "num_classes": 1}
-    assert _OnCard.can_estimate_gpu_memory_usage_static()
-    assert _OnCard.estimate_gpu_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == 1_000 * 200 * 4
-    assert _OnCard.estimate_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == 1_000 * 200 * 4
-    model = _OnCard(path=str(tmp_path), name="g", problem_type="regression", hyperparameters={MAX_COLS: 4})
+    assert model_cls.can_estimate_gpu_memory_usage_static()
+    kept = autogluon_cls._estimate_gpu_memory_usage_static(X=X.iloc[:, :4], hyperparameters={})
+    assert model_cls.estimate_gpu_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == kept
+    assert kept < autogluon_cls._estimate_gpu_memory_usage_static(X=X, hyperparameters={})
+    model = model_cls(path=str(tmp_path), name="g", problem_type="regression")
     model.initialize(X=X, y=y)
-    assert model.estimate_gpu_memory_usage(X=X) == 1_000 * 200 * 4
     assert model.params_aux["max_gpu_memory_usage_ratio"] is None
 
 

@@ -66,7 +66,7 @@ def test_the_memory_estimate_counts_the_kept_columns():
     capped = RealMLPModel.estimate_memory_usage_static(X=X, hyperparameters={"ag.keep_top_features": 10}, **kwargs)
     assert capped == RealMLPModel.estimate_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, **kwargs)
     gpu = RealMLPModel.estimate_gpu_memory_usage_static(X=X, hyperparameters={"ag.keep_top_features": 10}, **kwargs)
-    assert gpu == capped  # the estimate counts pytabkit's tensors, which sit on the card
+    assert gpu == RealMLPModel.estimate_gpu_memory_usage_static(X=X.iloc[:, :10], hyperparameters={}, **kwargs)
 
 
 def test_the_gpu_estimate_places_the_folds_and_never_skips_a_fit(tmp_path):

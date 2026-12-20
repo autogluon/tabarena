@@ -17,8 +17,7 @@ benchmark-model skill); :class:`CapsMixin` gives a model the ``caps`` and ``floo
 lower or raise only the configs past them; :data:`MAX_COLS` is AutoGluon's ``ag.keep_top_features``, which fits a
 wider table on its columns of the highest univariate F-score; and :func:`row_cap` is a step's ``pipe.sampler`` key,
 a sample of the train rows within Data Foundry's draw that keeps whole groups and the newest rows of a temporal
-task, drawn once before the inner folds. :class:`GpuFoldsMixin` is no step: it gives a GPU model whose host estimate
-counts its tensors on the card a GPU estimate, so its folds share the card without running out of it.
+task, drawn once before the inner folds.
 """
 
 from __future__ import annotations
@@ -77,23 +76,6 @@ def ladder(*steps: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         out.append(merged)
         current = merged
     return tuple(out)
-
-
-class GpuFoldsMixin:
-    """A GPU model whose host memory estimate (``_estimate_memory_usage_static``) counts the tensors on its card.
-
-    The estimate then doubles as the GPU estimate, which AutoGluon's fold scheduler reads to put no more folds
-    of a bag on one card than fit in its memory (``_max_folds_in_parallel_with_vram``); without one, every fold
-    lands on the same card. The estimate only spreads the folds: the GPU memory check that would skip a fit the
-    estimate finds too large is off (``max_gpu_memory_usage_ratio=None``), so a fit always runs and a real
-    out-of-memory error goes to the fallback steps.
-    """
-
-    _default_auxiliary_params_extra: ClassVar[dict] = {"max_gpu_memory_usage_ratio": None}
-
-    @classmethod
-    def _estimate_gpu_memory_usage_static(cls, **kwargs) -> int:
-        return cls._estimate_memory_usage_static(**kwargs)
 
 
 class CapsMixin:
