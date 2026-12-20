@@ -68,12 +68,12 @@ jobs:
           # (tests/integration/test_import_contract.py).
           uv pip install --system pytest import-linter
 
-      # PINNED to the AutoGluon and Data Foundry of the TabArena-v0.2 run, whose records the frozen method
-      # histories hash: the newest nightlies change the configs of several methods and Data Foundry's spectrum
-      # chain. Remove both once the stack is on an AutoGluon nightly that has LennartPurucker/autogluon#37.
+      # PINNED to the AutoGluon of packages/tabarena/pyproject.toml (the head of LennartPurucker/autogluon#37) and
+      # to the Data Foundry of the TabArena-v0.2 run: the newest nightlies change the configs of several methods
+      # and Data Foundry's spectrum chain. Remove both once the stack is on an AutoGluon nightly that has #37.
       - name: Pin AutoGluon and Data Foundry to the run's
         env:
-          AG: git+https://github.com/LennartPurucker/autogluon.git@ebb315ac20d61f2bfd59697975485101214b3e21
+          AG: git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1
           DF: https://github.com/TabArena/data-foundry/archive/a964662c421d8fd5f2be78f31212ef25a2f8eb3d.tar.gz
         run: |
           uv pip install --system --prerelease=allow \
