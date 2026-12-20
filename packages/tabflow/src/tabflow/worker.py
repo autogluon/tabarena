@@ -29,7 +29,7 @@ from tabarena.method.registry import fallback_steps
 from tabarena.method.settings import RESOURCE_CAUSES
 from tabarena.run import Machine, code_sha, code_shas, lock_hash
 from tabflow.launcher import NodeNotCleanError, fork_in_own_session, gpu_processes, launch, start_in_own_session
-from tabflow.store import HEARTBEAT_FILE, MACHINES, ItemState, RunStore
+from tabflow.store import MACHINES, ItemState, RunStore
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -55,15 +55,6 @@ LEFT_BEHIND_MESSAGE = (
 SLURM_PREEMPTED_MESSAGE = (
     "The heartbeat stopped and the item left no record. SLURM's accounting states that the job was preempted."
 )
-REPEATED_LOSS_MESSAGE = (
-    "The heartbeat stopped and the item left no record, {fit:.0f} s into its fit, where attempt {before} at the "
-    "same fallback step lost its machine too ({before_fit:.0f} s). A machine that runs out of memory stops "
-    "answering and is taken for a lost one; a loss at the same point twice is that, so the attempt counts as out "
-    "of memory."
-)
-SAME_POINT_SHARE, SAME_POINT_MIN_S = 0.15, 60.0
-"""Two lost attempts are at the same point of the fit when their fit times differ by at most this share of the
-longer one, and both are at least this many seconds into it (a loss at the start is no point of the fit)."""
 
 
 def runs_again(state: ItemState, max_attempts: int = MAX_ATTEMPTS) -> bool:
@@ -373,21 +364,6 @@ def fork_certified(method: str) -> bool:
     return bool(settings_of(entry.cls, entry.config(0)).fork_certified)
 
 
-def fit_seconds(phases: Sequence[dict[str, Any]] | None) -> float | None:
-    """How many seconds into its fit a heartbeat's open phases are; ``None`` outside the fit."""
-    for phase in phases or []:
-        if phase.get("phase") == "fit":
-            return float(phase.get("elapsed_s") or 0.0)
-    return None
-
-
-def same_point(first: float | None, second: float | None) -> bool:
-    """Whether two lost attempts ended at the same point of their fit (:data:`SAME_POINT_SHARE`)."""
-    if first is None or second is None or min(first, second) < SAME_POINT_MIN_S:
-        return False
-    return abs(first - second) <= SAME_POINT_SHARE * max(first, second)
-
-
 class Queue:
     """The items of a batch that nobody has run yet, claimed one at a time.
 
@@ -395,8 +371,7 @@ class Queue:
     failure record here, and an attempt that failed for a cause in :data:`RETRIED`, or that a person asked to
     run again (``tabflow rerun``), runs again as the next one (:func:`runs_again`).
 
-    A stopped heartbeat is recorded as ``oom_host`` when the attempt before it lost its machine at the same point
-    of the fit (:meth:`repeated_loss`), as ``preempted`` in two cases, and as ``infra`` otherwise. The attempt
+    A stopped heartbeat is recorded as ``preempted`` in two cases, and as ``infra`` otherwise. The attempt
     belongs to this worker's own job, and the job has its id from a scheduler: such a job finds no stale attempt
     of its own unless the scheduler started it again, which SkyPilot does for a managed job after a preemption
     and SLURM for a requeued one. Or the attempt belongs to a SLURM job whose state in the accounting is
@@ -471,40 +446,12 @@ class Queue:
         Args:
             state: The attempt, with a heartbeat that stopped or one that :meth:`left_behind` holds.
         """
-        repeated = self.repeated_loss(state.item)
-        if repeated is not None:
-            return "oom_host", repeated
         owner = self.store.owner(state.item)
         if self.restartable and same_worker(owner, self.owner):
             return "preempted", RESTARTED_MESSAGE if state.status == "stale" else LEFT_BEHIND_MESSAGE
         if owner is not None and (self.job_state(owner) or "").startswith("PREEMPTED"):
             return "preempted", SLURM_PREEMPTED_MESSAGE
         return "infra", STALE_MESSAGE
-
-    def repeated_loss(self, item: WorkItem) -> str | None:
-        """The message of a lost attempt that lost its machine at the same point of its fit as the attempt before
-        it, at the same fallback step; ``None`` otherwise.
-
-        A spot preemption comes at any time, so two in a row at the same second of a fit are rare: in a run of
-        19,107 items with 137 lost attempts, the four items that lost two attempts in a row lost them at fit
-        times far apart (4,445 and 6,469 s, 6,125 and 2,250 s, ...). A host
-        that runs out of memory faster than any look at it can act freezes, its scheduler takes it for lost and
-        starts the job again, and the next attempt freezes at the same point. Such an attempt is recorded as out
-        of memory, so the next one takes the method's next fallback step (:func:`falls_back`).
-        """
-        if item.attempt == 0:
-            return None
-        beat = self.store.read_json(self.store.key(item, HEARTBEAT_FILE)) or {}
-        before = self.store.record(dataclasses.replace(item, attempt=item.attempt - 1))
-        if before is None or before.failure is None or before.failure.exit_cause not in RETRIED:
-            return None
-        if (before.failure.exception or {}).get("raised_by") != "launcher":
-            return None
-        step = (beat.get("item") or {}).get("fallback", item.fallback)
-        fit, before_fit = fit_seconds(beat.get("open")), fit_seconds((before.failure.budget_use or {}).get("open"))
-        if before.item.fallback != step or not same_point(fit, before_fit):
-            return None
-        return REPEATED_LOSS_MESSAGE.format(fit=fit, before=item.attempt - 1, before_fit=before_fit)
 
     def left_behind(self, state: ItemState) -> bool:
         """Whether a running attempt is one this worker held before its scheduler started its job again."""

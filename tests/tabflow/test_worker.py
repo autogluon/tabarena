@@ -317,43 +317,6 @@ def test_a_lost_attempt_keeps_its_fallback_step_and_a_step_is_no_retry(flow):
     assert dict(progress(flow.store, batch).counts["FallbackToy"]) == {"failed": 1}
 
 
-def _lose(flow, planned, attempt, finder: Queue, fit_s: float | None):
-    """Let ``attempt`` lose its machine ``fit_s`` seconds into its fit; the attempt ``finder`` plans after it."""
-    flow.store.claim(attempt, "gone")
-    phases = [] if fit_s is None else [{"phase": "fit", "elapsed_s": fit_s, "limit_s": 3600.0}]
-    flow.store.beat(attempt, "gone", {"open": phases, "item": attempt.to_dict()})
-    flow.storage.time += STALE_S + 1
-    return finder.next_attempt(flow.store.scan([planned])[0])
-
-
-def test_a_machine_lost_twice_at_the_same_point_of_the_fit_is_out_of_memory_and_takes_the_next_step(flow):
-    item = flow.item(method="FallbackToy")
-    finder = Queue(flow.store, flow.batch(item), owner="here")
-
-    second = _lose(flow, item, item, finder, 351.0)
-    assert (flow.store.record(item).failure.exit_cause, second) == ("infra", item.retry())
-    third = _lose(flow, item, second, finder, 380.0)
-    failure = flow.store.record(second).failure
-    assert failure.exit_cause == "oom_host", "lost at the same point of the fit as the attempt before"
-    assert (
-        "380 s into its fit, where attempt 0 at the same fallback step lost its machine too (351 s)"
-        in (failure.exception["message"])
-    )
-    assert third == second.fall_back(), "the next attempt takes the next fallback step"
-    fourth = _lose(flow, item, third, finder, 360.0)
-    assert flow.store.record(third).failure.exit_cause == "infra", "the attempt before ran another step"
-    assert fourth == third.retry()
-
-
-def test_machines_lost_at_other_points_or_at_the_start_stay_lost_machines(flow):
-    items = [flow.item(fold=fold) for fold in range(3)]
-    finder = Queue(flow.store, flow.batch(*items), owner="here")
-    for item, first, second in ((items[0], 4445.0, 6469.0), (items[1], 20.0, 21.0), (items[2], 900.0, None)):
-        retry = _lose(flow, item, item, finder, first)
-        _lose(flow, item, retry, finder, second)
-        assert flow.store.record(retry).failure.exit_cause == "infra", (first, second)
-
-
 def test_an_item_whose_task_cannot_be_staged_is_an_infra_failure_and_is_retried(flow):
     item = dataclasses.replace(flow.item(), task=TaskRef(name="toy", release="no-such-release@1"))
     batch = flow.batch(item)
