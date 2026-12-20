@@ -40,7 +40,7 @@ RETRIED = ("infra", "preempted")
 """The exit causes whose items run again without anyone looking: the method had no part in them."""
 MAX_ATTEMPTS = 3
 """The attempts of an item, the first one included."""
-EXIT_DRAINED, EXIT_NOT_CLEAN, EXIT_SHARED, EXIT_STOPPED = 0, 2, 4, 143
+EXIT_DRAINED, EXIT_NOT_CLEAN, EXIT_SHARED, EXIT_GPU_LOST, EXIT_STOPPED = 0, 2, 4, 5, 143
 SHARED_POLL_S = 30.0
 """Seconds between two looks of a worker that found its machine taken at whether the other worker has ended."""
 STALE_MESSAGE = "The heartbeat stopped and the item left no record: its launcher or its machine is gone."
@@ -167,6 +167,29 @@ def check_gpus(*, promised: bool = False, run: Callable[..., Any] = subprocess.r
             "(its CUDA tag, such as +cu129, names the wheel index); after another install, plan and launch "
             "again. A worker that shall not use the cards of its machine runs with TABARENA_GPUS=0."
         )
+
+
+GPU_RECHECK_S = 120.0
+"""Seconds the probe after an item may take; the card answered it before the first item."""
+
+
+def gpu_lost(*, promised: bool = False, check: Callable[..., None] | None = None) -> str:
+    """Why the GPU of this machine no longer computes, or ``""`` when it still does.
+
+    A card can fail while the worker runs: the driver reports an unknown CUDA error to the item on it, and
+    torch sees no GPU afterwards. A method that falls back to the CPU then runs every later item there, out of
+    the plan, slower by an order of magnitude and with more memory. So the worker probes the card again after
+    every item, before it claims the next one.
+
+    Args:
+        promised: The launch gave the worker a GPU.
+        check: Probes the cards; :func:`check_gpus` by default.
+    """
+    try:
+        (check or check_gpus)(promised=promised, timeout_s=GPU_RECHECK_S)
+    except EnvironmentMismatchError as error:
+        return str(error).split(" Check that", 1)[0]
+    return ""
 
 
 _RANK = "#"
@@ -495,8 +518,9 @@ def work(
         store: The run store; the queue's when ``None``.
         local: The worker's folder on local disk.
         verify_environment: Compare this environment with the batch before the first item, and compute on the
-            GPUs of the machine (:func:`check_gpus`). Off only in development: records of an environment that
-            was not planned cannot be told apart later.
+            GPUs of the machine (:func:`check_gpus`) before the first item and after every item
+            (:func:`gpu_lost`). Off only in development: records of an environment that was not planned cannot
+            be told apart later.
         gpus: The GPUs the launch gave the worker. With one or more, the torch of the environment has to
             compute on them, so a build without CUDA and a machine without a card both end the worker. With
             0 the cards the machine has are checked all the same, and a build without CUDA passes.
@@ -510,7 +534,7 @@ def work(
 
     Returns:
         0 when the queue is drained, 143 when the worker was told to end, 2 when the GPU was not free after
-        an item, 4 when another worker had the machine.
+        an item, 4 when another worker had the machine, 5 when the GPU failed the probe after an item.
     """
     store = store or queue.store
     stop = launching.pop("stop", None) or threading.Event()
@@ -534,7 +558,8 @@ def work(
             check_environment(queue.batch)
         profile = machine_profile(benchmark_s)
         store.write_json(f"{MACHINES}/{profile['id']}.json", profile, once=True)
-        if verify_environment and (profile["gpus"] or gpus):
+        asks_gpus = verify_environment and bool(profile["gpus"] or gpus)
+        if asks_gpus:
             check_gpus(promised=bool(gpus))
         preload(queue.methods)
         options = {
@@ -555,6 +580,9 @@ def work(
                 return EXIT_NOT_CLEAN
             if stop.is_set():
                 return EXIT_STOPPED
+            if asks_gpus and (lost := gpu_lost(promised=bool(gpus))):
+                print(f"tabflow: {lost} The worker takes no more items and ends here.", flush=True)
+                return EXIT_GPU_LOST
         return EXIT_DRAINED
     finally:
         if held is not None:
