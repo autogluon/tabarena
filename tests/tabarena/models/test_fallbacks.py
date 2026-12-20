@@ -66,12 +66,10 @@ def test_the_column_cap_of_a_step_is_autogluons_and_the_library_never_gets_it(tm
         ("tabarena.models.realmlp.model", "RealMLPModel", "autogluon.tabular.models.realmlp.realmlp_model"),
     ],
 )
-def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns(
-    tmp_path, module, name, autogluon_module
-):
+def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns(module, name, autogluon_module):
     model_cls = getattr(pytest.importorskip(module), name)
     autogluon_cls = getattr(importlib.import_module(autogluon_module), name)
-    X, y = _data(n_rows=1_000, n_cols=40)
+    X, _ = _data(n_rows=1_000, n_cols=40)
     static = {"X": X, "problem_type": "regression", "num_classes": 1}
     assert model_cls.can_estimate_gpu_memory_usage_static()
     kept = autogluon_cls._estimate_gpu_memory_usage_static(X=X.iloc[:, :4], hyperparameters={})
