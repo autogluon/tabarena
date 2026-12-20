@@ -39,7 +39,7 @@ def core_subset(counts: Mapping[str, int] | None = None, name: str = "core") -> 
         known = _committed_counts() if counts is None else counts
         if spec.name not in known:
             raise KeyError(
-                f"{spec.name} has no core split count yet: run every roster method on all its splits, then "
+                f"{spec.name} has no core split count yet: run the core roster on all its splits, then "
                 "`python -P -m tabarena.contexts.tabarena_v0pt2.core --store <store> --write`."
             )
         return sorted((facts.repeat, facts.fold) for facts in spec.split_facts)[: known[spec.name]]
@@ -75,8 +75,8 @@ SUBSETS: dict[str, Subset] = {
     "lite": Subset("lite", splits=_first_split, published=False),
     "core": core_subset(),
 }
-"""``full`` is every split of every task and the reference until a default subset is chosen. ``lite`` is the first
-split of every task, as TabArena-Lite was in v0.1: for the pilot and the budget values, and its numbers are
-not published yet. ``core`` is the first splits of every task, as many as its count in the committed counts
-(:mod:`tabarena.contexts.tabarena_v0pt2.core`): at least 3, more where the ranks vary between splits and a split
-is cheap."""
+"""``core`` is the subset of the leaderboard: the first splits of every task, as many as its count in the committed
+counts (:mod:`tabarena.contexts.tabarena_v0pt2.core`), at least 3, more where the ranks vary between splits and a
+split is cheap. ``full`` is every split of every task: the core roster runs it, which is what the counts are
+computed from. ``lite`` is the first split of every task, as TabArena-Lite was in v0.1: for pilots and the budget
+values, and its numbers are not published."""

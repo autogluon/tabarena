@@ -1,25 +1,37 @@
 """The config of TabArena-v0.2: every choice of the leaderboard, in one place.
 
-:class:`TabArenaV0pt2Alpha` is the leaderboard: the methods it holds with their configs and inner validation,
-its time limits, its machines and its evaluation. A run that plans with it adds results to the leaderboard. A
-run that departs from it, under other limits or with other pipeline elements for a method, is planned as a study
-named after the run, and its results never mix with the leaderboard's.
+:class:`TabArenaV0pt2Alpha` is the leaderboard: its time limits, its machines, its default pipeline, its subset and
+its evaluation. The methods it holds are not listed here. They are the chosen entrants of its ledger
+(:mod:`tabarena.contexts.tabarena_v0pt2.ledger`), which also holds every other entrant, the runs under this
+protocol and the decisions that put an entrant on the leaderboard.
+
+Three subsets, and who runs on each:
+
+- ``full``, every split: the core roster of the ledger only, at its default config. This gives a dataset its
+  core split count (:mod:`tabarena.contexts.tabarena_v0pt2.core`), and a new dataset starts here.
+- ``core``, the first splits of every dataset as counted: the leaderboard, and every new entrant and study.
+- ``lite``, the first split: pilots and smoke runs.
+
+A run that plans with this config runs under the protocol of the leaderboard. A run that departs from it, under
+other limits or with other pipeline elements for a method, is planned as a study named after the run, and its
+results never mix with the leaderboard's.
 
 A config is a subclass of :class:`~tabarena.contexts.tabarena_v0pt2.run_config.RunConfig` and sets every field
 that has no default (a config that leaves one unset raises an error naming it).
-``TabArenaV0pt2Alpha.settings()`` plans the leaderboard's run and prints its launches.
+``TabArenaV0pt2Alpha.settings()`` plans the leaderboard and prints its launches, and
+``TabArenaV0pt2Alpha.settings(run="<name>")`` plans a run of the ledger.
 """
 
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
+from tabarena.contexts.tabarena_v0pt2.ledger import LEDGER
 from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     FEATURE_CACHE,
     RTX_PRO_6000,
     T2D_STANDARD_16,
     T2D_STANDARD_32,
-    Method,
     RunConfig,
     TimesFit,
     hours,
@@ -40,38 +52,16 @@ from tabarena.pipeline import (
 )
 from tabarena.run.seeds import Seeds
 
-NO_VALIDATION = Method(configs=1, validation=None)
-"""The default config, fit once on all sampled rows."""
-
 
 class TabArenaV0pt2Alpha(RunConfig):
-    """The leaderboard of TabArena-v0.2, in its alpha: split 1 of every task."""
+    """The leaderboard of TabArena-v0.2, in its alpha: the chosen entrant of every line on the core subset."""
 
-    subset = "lite"  # "full" once every split has run
-    roster = {
-        "Causilo-1.5": NO_VALIDATION,
-        "Kumo-Tabular": NO_VALIDATION,
-        "Kumo-Tabular-Medium": NO_VALIDATION,
-        "TabPFN-3.5": NO_VALIDATION,
-        "Seldon": NO_VALIDATION,
-        "LimiX-2-1016": NO_VALIDATION,
-        "Causilo": NO_VALIDATION,
-        "Kumo-Tabular-Small": NO_VALIDATION,
-        "TabPFN-3.5-Fast": NO_VALIDATION,
-        "Seldon-Mini": NO_VALIDATION,
-        "LightPFN-2": NO_VALIDATION,
-        "KNN": NO_VALIDATION,
-        "XGBoost": Method(configs=20),
-        "Linear": Method(configs=20),
-        "RandomForest": Method(configs=20),
-        "ExtraTrees": Method(configs=20),
-        "RealMLP": Method(configs=1),
-        "LightGBM": Method(configs=1),
-        "CatBoost": Method(configs=1),
-        "TabM": Method(configs=1),
-        "TabPack": Method(configs=1),
-        "EBM": Method(configs=1),
-    }
+    subset = "core"
+    # Every entrant, run and decision of the arena. The roster is what the decisions put on the leaderboard: the
+    # chosen entrant of every line with its configs and validation, today the 22 methods of the first full run at
+    # their default config (`ledger/entries.py`, summarised in ROSTER.md).
+    ledger = LEDGER
+    roster = LEDGER.roster()
     seed_replicates = (0,)
     # Seeds from the task's root seed (Data Foundry), each SeedSequence([root, replicate, repeat, fold]) for the
     # data (inner folds, samplers) and with the config appended for the model; frozen, so only stated here.
@@ -131,11 +121,12 @@ class TabArenaV0pt2Alpha(RunConfig):
     anchor_elo = 1000
     max_imputed_share = None
     max_failed_share_of_dataset = None
-    # The core subset: every roster method above runs at these settings on every split of a dataset (default config,
-    # no tuning, 0 imputed), then BeyondArena's core2k allocation per dataset decides its split count. A dataset
-    # keeps at least 3 splits and adds one while it removes at least 3e-4 of the variance of its mean rank per
-    # machine hour, rounded up to whole repeats. The counts are committed per dataset (core.CORE_COUNTS), so a new
-    # dataset adds its own: `python -P -m tabarena.contexts.tabarena_v0pt2.core --store <store> --write`.
+    # The core subset: every method of the ledger's core roster runs at these settings on every split of a dataset
+    # (default config, no tuning, 0 imputed), then BeyondArena's core2k allocation per dataset decides its split
+    # count. A dataset keeps at least 3 splits and adds one while it removes at least 3e-4 of the variance of its
+    # mean rank per machine hour, rounded up to whole repeats. The counts are committed per dataset
+    # (core.CORE_COUNTS), so a new dataset adds its own: `settings(run=...)` of a `datasets` run of the ledger,
+    # then `python -P -m tabarena.contexts.tabarena_v0pt2.core --store <store> --write`.
     core = CoreRule(floor=3, price=3e-4, complete_repeats=True)
 
     certify_tiers = ("fast",)

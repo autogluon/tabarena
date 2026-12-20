@@ -1,0 +1,336 @@
+"""What a ledger says next to what is frozen and what is stored: the roster page and the status of every entrant.
+
+The roster page is written from the ledger and the histories of its methods alone, so it is the same on every
+machine. The status reads a result store.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from tabarena.contexts.tabarena_v0pt2.run_config import VALIDATION
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from tabarena.contexts.tabarena_v0pt2.ledger.model import Entrant, Ledger
+    from tabarena.contexts.tabarena_v0pt2.run_config import RunConfig
+    from tabarena.method.history import Version
+    from tabarena.store import ResultStore
+
+ROSTER_PAGE = Path(__file__).parent.parent / "ROSTER.md"
+"""The summary of the ledger and of its methods' histories, next to the config."""
+LIMITS = {"max_rows": "rows", "max_features": "features", "max_cells": "cells", "max_classes": "classes"}
+ENTRANT_COLUMNS = (
+    "entrant",
+    "line",
+    "state",
+    "version",
+    "current_version",
+    "subset",
+    "results",
+    "planned",
+    "missing",
+    "open",
+    "excluded",
+    "record_versions",
+)
+"""The columns of :func:`entrant_status`."""
+RUN_COLUMNS = ("run", "kind", "subset", "configs", "entrant", "results", "planned", "missing", "open", "excluded")
+"""The columns of :func:`run_status`."""
+
+
+def frozen_version(entrant: Entrant) -> Version | None:
+    """The version of its method's history an entrant runs; ``None`` when the history has no such version."""
+    from tabarena.method.history import read_history
+
+    return next((found for found in read_history(entrant.method) if found.version == entrant.version), None)
+
+
+def history_faults(ledger: Ledger) -> list[str]:
+    """Where a ledger and the histories of its methods do not agree, one sentence each.
+
+    An entrant runs a version its method's history has. And the history of a method ends with a version an entrant
+    of the method runs: a version that was frozen after the last entrant is a new entrant, which someone adds.
+    """
+    from tabarena.method.history import current_version
+
+    faults, newest = [], {}
+    for entrant in ledger.entrants:
+        if frozen_version(entrant) is None:
+            faults.append(f"{entrant.id} runs version {entrant.version}, which the history of its method lacks.")
+        newest.setdefault(entrant.method, set()).add(entrant.version)
+    for method, held in newest.items():
+        current = current_version(method)
+        if current and current not in held:
+            faults.append(
+                f"{method} is at version {current}, which no entrant runs: add an entrant for it to the ledger."
+            )
+    return faults
+
+
+def _validation(entrant: Entrant, config: type[RunConfig]) -> str:
+    chosen = config.validation if entrant.validation is VALIDATION else entrant.validation
+    if chosen is None:
+        return "none, one fit"
+    folds = getattr(chosen, "folds", None)
+    return type(chosen).__name__ if folds is None else f"{folds} folds"
+
+
+def _limits(settings: dict[str, Any]) -> str:
+    parts = [f"{label} ≤ {settings[name]:,}" for name, label in LIMITS.items() if settings.get(name) is not None]
+    kinds = settings.get("problem_types")
+    without = sorted({"binary", "multiclass", "regression"} - set(kinds)) if kinds else []
+    parts += [f"no {kind}" for kind in without]
+    return "; ".join(parts) or "none"
+
+
+def _cell(text: Any) -> str:
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _table(header: list[str], rows: list[list[Any]]) -> list[str]:
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    return [*lines, *("| " + " | ".join(_cell(value) for value in row) + " |" for row in rows), ""]
+
+
+def _named(entrants: tuple[str, ...], core_roster: tuple[str, ...]) -> str:
+    if len(entrants) > 4 and entrants == core_roster:
+        return f"the {len(entrants)} of the core roster"
+    return ", ".join(entrants)
+
+
+def _entrant_row(ledger: Ledger, config: type[RunConfig], entrant: Entrant, configs: int) -> list[Any]:
+    from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
+
+    version = frozen_version(entrant)
+    frozen = version.frozen if version else {}
+    settings = frozen.get("settings", {})
+    return [
+        ledger.line(entrant.id),
+        entrant.id,
+        f"{entrant.version} ({version.frozen_on})" if version else f"{entrant.version} (not frozen)",
+        frozen.get("kind", ""),
+        RunSettings.track(entrant.method).upper(),
+        _validation(entrant, config),
+        f"{configs} of {frozen.get('configs', {}).get('count', '?')}",
+        len(settings.get("fallbacks", [])),
+        _limits(settings),
+    ]
+
+
+def roster_page(config: type[RunConfig]) -> str:
+    """The summary of a config's ledger as Markdown: its leaderboard, entrants, runs, decisions and versions."""
+    from tabarena.method.history import read_history
+
+    ledger = config.ledger
+    standing = ledger.standing()
+    columns = ["Line", "Entrant", "Version", "Kind", "Machine", "Validation", "Configs", "Fallback steps", "Limits"]
+    lines = [
+        "# The roster of TabArena-v0.2",
+        "",
+        "Written by `python -P -m tabarena.contexts.tabarena_v0pt2.ledger write` from the ledger",
+        "(`ledger/entries.py`) and the histories of its methods (`frozen.json` in each model folder). Change those,",
+        "and write this file again; a test fails while it differs.",
+        "",
+        f"The leaderboard is the chosen entrant of every line on the `{config.subset}` subset of `{config.release}`.",
+        "An entrant is a method at one version of its history, named by the method and the day it was defined.",
+        "",
+        "## On the leaderboard",
+        "",
+        "Version is the method's version and the day it was frozen. Configs are those on the leaderboard, of those",
+        "the version froze. Fallback steps are the steps an item takes after it ran out of memory or time.",
+        "",
+    ]
+    rows = [
+        _entrant_row(ledger, config, ledger.entrant(found), standing.configs.get(found, 1))
+        for found in standing.chosen.values()
+    ]
+    lines += _table(columns, rows)
+
+    others = [entrant for entrant in ledger.entrants if standing.state(entrant.id) != "chosen"]
+    lines += ["## Other entrants", ""]
+    if others:
+        rows = [
+            [
+                *_entrant_row(ledger, config, entrant, standing.configs.get(entrant.id, 1))[:3],
+                standing.state(entrant.id),
+                entrant.parent or "",
+                entrant.note,
+            ]
+            for entrant in others
+        ]
+        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Note"], rows)
+    else:
+        lines += ["None: every entrant of the ledger is on the leaderboard.", ""]
+
+    lines += [
+        "## Core roster",
+        "",
+        "The entrants the core split counts are computed from, each at its default config on every split of a",
+        "dataset. A new model does not join it.",
+        "",
+        ", ".join(standing.core_roster) + ".",
+        "",
+        "## Runs",
+        "",
+    ]
+    rows = [
+        [run.name, run.kind, run.subset, run.configs, _named(run.entrants, standing.core_roster), run.question]
+        for run in ledger.runs
+    ]
+    lines += _table(["Run", "Kind", "Subset", "Configs", "Entrants", "Question"], rows)
+
+    lines += ["## Decisions", ""]
+    rows = [
+        [
+            decision.date,
+            decision.action if decision.configs is None else f"{decision.action} = {decision.configs}",
+            _named(decision.entrants, standing.core_roster),
+            decision.evidence,
+            decision.run or "",
+            decision.decided_by,
+        ]
+        for decision in ledger.decisions
+    ]
+    lines += _table(["Day", "Decision", "Entrants", "Evidence", "Run", "By"], rows)
+
+    lines += ["## Versions", "", "Every version of a method of the ledger, with the entrant that runs it.", ""]
+    rows = []
+    for method in dict.fromkeys(entrant.method for entrant in ledger.entrants):
+        runs_it = {entrant.version: entrant.id for entrant in ledger.entrants if entrant.method == method}
+        rows += [
+            [method, found.version, found.frozen_on, runs_it.get(found.version, ""), found.note]
+            for found in read_history(method)
+        ]
+    lines += _table(["Method", "Version", "Frozen on", "Entrant", "What changed"], rows)
+    return "\n".join(lines)
+
+
+def _held(context, store: ResultStore, method: str, subset) -> dict[str, Any]:
+    """The state of a method against its plan on a subset, as the columns the two status tables share."""
+    try:
+        store.live(method)
+    except FileNotFoundError:  # no upload of the method
+        return {"results": "none", "planned": len(context.planned(method, subset)), "missing": None, "open": None}
+    state = context.state(store, method, subset=subset)
+    return {
+        "results": state.state,
+        "planned": state.planned,
+        "missing": state.missing,
+        "open": state.open,
+        "excluded": len(state.excluded),
+    }
+
+
+def _record_versions(context, store: ResultStore, method: str, subset) -> str:
+    """The method versions the records of the planned items state, each with its count."""
+    try:
+        records = store.records(method, governs=True, seed_replicate=0)
+    except FileNotFoundError:
+        return ""
+    planned = context.planned(method, subset)
+    held = records.merge(planned, on=["dataset", "repeat", "fold", "config"])
+    counts = held.groupby("method_version").size()
+    return ", ".join(f"{version}: {count:,}" for version, count in counts.items())
+
+
+def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
+    """Every entrant of a config's ledger against the leaderboard's subset, from a result store.
+
+    An entrant is ready for a decision when its ``results`` are ``complete``: every planned item has a record
+    and none is excluded, so the entrant has no imputed cell. ``record_versions`` counts the records by the
+    version of the method they state: a version that only changed the fallback steps ran the failed items alone.
+
+    Returns:
+        :data:`ENTRANT_COLUMNS`, one row per entrant in the order of the ledger. ``current_version`` is the
+        version the method's history ends with.
+    """
+    import pandas as pd
+
+    from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.method.history import current_version
+
+    ledger = config.ledger
+    standing = ledger.standing()
+    rows = []
+    for entrant in ledger.entrants:
+        configs = {entrant.method: standing.configs.get(entrant.id, 1)}
+        context = TabArenaV0pt2Context(config.release, n_configs=configs)
+        rows.append(
+            {
+                "entrant": entrant.id,
+                "line": ledger.line(entrant.id),
+                "state": standing.state(entrant.id),
+                "version": entrant.version,
+                "current_version": current_version(entrant.method),
+                "subset": config.subset,
+                **_held(context, store, entrant.method, config.subset),
+                "record_versions": _record_versions(context, store, entrant.method, config.subset),
+            }
+        )
+    return pd.DataFrame(rows, columns=list(ENTRANT_COLUMNS))
+
+
+def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | None = None) -> pd.DataFrame:
+    """Every run of a config's ledger against its own plan, from a result store.
+
+    Args:
+        config: The config with the ledger.
+        store: The result store of the arena.
+        runs: The runs to read; every run when ``None``.
+
+    Returns:
+        :data:`RUN_COLUMNS`, one row per entrant of a run.
+    """
+    import pandas as pd
+
+    from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.contexts.tabarena_v0pt2.subsets import Subset
+
+    ledger = config.ledger
+    rows = []
+    for run in ledger.runs:
+        if runs is not None and run.name not in runs:
+            continue
+        settings = config.settings(run=run.name)
+        side = store.of_study(settings.study) if settings.study else store
+        context = TabArenaV0pt2Context(config.release, n_configs=settings.configs())
+        subset = context.subset(run.subset)
+        if run.datasets is not None:
+            inside, names = subset.tasks, set(run.datasets)
+            subset = Subset(
+                subset.name,
+                tasks=lambda spec, inside=inside, names=names: inside(spec) and spec.name in names,
+                splits=subset.splits,
+                published=subset.published,
+            )
+        for found in run.entrants:
+            held = _held(context, side, ledger.entrant(found).method, subset)
+            rows.append(
+                {"run": run.name, "kind": run.kind, "subset": run.subset, "configs": run.configs, "entrant": found}
+                | held
+            )
+    return pd.DataFrame(rows, columns=list(RUN_COLUMNS))
+
+
+def plan_command(config: type[RunConfig], run: str, store: str = "<run store>") -> str:
+    """The ``tabflow plan`` command that writes the work items of a run of the ledger into a run store.
+
+    Raises:
+        ValueError: The run departs from the protocol of the arena, which one ``tabflow plan`` does not state:
+            plan it from ``config.settings(run=...)``.
+    """
+    settings = config.settings(run=run)
+    if settings.study:
+        raise ValueError(
+            f"The run {run} departs from the protocol of the arena, so it is planned as the study {settings.study}: "
+            f"plan it with {config.__name__}.settings(run={run!r}).plan()."
+        )
+    counts = set(settings.configs().values())
+    parts = [f"tabflow plan --store {store} --release {settings.release} --arena tabarena-v0.2"]
+    parts.append(f"--subset {settings.subset} --configs {counts.pop()}")
+    parts += [f"--method {method}" for method in settings.roster]
+    parts += [f"--dataset {dataset}" for dataset in settings.datasets or ()]
+    return " ".join(parts)

@@ -118,11 +118,14 @@ def test_a_new_dataset_adds_its_count_and_leaves_the_others(tmp_path):
 
 class ToyConfig:
     core = CoreRule()
-    roster = {f"M{m}": None for m in range(5)}
     release = "r"
 
+    @classmethod
+    def core_methods(cls):
+        return {f"M{m}": None for m in range(5)}
 
-def test_the_command_counts_the_roster_of_the_config_from_saved_entries(tmp_path, capsys):
+
+def test_the_command_counts_the_core_roster_of_the_config_from_saved_entries(tmp_path, capsys):
     entries, cells = _results({"a": 1.0, "b": 0.0})
     other = entries.assign(base_method="Other", method="Other (default)", metric_error=0.0)
     pd.concat([entries, other]).to_parquet(tmp_path / "entries.parquet")

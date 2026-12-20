@@ -57,7 +57,7 @@ def test_the_leaderboards_config_states_the_arenas_limits_and_the_context_plans_
     context = TabArenaV0pt2Context()
     assert (context.release, context.policy, context.certify_tiers) == (TabArenaV0pt2Alpha.release, POLICY, ("fast",))
     assert context.n_configs == TabArenaV0pt2Alpha.configs()
-    assert context.configs_of("XGBoost") == 20
+    assert context.configs_of("XGBoost") == 1
 
 
 @pytest.mark.parametrize("run", SHIPPED, ids=lambda run: run.__name__)
@@ -97,7 +97,7 @@ def test_the_leaderboard_fits_under_beyondarenas_limits():
     assert TabArenaV0pt2Alpha.policy() == beyondarena
     assert TabArenaV0pt2Alpha.pipeline() == {"calibration": None, "decision": None}
     assert TabArenaV0pt2Alpha.evaluation().reference == ("XGBoost (default)",)
-    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.subset) == ("tabarena-v0pt2-alpha", "lite")
+    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.subset) == ("tabarena-v0pt2-alpha", "core")
 
 
 def test_the_leaderboard_states_the_default_pipeline_of_a_model_and_cannot_change_it():
@@ -119,8 +119,8 @@ def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
     five = {name for name, method in roster.items() if method.validation == DefaultValidation(folds=5)}
     assert five == FIVE_FOLDS | {"EBM"}
     assert all(roster[name].validation is None for name in set(roster) - five)
-    tuned = {name: count for name, count in TabArenaV0pt2Alpha.configs().items() if count > 1}
-    assert tuned == dict.fromkeys(["XGBoost", "Linear", "RandomForest", "ExtraTrees"], 20)
+    assert set(TabArenaV0pt2Alpha.configs().values()) == {1}, "the default config of every method"
+    assert list(roster) == list(TabArenaV0pt2Alpha.ledger.roster()), "the chosen entrants of the ledger"
     assert "KNN" in roster
     assert TabArenaV0pt2Alpha.method_pipeline("XGBoost") == {
         "calibration": None,
@@ -215,7 +215,7 @@ def test_run_settings_refuse_what_would_make_them_no_run(changes, match):
 
 def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
     run = TabArenaV0pt2Alpha
-    assert (LEADERBOARD.name, LEADERBOARD.subset, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "lite", "")
+    assert (LEADERBOARD.name, LEADERBOARD.subset, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "core", "")
     assert (LEADERBOARD.policy, LEADERBOARD.hardware, LEADERBOARD.configs()) == (
         run.policy(),
         run.hardware(),

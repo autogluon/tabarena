@@ -2,11 +2,12 @@
 
 The protocol that gives a dataset its count:
 
-1. Run every method of the config's roster at the config's settings (its default config, the default pipeline) on
-   every outer split of the dataset, until the results have no imputed cell.
+1. Run every method of the config's core roster (``RunConfig.core_methods``, the core roster of its ledger) at
+   the config's settings (its default config, the default pipeline) on every outer split of the dataset, until the
+   results have no imputed cell. A ``datasets`` run of the ledger plans this.
 2. Compute the dataset's rank noise and its compute per split from these results, and apply :class:`CoreRule`.
 3. Store the count in :data:`CORE_COUNTS`. A new dataset adds its own count and leaves the others as they are;
-   computing every count again is a step of its own, as a new roster changes the noise and the compute.
+   computing every count again is a step of its own, as another core roster changes the noise and the compute.
 
 The rule is BeyondArena's ``core2k`` allocation (:mod:`bencheval.split_allocation`) written per dataset. ``core2k``
 adds, one at a time, the split with the largest drop in rank variance per second of compute until the benchmark
@@ -194,9 +195,8 @@ def _summary(table: pd.DataFrame, counts: Mapping[str, int] | None = None) -> st
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Compute the core counts of the config's roster from a result store or from saved entries."""
+    """Compute the core counts of the config's core roster from a result store or from saved entries."""
     import argparse
-    import dataclasses
     import importlib
 
     import pandas as pd
@@ -216,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     module, name = args.config.split(":")
     config = getattr(importlib.import_module(module), name)
     rule: CoreRule = config.core
-    roster = sorted(config.roster)
+    roster = sorted(config.core_methods())
     if args.entries:
         if not args.cells:
             parser.error("--entries needs --cells")
@@ -224,11 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.store:
         from tabarena.store.result_store import ResultStore
 
-        base = config.settings()
-        settings = base.replace(
-            subset="full", roster={m: dataclasses.replace(s, configs=1) for m, s in base.roster.items()}
-        )
-        context = settings.context()
+        context = config.settings().replace(subset="full", roster=config.core_methods()).context()
         store = ResultStore(Path(args.store), args.arena)
         cells = context.cells("full")
         incomplete = [m for m in roster if context.state(store, m, subset="full").state == "incomplete"]
@@ -240,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     entries = entries[entries["base_method"].isin(roster) & (entries["variant"] == "default")]
     absent = sorted(set(roster) - set(entries["base_method"]))
     if absent:
-        raise SystemExit(f"no entries of the roster methods {absent}")
+        raise SystemExit(f"no entries of the core roster's methods {absent}")
     table = rule.counts(entries, cells)
     with pd.option_context("display.max_rows", None, "display.width", 160):
         print(table.sort_values("dataset").to_string(index=False))

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.contexts.tabarena_v0pt2.ledger.model import Ledger
     from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
     from tabarena.pipeline import FeatureSteps
 
@@ -224,7 +225,12 @@ class RunConfig(TimeLimits):
     subset: ClassVar[str] = NOTSET
     """A subset of the arena (``tabarena.contexts.tabarena_v0pt2.subsets.SUBSETS``): ``lite``, ``full``, ..."""
     roster: ClassVar[Mapping[str, Method]] = NOTSET
-    """Every method of the run, by name."""
+    """Every method of the run, by name. The leaderboard's is the chosen entrant of every line of its ledger
+    (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Ledger.roster`)."""
+    ledger: ClassVar[Ledger | None] = None
+    """The ledger of the arena: its entrants, the runs under its protocol and the decisions on its leaderboard
+    (:mod:`tabarena.contexts.tabarena_v0pt2.ledger`). ``settings(run=...)`` plans one of its runs, and its core
+    roster is what :meth:`core_methods` gives. ``None`` for a config without one."""
     calibration: ClassVar[Any] = NOTSET
     """The calibration of every method: an element, ``None`` for none, or :data:`AS_METHOD`."""
     decision: ClassVar[Any] = NOTSET
@@ -289,10 +295,11 @@ class RunConfig(TimeLimits):
     """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
     bound."""
     core: ClassVar[CoreRule] = CoreRule()
-    """How many outer splits each dataset keeps in the ``core`` subset. The protocol: every roster method runs at
-    this config's settings (its default config, the default pipeline) on every split of a dataset, the results
-    have no imputed cell, and the rule turns the dataset's rank noise and compute per split into its count
-    (:mod:`tabarena.contexts.tabarena_v0pt2.core`, which also holds the command that computes and stores them)."""
+    """How many outer splits each dataset keeps in the ``core`` subset. The protocol: every method of the core
+    roster (:meth:`core_methods`) runs at this config's settings (its default config, the default pipeline) on
+    every split of a dataset, the results have no imputed cell, and the rule turns the dataset's rank noise and
+    compute per split into its count (:mod:`tabarena.contexts.tabarena_v0pt2.core`, which also holds the command
+    that computes and stores them)."""
 
     # what a method needs to be planned
     certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
@@ -354,6 +361,19 @@ class RunConfig(TimeLimits):
         return {name: method.configs for name, method in cls.roster.items()}
 
     @classmethod
+    def core_methods(cls) -> dict[str, Method]:
+        """The methods the core split counts are computed from, each at its default config.
+
+        The core roster of the config's ledger. A config without a ledger takes its own roster.
+        """
+        cls.check()
+        if cls.ledger is not None:
+            found = cls.ledger.core_methods()
+        else:
+            found = {name: replace(method, configs=1) for name, method in cls.roster.items()}
+        return {name: method.resolved(cls.validation) for name, method in found.items()}
+
+    @classmethod
     def pipeline(cls) -> dict[str, Any]:
         """The pipeline elements the run replaces for every method, by name; ``None`` switches a stage off."""
         cls.check()
@@ -364,10 +384,16 @@ class RunConfig(TimeLimits):
     def method_pipeline(cls, method: str) -> dict[str, Any]:
         """The pipeline elements the run replaces for ``method``: those of every method, then the method's own.
 
-        A method the roster does not name gets those of every method.
+        A method the roster does not name runs as the config's ledger has it
+        (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Ledger.protocol_method`), so an entrant that is not
+        on the leaderboard yet is planned under the protocol too. A method without an entrant gets the elements
+        of every method.
         """
         cls.check()
-        own = cls.methods()[method].overrides() if method in cls.roster else {}
+        found = cls.roster.get(method)
+        if found is None and cls.ledger is not None:
+            found = cls.ledger.protocol_method(method)
+        own = {} if found is None else found.resolved(cls.validation).overrides()
         return {**cls.pipeline(), **own}
 
     @classmethod
@@ -393,12 +419,22 @@ class RunConfig(TimeLimits):
         )
 
     @classmethod
-    def settings(cls) -> RunSettings:
-        """The settings that plan this run and print its launches."""
+    def settings(cls, run: str | None = None) -> RunSettings:
+        """The settings that plan this run and print its launches.
+
+        Args:
+            run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
+                with its configs, its subset and its datasets, under this config's limits and machines. ``None``
+                plans the leaderboard, the config's roster on its subset.
+
+        Raises:
+            ValueError: ``run`` is named and the config has no ledger.
+            KeyError: The ledger has no such run.
+        """
         from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
 
         cls.check()
-        return RunSettings(
+        settings = RunSettings(
             name=cls.name,
             release=cls.release,
             roster=cls.methods(),
@@ -414,6 +450,13 @@ class RunConfig(TimeLimits):
             require_features=cls.require_features,
             evaluation=cls.evaluation(),
         )
+        if run is None:
+            return settings
+        if cls.ledger is None:
+            raise ValueError(f"{cls.__name__} has no ledger, so it names no run {run!r}.")
+        found = cls.ledger.run(run)
+        roster = {name: method.resolved(cls.validation) for name, method in cls.ledger.run_methods(run).items()}
+        return settings.replace(name=found.name, roster=roster, subset=found.subset, datasets=found.datasets)
 
     @classmethod
     def context(

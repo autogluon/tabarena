@@ -52,6 +52,7 @@ class RunSettings:
         release: The Data Foundry release, as ``name@version``.
         roster: Every method of the run, with its configs and inner validation.
         subset: A subset of the arena.
+        datasets: The datasets of the subset the run is on; all of them when ``None``.
         policy: The budget policy. Another one than the leaderboard's makes the run a study named after the run.
         pipeline: Pipeline elements the run replaces for every method, by element name, such as
             ``{"calibration": None}``. Elements other than those the leaderboard runs a method with make the run a
@@ -72,6 +73,7 @@ class RunSettings:
     release: str
     roster: Mapping[str, Method]
     subset: str = "full"
+    datasets: tuple[str, ...] | None = None
     policy: BudgetPolicy = POLICY
     pipeline: Mapping[str, Any] = field(default_factory=dict)
     seed_replicates: tuple[int, ...] = (0,)
@@ -143,9 +145,12 @@ class RunSettings:
 
         Args:
             context: The arena; :meth:`context` when ``None``.
-            **options: Passed on to :meth:`TabArenaV0pt2Context.plan`, such as ``datasets`` or ``uncertified``.
+            **options: Passed on to :meth:`TabArenaV0pt2Context.plan`, such as ``uncertified``, or ``datasets``
+                in place of the run's own.
         """
         context = context or self.context()
+        if self.datasets is not None:
+            options.setdefault("datasets", list(self.datasets))
         common = {"subset": self.subset, "seed_replicates": self.seed_replicates}
         common |= {"on_demand_above_s": self.on_demand_above_s}
         if not self.study:

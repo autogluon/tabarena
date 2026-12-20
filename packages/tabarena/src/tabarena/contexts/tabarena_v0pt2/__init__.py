@@ -8,6 +8,7 @@ from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.core import CORE_COUNTS, CoreRule
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
+from tabarena.contexts.tabarena_v0pt2.ledger import LEDGER, Decision, Entrant, Ledger, Run
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     AS_METHOD,
     FEATURE_CACHE,
@@ -52,6 +53,7 @@ __all__ = [
     "FEATURE_CACHE",
     "GRID_AXES",
     "LEADERBOARD",
+    "LEDGER",
     "MACHINES",
     "NOTSET",
     "POLICY",
@@ -65,11 +67,15 @@ __all__ = [
     "VALIDATION",
     "CertificateError",
     "CoreRule",
+    "Decision",
+    "Entrant",
     "Evaluation",
     "EvaluationSettings",
     "Hardware",
+    "Ledger",
     "Method",
     "MethodState",
+    "Run",
     "RunConfig",
     "RunSettings",
     "ScaledLimit",
