@@ -8,6 +8,7 @@
   stage: predict
   exception: "builtins.MemoryError: ..."
   items: [dataset/r0_f0/c0/a0, ...]
+  lost_at: ["dataset/r0_f0/c0: a0 step 0 352 s, a1 step 0 350 s"]  # fit time of each lost attempt
   class: too_much_memory          # from here on: written by people, kept by every `tabflow triage`
   evidence: "peak 61 GB of 64 GB at predict on tasks above 800k rows"
   fix: "predict in chunks sized from ctx.memory_gb"
@@ -30,7 +31,7 @@ import yaml
 
 from tabarena.run import WorkBatch, WorkItem, code_sha, lock_hash
 from tabflow.store import base_key
-from tabflow.worker import MAX_ATTEMPTS, next_try, runs_again
+from tabflow.worker import MAX_ATTEMPTS, fit_seconds, next_try, runs_again
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -101,6 +102,33 @@ def failures(
     return found
 
 
+def lost_at(store: RunStore, found: Iterable[Failure]) -> list[str]:
+    """Where in its fit each lost attempt of an entry's example items lost its machine, by item; empty for failures
+    the items recorded themselves.
+
+    Losses of one item at the same point of the fit on several machines are a host out of memory, not
+    preemptions. The run records the second such loss as out of memory by itself (``Queue.repeated_loss``); this
+    shows the fit times of all lost attempts, so a pattern the rule leaves out (a loss at another fallback step,
+    attempts in an earlier store) is seen in triage.
+    """
+    lost = []
+    for failure in sorted(found, key=lambda f: f.item.key)[:EXAMPLES]:
+        times = []
+        for attempt in range(failure.item.attempt + 1):
+            record = failure.record if attempt == failure.item.attempt else None
+            record = record or store.record(dataclasses.replace(failure.item, attempt=attempt))
+            if record is None or record.failure is None:
+                continue
+            if (record.failure.exception or {}).get("raised_by") != "launcher":
+                continue
+            fit = fit_seconds((record.failure.budget_use or {}).get("open"))
+            if fit is not None:
+                times.append(f"a{attempt} step {record.item.fallback} {fit:.0f} s")
+        if times:
+            lost.append(f"{failure.item.key.rsplit('/', 1)[0]}: {', '.join(times)}")
+    return lost
+
+
 def _path(folder: Path, method: str, version: str) -> Path:
     return Path(folder) / method / f"{version}.yaml"
 
@@ -149,6 +177,8 @@ def triage(store: RunStore, folder: str | Path, batch: WorkBatch | None = None) 
                     items=sorted(f.item.key for f in found)[:EXAMPLES],
                     datasets=len({f.item.task.name for f in found}),
                 )
+                if lost := lost_at(store, found):
+                    entry["lost_at"] = lost
             else:
                 entry.update({k: old[k] for k in ("exit_cause", "stage", "exception", "raised_by") if k in old})
             entry.update({name: old.get(name, default) for name, default in DECIDED.items()})
