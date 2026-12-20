@@ -50,6 +50,7 @@ _VARY_SEED_ACROSS_FOLDS_MODELS = frozenset(
         "ExplainableBM",  # as AutoGluon's own class, which the wrapper keeps
         "ExtraTrees",
         "KNeighbors",
+        "LightGBM",  # as AutoGluon's own class, which the wrapper keeps
         "LightGBM-Prep-FTE200",
         "LightGBM-Prep-FTE25",
         "LinearModel",
