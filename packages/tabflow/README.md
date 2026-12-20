@@ -84,12 +84,10 @@ A stale attempt gets a failure record with the cause `infra` from the next worke
 that failed as `infra` or `preempted` run again as the next attempt, up to three attempts. Every other
 failure waits for triage.
 
-A stale attempt that stopped at the same point of its fit as the attempt before it, at the same fallback
-step (fit times within 15% of each other and at least a minute into the fit), gets the cause `oom_host`
-instead, and the next attempt takes the method's next fallback step. A host that runs out of memory faster
-than any look at it can act freezes, and its scheduler takes it for a lost machine and starts the job
-again; spot preemptions do not repeat at the same second of a fit. `tabflow triage` lists the fit time of
-every lost attempt of an entry's examples under `lost_at`.
+`tabflow triage` lists the fit time of every lost attempt of an entry's examples under `lost_at`. Losses of
+one item at the same point of its fit on several machines suggest a host that ran out of memory faster than
+any look at it could act: it froze, and its scheduler took it for a lost machine and started the job again.
+The run keeps recording them as lost machines; triage decides whether the item takes its next fallback step.
 
 ## The launcher
 
