@@ -30,7 +30,10 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, WorkBatch
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+
+    from data_foundry.task import TaskSpec
 
     from tabarena.run import BudgetPolicy
 
@@ -53,6 +56,11 @@ class RunSettings:
         roster: Every method of the run, with its configs and inner validation.
         subset: A subset of the arena.
         datasets: The datasets of the subset the run is on; all of them when ``None``.
+        on: Whether the run is on a task of those, as the scope of a ledger run's entrants decides; every task
+            when ``None``.
+        probes: Datasets the run is on next to those ``on`` holds.
+        apart: Store the results under the run's name even when the run changes nothing. A ledger run of entrants
+            that do not hold their method's own keys is stored this way.
         policy: The budget policy. Another one than the leaderboard's makes the run a study named after the run.
         pipeline: Pipeline elements the run replaces for every method, by element name, such as
             ``{"calibration": None}``. Elements other than those the leaderboard runs a method with make the run a
@@ -74,6 +82,9 @@ class RunSettings:
     roster: Mapping[str, Method]
     subset: str = "full"
     datasets: tuple[str, ...] | None = None
+    on: Callable[[TaskSpec], bool] | None = None
+    probes: tuple[str, ...] = ()
+    apart: bool = False
     policy: BudgetPolicy = POLICY
     pipeline: Mapping[str, Any] = field(default_factory=dict)
     seed_replicates: tuple[int, ...] = (0,)
@@ -108,10 +119,11 @@ class RunSettings:
         """The study the run is planned as: its name when it departs from the leaderboard, else empty.
 
         The leaderboard is the config of the arena's context (:class:`TabArenaV0pt2Context`): its limits, seed
-        replicate 0, and the pipeline elements it runs each method with, on which a run's own go.
+        replicate 0, and the pipeline elements it runs each method with, on which a run's own go. A run that is
+        stored ``apart`` is a study whatever it changes.
         """
         leaderboard = TabArenaV0pt2Context.config
-        departs = self.policy != leaderboard.policy() or any(self.seed_replicates)
+        departs = self.apart or self.policy != leaderboard.policy() or any(self.seed_replicates)
         for method in self.roster:
             arena = leaderboard.method_pipeline(method)
             departs = departs or {**arena, **self.overrides(method)} != arena
@@ -149,8 +161,8 @@ class RunSettings:
                 in place of the run's own.
         """
         context = context or self.context()
-        if self.datasets is not None:
-            options.setdefault("datasets", list(self.datasets))
+        if self.datasets is not None or self.on is not None:
+            options.setdefault("datasets", self.dataset_names(context))
         common = {"subset": self.subset, "seed_replicates": self.seed_replicates}
         common |= {"on_demand_above_s": self.on_demand_above_s}
         if not self.study:
@@ -180,6 +192,11 @@ class RunSettings:
             code_sha=first.code_sha,
             uncertified={method: why for batch in batches for method, why in batch.uncertified.items()},
         )
+
+    def dataset_names(self, context: TabArenaV0pt2Context) -> list[str]:
+        """The datasets the run is on: those of its subset that it names and that ``on`` holds, then its probes."""
+        inside = [spec.name for spec in context.tasks(self.subset, self.datasets) if self.on is None or self.on(spec)]
+        return [*inside, *(probe for probe in self.probes if probe not in inside)]
 
     @staticmethod
     def track(method: str) -> Track:

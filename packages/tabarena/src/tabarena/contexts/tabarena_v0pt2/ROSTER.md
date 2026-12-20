@@ -50,10 +50,24 @@ Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18,
 
 ## Runs
 
-| Run | Kind | Subset | Configs | Entrants | Question |
-|---|---|---|---|---|---|
-| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | How many outer splits does each of the 193 datasets of the release keep in the core subset? |
-| tuning-split1 | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | What do 20 configs add over the default config of a tree model and of the linear model? |
+| Run | Kind | Subset | Configs | Entrants | Results under | Question |
+|---|---|---|---|---|---|---|
+| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? |
+| tuning-split1 | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
+
+## Scopes
+
+The parts of the datasets an entrant can differ from its parent on.
+
+| Scope | Tasks |
+|---|---|
+| text | tasks with a text column |
+| smiles | tasks with a SMILES column |
+| datetime | tasks with a date or time column |
+| temporal | tasks whose rows a time orders |
+| grouped | tasks whose rows come in groups |
+| classification | binary and multiclass tasks |
+| regression | regression tasks |
 
 ## Decisions
 

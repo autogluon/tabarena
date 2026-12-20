@@ -1,4 +1,6 @@
-"""The commands of the ledger: ``status``, ``write`` and ``plan`` (:mod:`tabarena.contexts.tabarena_v0pt2.ledger`)."""
+"""The commands of the ledger: ``status``, ``compare``, ``line``, ``write`` and ``plan``
+(:mod:`tabarena.contexts.tabarena_v0pt2.ledger`).
+"""
 
 from __future__ import annotations
 
@@ -21,7 +23,12 @@ def _config(stated: str):
 def _status(args: argparse.Namespace) -> int:
     import pandas as pd
 
-    from tabarena.contexts.tabarena_v0pt2.ledger.report import entrant_status, history_faults, run_status
+    from tabarena.contexts.tabarena_v0pt2.ledger.report import (
+        entrant_status,
+        history_faults,
+        run_status,
+        version_faults,
+    )
     from tabarena.store.result_store import ResultStore
 
     config = _config(args.config)
@@ -31,8 +38,39 @@ def _status(args: argparse.Namespace) -> int:
             print(entrant_status(config, store).to_string(index=False))
             print()
         print(run_status(config, store, args.run or None).to_string(index=False))
-    for fault in history_faults(config.ledger):
+    faults = history_faults(config.ledger)
+    for fault in faults if args.run else [*faults, *version_faults(config, store)]:
         print(fault, file=sys.stderr)
+    return 0
+
+
+def _reader(args: argparse.Namespace):
+    from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader
+    from tabarena.store.result_store import ResultStore
+
+    store = ResultStore(Path(args.store), args.arena)
+    return Reader(_config(args.config), store, subset=args.subset, workers=args.workers)
+
+
+def _compare(args: argparse.Namespace) -> int:
+    try:
+        print(_reader(args).compare(args.entrant).text())
+    except KeyError as error:
+        print(error.args[0], file=sys.stderr)
+        return 2
+    return 0
+
+
+def _line(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    try:
+        view = _reader(args).line_view(args.line)
+    except KeyError as error:
+        print(error.args[0], file=sys.stderr)
+        return 2
+    with pd.option_context("display.max_rows", None, "display.width", 240, "display.max_colwidth", 80):
+        print(view.to_string(index=False))
     return 0
 
 
@@ -82,6 +120,22 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
     sub.add_argument("--arena", default="TabArena-v0.2")
     sub.add_argument("--run", action="append", help="a run of the ledger; repeat for more. Leaves the entrants out")
+
+    for name, run, text, what in (
+        (
+            "compare",
+            _compare,
+            "An entrant against the chosen entrant of its line: the leaderboard with each.",
+            "entrant",
+        ),
+        ("line", _line, "Every entrant of a line, each with its Elo in place of the line's chosen entrant.", "line"),
+    ):
+        sub = command(name, run, text)
+        sub.add_argument(what, help=f"the {what}, as the ledger names it")
+        sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
+        sub.add_argument("--arena", default="TabArena-v0.2")
+        sub.add_argument("--subset", help="a subset of the arena; the config's when left out")
+        sub.add_argument("--workers", type=int, default=1, help="the datasets whose entries are computed at one time")
 
     sub = command("write", _write, "Write ROSTER.md, the summary of the ledger and of its methods' histories.")
     sub.add_argument("--check", action="store_true", help="write nothing; fail when the file is not up to date")

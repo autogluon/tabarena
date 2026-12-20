@@ -15,6 +15,7 @@ rows, the other models with the config's validation.
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.ledger.scopes import SCOPES
 
 ENTRANTS = (
     # one fit on all sampled rows
@@ -84,5 +85,5 @@ DECISIONS = (
     ),
 )
 
-LEDGER = Ledger(ENTRANTS, RUNS, DECISIONS)
+LEDGER = Ledger(ENTRANTS, RUNS, DECISIONS, SCOPES)
 """The ledger of TabArena-v0.2."""

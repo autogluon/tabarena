@@ -28,6 +28,8 @@ ENTRANT_COLUMNS = (
     "state",
     "version",
     "current_version",
+    "stored",
+    "scope",
     "subset",
     "results",
     "planned",
@@ -35,6 +37,7 @@ ENTRANT_COLUMNS = (
     "open",
     "excluded",
     "record_versions",
+    "note",
 )
 """The columns of :func:`entrant_status`."""
 RUN_COLUMNS = ("run", "kind", "subset", "configs", "entrant", "results", "planned", "missing", "open", "excluded")
@@ -122,6 +125,7 @@ def _entrant_row(ledger: Ledger, config: type[RunConfig], entrant: Entrant, conf
 
 def roster_page(config: type[RunConfig]) -> str:
     """The summary of a config's ledger as Markdown: its leaderboard, entrants, runs, decisions and versions."""
+    from tabarena.contexts.tabarena_v0pt2.ledger.read import changes
     from tabarena.method.history import read_history
 
     ledger = config.ledger
@@ -157,11 +161,18 @@ def roster_page(config: type[RunConfig]) -> str:
                 *_entrant_row(ledger, config, entrant, standing.configs.get(entrant.id, 1))[:3],
                 standing.state(entrant.id),
                 entrant.parent or "",
+                entrant.scope or "every dataset",
+                changes(ledger, entrant, config),
                 entrant.note,
             ]
             for entrant in others
         ]
-        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Note"], rows)
+        lines += [
+            "Changes are what the entrant's entry states against its parent's. An entrant with a scope has results",
+            "of its own on the datasets of the scope, and its parent's on the others.",
+            "",
+        ]
+        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Scope", "Changes", "Note"], rows)
     else:
         lines += ["None: every entrant of the ledger is on the leaderboard.", ""]
 
@@ -177,10 +188,21 @@ def roster_page(config: type[RunConfig]) -> str:
         "",
     ]
     rows = [
-        [run.name, run.kind, run.subset, run.configs, _named(run.entrants, standing.core_roster), run.question]
+        [
+            run.name,
+            run.kind,
+            run.subset,
+            run.configs,
+            _named(run.entrants, standing.core_roster),
+            ledger.study_of(run.entrants[0]) or "the methods' own keys",
+            run.question,
+        ]
         for run in ledger.runs
     ]
-    lines += _table(["Run", "Kind", "Subset", "Configs", "Entrants", "Question"], rows)
+    lines += _table(["Run", "Kind", "Subset", "Configs", "Entrants", "Results under", "Question"], rows)
+
+    lines += ["## Scopes", "", "The parts of the datasets an entrant can differ from its parent on.", ""]
+    lines += _table(["Scope", "Tasks"], [[scope.name, scope.about] for scope in ledger.scopes])
 
     lines += ["## Decisions", ""]
     rows = [
@@ -224,53 +246,61 @@ def _held(context, store: ResultStore, method: str, subset) -> dict[str, Any]:
     }
 
 
-def _record_versions(context, store: ResultStore, method: str, subset) -> str:
-    """The method versions the records of the planned items state, each with its count."""
-    try:
-        records = store.records(method, governs=True, seed_replicate=0)
-    except FileNotFoundError:
-        return ""
-    planned = context.planned(method, subset)
-    held = records.merge(planned, on=["dataset", "repeat", "fold", "config"])
-    counts = held.groupby("method_version").size()
-    return ", ".join(f"{version}: {count:,}" for version, count in counts.items())
-
-
 def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
     """Every entrant of a config's ledger against the leaderboard's subset, from a result store.
 
     An entrant is ready for a decision when its ``results`` are ``complete``: every planned item has a record
-    and none is excluded, so the entrant has no imputed cell. ``record_versions`` counts the records by the
-    version of the method they state: a version that only changed the fallback steps ran the failed items alone.
+    and none is excluded, so the entrant has no imputed cell. An entrant with a scope is held against the plan
+    with its own results inside the scope and its parent's outside it. ``record_versions`` counts the records of
+    its own results by the version of the method they state: a version that only changed the fallback steps ran
+    the failed items alone.
 
     Returns:
         :data:`ENTRANT_COLUMNS`, one row per entrant in the order of the ledger. ``current_version`` is the
-        version the method's history ends with.
+        version the method's history ends with, ``stored`` the study the entrant's own results are under (empty
+        for the method's own keys, ``no run`` while no run holds it), ``results`` is ``none`` without an upload,
+        and ``note`` says when the entrant was built on an entrant its line no longer shows.
     """
     import pandas as pd
 
-    from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader
     from tabarena.method.history import current_version
 
-    ledger = config.ledger
-    standing = ledger.standing()
+    ledger, reader = config.ledger, Reader(config, store)
     rows = []
     for entrant in ledger.entrants:
-        configs = {entrant.method: standing.configs.get(entrant.id, 1)}
-        context = TabArenaV0pt2Context(config.release, n_configs=configs)
+        state, study = reader.state(entrant.id), ledger.study_of(entrant.id)
+        counts = reader.record_versions(entrant.id)
         rows.append(
             {
                 "entrant": entrant.id,
                 "line": ledger.line(entrant.id),
-                "state": standing.state(entrant.id),
+                "state": reader.standing.state(entrant.id),
                 "version": entrant.version,
                 "current_version": current_version(entrant.method),
+                "stored": "no run" if study is None else study,
+                "scope": entrant.scope or "",
                 "subset": config.subset,
-                **_held(context, store, entrant.method, config.subset),
-                "record_versions": _record_versions(context, store, entrant.method, config.subset),
+                "results": state.state if reader.uploaded(entrant.id) else "none",
+                "planned": state.planned,
+                "missing": state.missing if reader.uploaded(entrant.id) else None,
+                "open": state.open if reader.uploaded(entrant.id) else None,
+                "excluded": len(state.excluded),
+                "record_versions": ", ".join(f"{version or 'none'}: {count:,}" for version, count in counts.items()),
+                "note": reader.built_on(entrant.id),
             }
         )
     return pd.DataFrame(rows, columns=list(ENTRANT_COLUMNS))
+
+
+def version_faults(config: type[RunConfig], store: ResultStore) -> list[str]:
+    """Every entrant whose own records state another version of its method than the entrant's, one sentence each
+    (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.read.Reader.version_faults`).
+    """
+    from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader
+
+    reader = Reader(config, store)
+    return [fault for entrant in config.ledger.entrants for fault in reader.version_faults(entrant.id)]
 
 
 def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | None = None) -> pd.DataFrame:
@@ -282,12 +312,13 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
         runs: The runs to read; every run when ``None``.
 
     Returns:
-        :data:`RUN_COLUMNS`, one row per entrant of a run.
+        :data:`RUN_COLUMNS`, one row per entrant of a run. A run of entrants with a scope is held against the
+        datasets of the scope and its probes, and one whose results are stored under its name is read from there.
     """
     import pandas as pd
 
     from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
-    from tabarena.contexts.tabarena_v0pt2.subsets import Subset
+    from tabarena.contexts.tabarena_v0pt2.ledger.read import within
 
     ledger = config.ledger
     rows = []
@@ -295,17 +326,11 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
         if runs is not None and run.name not in runs:
             continue
         settings = config.settings(run=run.name)
-        side = store.of_study(settings.study) if settings.study else store
+        side = store.of_study(settings.study)
         context = TabArenaV0pt2Context(config.release, n_configs=settings.configs())
         subset = context.subset(run.subset)
-        if run.datasets is not None:
-            inside, names = subset.tasks, set(run.datasets)
-            subset = Subset(
-                subset.name,
-                tasks=lambda spec, inside=inside, names=names: inside(spec) and spec.name in names,
-                splits=subset.splits,
-                published=subset.published,
-            )
+        if settings.datasets is not None or settings.on is not None:
+            subset = within(subset, settings.dataset_names(context))
         for found in run.entrants:
             held = _held(context, side, ledger.entrant(found).method, subset)
             rows.append(

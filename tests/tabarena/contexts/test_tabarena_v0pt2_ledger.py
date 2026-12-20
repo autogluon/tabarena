@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +25,7 @@ from tabarena.contexts.tabarena_v0pt2.ledger import (
     Run,
 )
 from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
+from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
 from tabarena.contexts.tabarena_v0pt2.ledger.report import (
     ROSTER_PAGE,
     entrant_status,
@@ -52,6 +54,15 @@ def _ledger(*decisions: Decision, runs: tuple[Run, ...] = ()) -> Ledger:
 
 def _decision(day: str, action: str, *entrants: str, **more) -> Decision:
     return Decision(day, action, entrants, evidence="a comparison", **more)
+
+
+ODD = (Scope("odd", "the odd tasks", lambda spec: True),)
+
+
+def _scoped(*runs: Run) -> Ledger:
+    """The entrants with ``A2`` on a scope."""
+    entrants = (ENTRANTS[0], ENTRANTS[1], Entrant(A2, version="1", parent=A, scope="odd"), ENTRANTS[3])
+    return Ledger(entrants, runs, scopes=ODD)
 
 
 # ------------------------------------------------------------------------------------------------- the entries
@@ -115,9 +126,41 @@ def test_a_ledger_refuses_entries_that_do_not_fit_together():
         (lambda: _ledger(_decision("2026-01-01", "admit", A, run="none")), "names no run of the ledger"),
         (lambda: _ledger(_decision("2026-01-01", "retire", A)), "which is not admitted"),
         (lambda: _ledger(_decision("2026-01-01", "configs", A, configs=20)), "which is not admitted"),
+        (lambda: Ledger((Entrant(A, "1"), Entrant(A2, "1", parent=A, scope="text"))), "is no scope of the ledger"),
+        (lambda: Ledger((Entrant(A, "1", scope="odd"),), scopes=ODD), "needs a parent of its own method"),
+        (lambda: Ledger((Entrant(A, "1"), Entrant(C, "1", parent=A, scope="odd")), scopes=ODD), "of its own method"),
+        (lambda: _scoped(Run("r", "study", "Why?", (A2, C))), "differ in their scope"),
+        (lambda: _ledger(runs=(Run("r", "study", "Why?", (A2, B)),)), "stores its results in one place"),
+        (
+            lambda: _ledger(runs=(Run("r", "model", "Why?", (A2,)), Run("s", "model", "Why?", (A2,)))),
+            "one run holds it",
+        ),
+        (lambda: _ledger(runs=(Run("r", "model", "Why?", (A,), probes=("d",)),)), "no scope to be outside of"),
     ):
         with pytest.raises(LedgerError, match=match):
             build()
+
+
+def test_a_later_entrant_of_a_method_is_stored_under_the_name_of_its_run():
+    ledger = _scoped(Run("first", "study", "How do they do?", (A, B)), Run("more-trees", "model", "Why?", (A2,)))
+    assert [ledger.apart(found) for found in (A, B, A2, C)] == [False, False, True, False]
+    assert [ledger.study_of(found) for found in (A, A2, C)] == ["", "more-trees", ""]
+    assert Ledger(ENTRANTS).study_of(A2) is None, "no run holds it yet"
+    assert ledger.scope("odd").about == "the odd tasks" and ledger.entrant(A2).scope == "odd"
+    with pytest.raises(KeyError, match="has no scope"):
+        ledger.scope("even")
+    more = ledger.extended(scopes=(Scope("even", "the even tasks", lambda spec: False),))
+    assert [scope.name for scope in more.scopes] == ["odd", "even"]
+
+
+def test_an_entrant_states_the_other_pipeline_elements_it_replaces():
+    entrant = Entrant(A2, "1", None, parent=A, pipeline={"calibration": None})
+    method = entrant.as_method(configs=3)
+    assert method == Method(configs=3, validation=None, pipeline={"calibration": None})
+    assert method.overrides() == {"calibration": None, "validation": NoValidation()}
+    assert Method(configs=1, validation=AS_METHOD, pipeline={"decision": None}).overrides() == {"decision": None}
+    with pytest.raises(ValueError, match="its validation is stated on its own"):
+        Method(configs=1, pipeline={"validation": None})
 
 
 # -------------------------------------------------------------------------------------------- what they give
@@ -163,8 +206,8 @@ def test_a_run_of_the_ledger_is_its_entrants_with_its_configs():
     assert ledger.run_methods("tuning") == {"A": Method(configs=20), "B": Method(configs=20, validation=None)}
     with pytest.raises(KeyError, match="has no run 'other'; it has"):
         ledger.run("other")
-    assert ledger.protocol_method("A") == Method(configs=1), "the chosen entrant of a method"
-    assert ledger.protocol_method("B") == Method(configs=1, validation=None), "else its first entrant"
+    assert ledger.protocol_method("A") == Method(configs=1), "the first entrant of a method"
+    assert ledger.protocol_method("B") == Method(configs=1, validation=None)
     assert ledger.protocol_method("D") is None
 
 
@@ -344,3 +387,23 @@ def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path,
     assert printed.startswith("tabflow plan --store gs://bucket/run") and "--subset full --configs 1" in printed
     assert printed.count("--method ") == 22
     assert main(["plan", "other"]) == 2 and "has no run 'other'" in capsys.readouterr().err
+
+
+def test_the_scopes_of_the_arena_are_rules_over_a_task():
+    def task(problem="binary", kinds=(), time=None, group=()):
+        roles = SimpleNamespace(time=time, group=group)
+        return SimpleNamespace(info=SimpleNamespace(problem_type=problem, feature_kinds=kinds, column_roles=roles))
+
+    def scopes_of(spec) -> set[str]:
+        return {scope.name for scope in LEDGER.scopes if scope.on(spec)}
+
+    assert scopes_of(task()) == {"classification"}
+    assert scopes_of(task("regression", (("a", "numeric"), ("note", "text")))) == {"regression", "text"}
+    assert scopes_of(task("multiclass", (("s", "smiles"), ("d", "datetime")), time="d", group=("g",))) == {
+        "classification",
+        "smiles",
+        "datetime",
+        "temporal",
+        "grouped",
+    }
+    assert scopes_of(task(kinds=None)) == {"classification"}, "a task that states no feature kinds"

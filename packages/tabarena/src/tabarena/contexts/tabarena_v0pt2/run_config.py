@@ -8,7 +8,7 @@ is used. :class:`TimeLimits` holds the time limits alone.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
@@ -186,6 +186,10 @@ first runs used."""
 
 
 # ------------------------------------------------------------------------------------------------------- the run
+OTHER_ELEMENTS = ("sampler", "features", "weighting", "final", "calibration", "decision")
+"""The pipeline elements next to the validation (``tabarena.pipeline.Pipeline``)."""
+
+
 @dataclass(frozen=True)
 class Method:
     """A method of a run's roster.
@@ -196,14 +200,23 @@ class Method:
         validation: The inner validation of every fit: :data:`VALIDATION` for the config's own
             (:attr:`RunConfig.validation`), an element such as ``DefaultValidation(folds=5)``, ``None`` for one fit
             on all sampled rows, or :data:`AS_METHOD`.
+        pipeline: Other pipeline elements the run replaces for the method, by element name
+            (:data:`OTHER_ELEMENTS`), such as ``{"calibration": None}``; ``None`` switches a stage off.
     """
 
     configs: int
     validation: Any = VALIDATION
+    pipeline: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.configs < 1:
             raise ValueError(f"A method runs at least its default config, not {self.configs}.")
+        unknown = sorted(set(self.pipeline) - set(OTHER_ELEMENTS))
+        if unknown:
+            raise ValueError(
+                f"A method's pipeline names elements of {OTHER_ELEMENTS}, and its validation is stated on its own; "
+                f"not {unknown}."
+            )
 
     def resolved(self, validation: Any) -> Method:
         """The method with :data:`VALIDATION` replaced by ``validation``, the config's own."""
@@ -214,8 +227,8 @@ class Method:
         if self.validation is VALIDATION:
             raise ValueError("Resolve the config's validation first (Method.resolved).")
         if self.validation is AS_METHOD:
-            return {}
-        return {"validation": NoValidation() if self.validation is None else self.validation}
+            return dict(self.pipeline)
+        return {**self.pipeline, "validation": NoValidation() if self.validation is None else self.validation}
 
 
 class RunConfig(TimeLimits):
@@ -384,15 +397,15 @@ class RunConfig(TimeLimits):
     def method_pipeline(cls, method: str) -> dict[str, Any]:
         """The pipeline elements the run replaces for ``method``: those of every method, then the method's own.
 
-        A method the roster does not name runs as the config's ledger has it
-        (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Ledger.protocol_method`), so an entrant that is not
-        on the leaderboard yet is planned under the protocol too. A method without an entrant gets the elements
-        of every method.
+        These are the elements of the results stored under the method's own keys. With a ledger they are those
+        of the method's first entrant (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Ledger.protocol_method`),
+        whether a decision is on it or not: a later entrant of the method stores its results under the name of
+        its run. Without one they are the roster's. A method that neither names gets the elements of every method.
         """
         cls.check()
-        found = cls.roster.get(method)
-        if found is None and cls.ledger is not None:
-            found = cls.ledger.protocol_method(method)
+        found = None if cls.ledger is None else cls.ledger.protocol_method(method)
+        if found is None:
+            found = cls.roster.get(method)
         own = {} if found is None else found.resolved(cls.validation).overrides()
         return {**cls.pipeline(), **own}
 
@@ -424,8 +437,10 @@ class RunConfig(TimeLimits):
 
         Args:
             run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
-                with its configs, its subset and its datasets, under this config's limits and machines. ``None``
-                plans the leaderboard, the config's roster on its subset.
+                with its configs, its subset, its datasets, the scope of its entrants and its probes, under this
+                config's limits and machines. A run of entrants that do not hold their method's own keys is
+                stored under its name. ``None`` plans the config's roster on its subset, which is the
+                leaderboard as long as every chosen entrant holds its method's own keys.
 
         Raises:
             ValueError: ``run`` is named and the config has no ledger.
@@ -454,9 +469,19 @@ class RunConfig(TimeLimits):
             return settings
         if cls.ledger is None:
             raise ValueError(f"{cls.__name__} has no ledger, so it names no run {run!r}.")
-        found = cls.ledger.run(run)
-        roster = {name: method.resolved(cls.validation) for name, method in cls.ledger.run_methods(run).items()}
-        return settings.replace(name=found.name, roster=roster, subset=found.subset, datasets=found.datasets)
+        ledger = cls.ledger
+        found = ledger.run(run)
+        roster = {name: method.resolved(cls.validation) for name, method in ledger.run_methods(run).items()}
+        scope = ledger.entrant(found.entrants[0]).scope
+        return settings.replace(
+            name=found.name,
+            roster=roster,
+            subset=found.subset,
+            datasets=found.datasets,
+            on=None if scope is None else ledger.scope(scope).on,
+            probes=found.probes,
+            apart=ledger.apart(found.entrants[0]),
+        )
 
     @classmethod
     def context(

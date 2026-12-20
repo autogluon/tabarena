@@ -7,11 +7,15 @@ no entry of it.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from tabarena.contexts.tabarena_v0pt2.run_config import VALIDATION, Method
+
+if TYPE_CHECKING:
+    from data_foundry.task import TaskSpec
 
 ENTRANT_ID = re.compile(r"(?P<method>[^@\s]+)@(?P<date>\d{4}-\d{2}-\d{2})(?P<letter>[a-z]?)")
 """An entrant id: the method, the day the entrant was defined, and a letter for a second one of that day."""
@@ -29,8 +33,23 @@ class LedgerError(ValueError):
 
 
 @dataclass(frozen=True)
+class Scope:
+    """A part of the datasets, by a rule over tasks: where an entrant differs from its parent.
+
+    Args:
+        name: The name an entrant states.
+        about: Which tasks the scope holds, in a few words.
+        on: Whether a task is in the scope; it reads the task spec only.
+    """
+
+    name: str
+    about: str
+    on: Callable[[TaskSpec], bool] = field(compare=False)
+
+
+@dataclass(frozen=True)
 class Entrant:
-    """A method as it enters the arena: a registry method at one version of its history, with its validation.
+    """A method as it enters the arena: a registry method at one version of its history, with its pipeline.
 
     Args:
         id: ``<method>@<YYYY-MM-DD>``, the name a run calls the method by and the day the entrant was defined
@@ -43,6 +62,12 @@ class Entrant:
         parent: The entrant this one was made from. The entrants that share a root are a line, and a leaderboard
             has one row per line.
         note: What the entrant changes against its parent.
+        pipeline: Other pipeline elements the entrant replaces, by element name
+            (:data:`~tabarena.contexts.tabarena_v0pt2.run_config.OTHER_ELEMENTS`); ``None`` switches a stage off.
+        scope: The scope of the ledger the entrant runs on, for an entrant that differs from its parent on a part
+            of the datasets only. Outside its scope its results are its parent's, which holds when the checks of
+            :func:`~tabarena.contexts.tabarena_v0pt2.ledger.read.scope_faults` pass. ``None`` for an entrant that
+            runs on every dataset.
     """
 
     id: str
@@ -50,6 +75,8 @@ class Entrant:
     validation: Any = VALIDATION
     parent: str | None = None
     note: str = ""
+    pipeline: Mapping[str, Any] = field(default_factory=dict)
+    scope: str | None = None
 
     def __post_init__(self) -> None:
         if ENTRANT_ID.fullmatch(self.id) is None:
@@ -70,7 +97,7 @@ class Entrant:
 
     def as_method(self, configs: int = 1) -> Method:
         """The entrant as a method of a run's roster, with ``configs`` configs."""
-        return Method(configs=configs, validation=self.validation)
+        return Method(configs=configs, validation=self.validation, pipeline=dict(self.pipeline))
 
 
 @dataclass(frozen=True)
@@ -87,7 +114,10 @@ class Run:
         subset: A subset of the arena. ``full`` is for a ``datasets`` run; every other run is on ``core``, or on
             ``lite`` as a pilot.
         configs: The configs of every entrant, counted from its default.
-        datasets: The datasets of the subset the run is on; all of them when ``None``.
+        datasets: The datasets of the subset the run is on; all of them when ``None``. Entrants with a scope run
+            on those of them inside it.
+        probes: Datasets outside the scope of the run's entrants that the run is on as well. An entrant's
+            results there are held against its parent's: equal errors are what lets the two be read as one.
     """
 
     name: str
@@ -97,6 +127,7 @@ class Run:
     subset: str = "core"
     configs: int = 1
     datasets: tuple[str, ...] | None = None
+    probes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if RUN_NAME.fullmatch(self.name) is None:
@@ -180,15 +211,22 @@ class Ledger:
     Only what someone decided is written into a ledger. What was measured (which splits an entrant has results
     on, its errors, its Elo) is read from the result store.
 
+    The first entrant of a method holds the method's own keys in the result store. Every later entrant of the
+    method stores its results apart, under the name of the one run that holds it (:meth:`study_of`), so a
+    candidate never overwrites what the leaderboard shows, and a decision moves no result.
+
     Raises:
-        LedgerError: The entries do not fit together: an id is used twice, a parent, an entrant of a run or of a
-            decision is unknown, the parents run in a circle, a run holds two entrants of one method, the
-            decisions are out of order, or a decision is on an entrant in a state it does not apply to.
+        LedgerError: The entries do not fit together: an id is used twice, a parent, a scope, an entrant of a run
+            or of a decision is unknown, the parents run in a circle, an entrant with a scope has no parent of its
+            method, a run holds two entrants of one method, entrants of two scopes, or entrants stored apart next
+            to others, an entrant stored apart is in two runs, the decisions are out of order, or a decision is
+            on an entrant in a state it does not apply to.
     """
 
     entrants: tuple[Entrant, ...]
     runs: tuple[Run, ...] = ()
     decisions: tuple[Decision, ...] = ()
+    scopes: tuple[Scope, ...] = ()
 
     def __post_init__(self) -> None:
         ids = [entrant.id for entrant in self.entrants]
@@ -200,6 +238,15 @@ class Ledger:
             if entrant.parent is not None and entrant.parent not in known:
                 raise LedgerError(f"The parent of {entrant.id} is no entrant of the ledger: {entrant.parent!r}.")
             self.line(entrant.id)  # raises on a circle
+            if entrant.scope is None:
+                continue
+            if entrant.scope not in {scope.name for scope in self.scopes}:
+                raise LedgerError(f"The scope of {entrant.id} is no scope of the ledger: {entrant.scope!r}.")
+            if entrant.parent is None or self.entrant(entrant.parent).method != entrant.method:
+                raise LedgerError(
+                    f"{entrant.id} has a scope, so outside it its results are its parent's: it needs a parent of "
+                    "its own method."
+                )
         names = [run.name for run in self.runs]
         twice = sorted({found for found in names if names.count(found) > 1})
         if twice:
@@ -209,6 +256,21 @@ class Ledger:
             methods = [self.entrant(found).method for found in run.entrants]
             if len(set(methods)) < len(methods):
                 raise LedgerError(f"The run {run.name} holds two entrants of one method; a run has one per method.")
+            if len({self.entrant(found).scope for found in run.entrants}) > 1:
+                raise LedgerError(f"The entrants of the run {run.name} differ in their scope; a run has one.")
+            if len({self.apart(found) for found in run.entrants}) > 1:
+                raise LedgerError(
+                    f"The run {run.name} holds entrants whose results are stored under its name next to entrants "
+                    "that hold their method's own keys; a run stores its results in one place."
+                )
+            if run.probes and self.entrant(run.entrants[0]).scope is None:
+                raise LedgerError(f"The run {run.name} names probes, and its entrants have no scope to be outside of.")
+        for entrant in self.entrants:
+            held = [run.name for run in self.runs if entrant.id in run.entrants]
+            if self.apart(entrant.id) and len(held) > 1:
+                raise LedgerError(
+                    f"{entrant.id} stores its results under the name of its run, so one run holds it; not {held}."
+                )
         for earlier, later in zip(self.decisions, self.decisions[1:], strict=False):
             if later.date < earlier.date:
                 raise LedgerError(
@@ -247,6 +309,35 @@ class Ledger:
             if run.name == name:
                 return run
         raise KeyError(f"The ledger has no run {name!r}; it has {[run.name for run in self.runs]}.")
+
+    def scope(self, name: str) -> Scope:
+        """The scope named ``name``.
+
+        Raises:
+            KeyError: The ledger has no such scope.
+        """
+        for scope in self.scopes:
+            if scope.name == name:
+                return scope
+        raise KeyError(f"The ledger has no scope {name!r}; it has {[scope.name for scope in self.scopes]}.")
+
+    def apart(self, entrant: str) -> bool:
+        """Whether an entrant stores its results apart from its method's own keys: every entrant but the first
+        of its method.
+        """
+        found = self.entrant(entrant)
+        first = next(held for held in self.entrants if held.method == found.method)
+        return first.id != found.id
+
+    def study_of(self, entrant: str) -> str | None:
+        """The study an entrant's own results are stored under.
+
+        Empty for the first entrant of a method, whose results are the method's own keys. The name of the run
+        that holds it for a later one, and ``None`` while no run does.
+        """
+        if not self.apart(entrant):
+            return ""
+        return next((run.name for run in self.runs if entrant in run.entrants), None)
 
     def line(self, entrant: str) -> str:
         """The line of an entrant: the method of the entrant its parents end at."""
@@ -313,15 +404,14 @@ class Ledger:
         return self._methods(run.entrants, dict.fromkeys(run.entrants, run.configs))
 
     def protocol_method(self, method: str) -> Method | None:
-        """How ``method`` runs under the protocol of the arena, at its default config.
+        """How the results under the own keys of ``method`` were run, at its default config.
 
-        As the chosen entrant of the method, or else as its first entrant in the ledger: a run of a new model is
-        under the protocol before a decision is on it. ``None`` for a method without an entrant.
+        As the first entrant of the method in the ledger, whether a decision is on it or not: a run of a new
+        model is under the protocol before a decision is on it, and a later entrant of the method stores its
+        results apart (:meth:`study_of`). ``None`` for a method without an entrant.
         """
-        of_method = [entrant for entrant in self.entrants if entrant.method == method]
-        chosen = set(self.standing().chosen.values())
-        found = [entrant for entrant in of_method if entrant.id in chosen] or of_method
-        return found[0].as_method() if found else None
+        found = next((entrant for entrant in self.entrants if entrant.method == method), None)
+        return None if found is None else found.as_method()
 
     def _methods(self, entrants, configs: dict[str, int]) -> dict[str, Method]:
         found = {}
@@ -337,10 +427,17 @@ class Ledger:
         entrants: tuple[Entrant, ...] = (),
         runs: tuple[Run, ...] = (),
         decisions: tuple[Decision, ...] = (),
+        scopes: tuple[Scope, ...] = (),
     ) -> Ledger:
         """The ledger with more entries after its own, such as those of a repository that keeps its own.
 
         The decisions are put in the order of their days, those of the ledger first on a shared day.
         """
         merged = sorted([*self.decisions, *decisions], key=lambda decision: decision.date)
-        return replace(self, entrants=(*self.entrants, *entrants), runs=(*self.runs, *runs), decisions=tuple(merged))
+        return replace(
+            self,
+            entrants=(*self.entrants, *entrants),
+            runs=(*self.runs, *runs),
+            decisions=tuple(merged),
+            scopes=(*self.scopes, *scopes),
+        )

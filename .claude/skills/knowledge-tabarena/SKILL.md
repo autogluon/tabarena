@@ -215,6 +215,9 @@ name that is gone.
 | R-ARENA-13 | Running under the protocol and being on the leaderboard are two things. A run of the ledger plans entrants on a subset. Only a decision of the ledger changes the leaderboard: it admits entrants to the view of their line, chooses the one entrant that is the row of its line, sets the configs an entrant has there, or retires it. An entrant is ready for a decision when it is complete on the leaderboard's subset with no excluded item, so it has no imputed cell. The entrant with the highest Elo of its line is the recommendation, and a maintainer decides every time; no rule or program does. | `tabarena/contexts/tabarena_v0pt2/ledger/model.py::Decision` |
 | R-ARENA-14 | A new dataset first gets a `datasets` run of the core roster on every split of it, then its core split count, then every admitted entrant on its core splits. The release of the config moves to the one that holds it once every chosen entrant is complete there. | `tabarena/contexts/tabarena_v0pt2/ledger/model.py::Run` |
 | R-ARENA-15 | `ROSTER.md` is written from the ledger and the histories of its methods and is never edited by hand. The state of an entrant (the splits it has records on, its excluded items, the versions its records state) is read from the result store and written nowhere. | `tabarena/contexts/tabarena_v0pt2/ledger/report.py::roster_page` |
+| R-ARENA-16 | The first entrant of a method holds the method's own keys in the result store. Every later entrant of the method stores its results under the name of the one run that holds it, so a candidate never overwrites what the leaderboard shows and a decision moves no result. The leaderboard is read through the ledger, which reads each entrant where its results are. | `tabarena/contexts/tabarena_v0pt2/ledger/read.py::Reader` |
+| R-ARENA-17 | An entrant that differs from its parent on a part of the datasets states that part as its scope, a rule over tasks, and runs there alone. Outside its scope its results are its parent's. That is allowed when both are one version of the method and the entrant's errors on the probe datasets of its run, which are outside the scope, equal its parent's. An entrant that fails this is held against its parent on its scope alone, or runs on every dataset without a scope. | `tabarena/contexts/tabarena_v0pt2/ledger/model.py::Scope` |
+| R-ARENA-18 | The evidence of a decision on an entrant is its comparison: the leaderboard with the entrant in place of the chosen entrant of its line, so two entrants of a line never compete. The entrant whose best entry has the higher Elo is the recommendation. A maintainer decides every time and writes the decision into the ledger with the numbers; no program writes one. | `tabarena/contexts/tabarena_v0pt2/ledger/read.py::Comparison` |
 
 ## Glossary
 
@@ -233,10 +236,12 @@ name that is gone.
 | Certificate | The result of certify for one method version, looked up by a key over everything it covers. |
 | Gate, property | A check that fails a certificate, and a check that is only recorded. |
 | Study | A plan that differs from the leaderboard in an element, a seed replicate or a budget policy. Its results carry its name. |
-| Entrant | A method as it enters the arena: a registry method at one version of its history, with its validation (R-ARENA-11). |
+| Entrant | A method as it enters the arena: a registry method at one version of its history, with its validation and the other pipeline elements it replaces (R-ARENA-11). |
 | Line | The entrants that share a root through their parents. A leaderboard has one row per line, its chosen entrant. |
 | Ledger | The entrants of the arena, the runs under its protocol and the decisions on its leaderboard, in `ledger/entries.py`. |
 | Core roster | The entrants the core split counts are computed from (R-ARENA-12). |
+| Scope | A part of the datasets, by a rule over tasks, that an entrant differs from its parent on (R-ARENA-17). |
+| Probe | A dataset outside the scope of a run's entrants that the run is on as well, to show the entrants change nothing there. |
 | Triage | Grouping failure records by signature and deciding, per group, a class and a fix. |
 | Bridge panel | A few reference methods run under the legacy protocol and under v0.2 on the shared datasets. Each arena ranks them per dataset, and the share of method pairs both order the same way is the published statement on comparability (R-ARENA-9). |
 | Working value | A number the code uses today that the pilot may change before the freeze. |
@@ -283,4 +288,5 @@ Each row is a decision of the design board with the id it has there.
 - The reference chain and the share of imputed cells allowed in the headline (R-FAIL-5).
 - The config count for small tasks (R-TUNE-1).
 - The rule for rare classes per model and tuning case (R-VAL-3).
-- The views of the leaderboard (R-ARENA-4), and how an entrant on a part of the datasets is read next to its parent (pipeline entrants with a scope are planned, not built).
+- The views of the leaderboard (R-ARENA-4), and the view of a line on the website (the table exists, `ledger line`; no page shows it yet).
+- Whether the records of an entrant may state several versions of its method (`ledger status` names them; nothing refuses them), and scopes of single splits, for a change to a fallback step.
