@@ -27,6 +27,7 @@ from tabflow.worker import (
     check_gpus,
     cloud_machine_type,
     fork_certified,
+    gpu_lost,
     has_scheduler_id,
     hold_machine,
     machine_lock_path,
@@ -410,6 +411,40 @@ def test_a_worker_refuses_a_gpu_its_torch_cannot_compute_on(flow, monkeypatch):
     # no card and none given: nothing to ask
     assert _work(flow, Queue(flow.store, batch, owner="here"), verify_environment=True) == 0
     assert flow.store.status(flow.item()) == "done"
+
+
+def test_a_worker_whose_gpu_fails_between_items_ends_before_it_claims_another(flow, monkeypatch):
+    def fails(*, promised: bool = False, timeout_s: float = 0.0) -> None:
+        raise EnvironmentMismatchError(
+            "This environment cannot compute on the GPU of this machine: torch sees no GPU on this machine. "
+            "Check that the driver shows the card."
+        )
+
+    assert gpu_lost(check=lambda **kwargs: None) == ""
+    assert gpu_lost(check=fails).endswith("torch sees no GPU on this machine.")
+
+    probes = []
+
+    def first_answers(*, promised: bool = False, timeout_s: float = 600.0) -> None:
+        probes.append(promised)
+        if len(probes) > 1:
+            fails()
+
+    profile = machine_profile(0.02)
+    monkeypatch.setattr("tabflow.worker.check_environment", lambda batch: None)
+    monkeypatch.setattr("tabflow.worker.check_gpus", first_answers)
+    monkeypatch.setattr("tabflow.worker.machine_profile", lambda seconds: {**profile, "gpus": 1})
+    first, second = flow.item(fold=1), flow.item(fold=2)
+    queue = Queue(flow.store, flow.batch(first, second), owner="here")
+    assert _work(flow, queue, verify_environment=True, gpus=1) == 5
+    assert (flow.store.status(first), flow.store.status(second)) == ("done", "missing")
+    assert probes == [True, True], "once before the first item and once after it"
+
+    # without a card and without one given, nothing is probed between items
+    probes.clear()
+    monkeypatch.setattr("tabflow.worker.machine_profile", lambda seconds: {**profile, "gpus": 0})
+    assert _work(flow, Queue(flow.store, flow.batch(second), owner="next"), verify_environment=True) == 0
+    assert probes == [] and flow.store.status(second) == "done"
 
 
 def test_a_worker_ends_when_it_is_told_to_and_when_its_gpu_is_not_free(flow, monkeypatch):

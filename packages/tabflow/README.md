@@ -99,6 +99,9 @@ kills the session when:
 An item that ends without a record gets one from the launcher, with the stage and the progress of its last
 heartbeat. After every item the launcher kills what the item left running, removes its local files, and on a
 GPU machine checks that no process holds GPU memory. A worker whose GPU is not free ends with exit code 2.
+A worker with a GPU then computes on the card again before it claims the next item, since a card can fail
+while the worker runs and a method that falls back to the CPU would run every later item there. A card that
+fails this probe ends the worker with exit code 5.
 
 A method with `fork_certified=True` in its settings runs in a fork of the worker, which saves the interpreter
 start and the imports. Every other method gets a fresh interpreter.
