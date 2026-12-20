@@ -12,6 +12,7 @@ that has no default (a config that leaves one unset raises an error naming it).
 
 from __future__ import annotations
 
+from tabarena.contexts.tabarena_v0pt2.core import CoreRule
 from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     FEATURE_CACHE,
@@ -130,6 +131,12 @@ class TabArenaV0pt2Alpha(RunConfig):
     anchor_elo = 1000
     max_imputed_share = None
     max_failed_share_of_dataset = None
+    # The core subset: every roster method above runs at these settings on every split of a dataset (default config,
+    # no tuning, 0 imputed), then BeyondArena's core2k allocation per dataset decides its split count. A dataset
+    # keeps at least 3 splits and adds one while it removes at least 3e-4 of the variance of its mean rank per
+    # machine hour, rounded up to whole repeats. The counts are committed per dataset (core.CORE_COUNTS), so a new
+    # dataset adds its own: `python -P -m tabarena.contexts.tabarena_v0pt2.core --store <store> --write`.
+    core = CoreRule(floor=3, price=3e-4, complete_repeats=True)
 
     certify_tiers = ("fast",)
     feature_cache = FEATURE_CACHE

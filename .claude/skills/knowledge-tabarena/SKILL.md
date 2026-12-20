@@ -209,6 +209,7 @@ name that is gone.
 | R-ARENA-7 | A tuning trajectory is the ensembled entry of a method over config counts, from its default to the count it runs. Its Elo is on one leaderboard of every point. | `tabarena/contexts/tabarena_v0pt2/website/pages.py::trajectory_points` |
 | R-ARENA-8 | The overview figures of an entrant pool have one column for its unfiltered table and one per table with a single filter on the split, the size or the features. A model is in the family its registry entry states, and a system is drawn once, as its strongest entry. | `tabarena/contexts/tabarena_v0pt2/website/pages.py::overview_frame` |
 | R-ARENA-9 | A dataset is shared by a legacy arena and v0.2 when an alias says so or when its two names are equal apart from case, punctuation and the build id at the end of a BeyondArena name. On a shared dataset the bridge panel ranks the methods that have a value in both arenas, within each arena. | `tabarena/contexts/tabarena_v0pt2/bridge.py::shared_datasets` |
+| R-ARENA-10 | The core subset keeps the first splits of every dataset, ordered by repeat and fold, as many as its committed count. A count comes from a full run of the config's roster at its settings (the default config, the default pipeline) on every split of the dataset with no imputed cell: the dataset keeps at least 3 splits and adds one while it removes at least the config's price of the variance of its mean rank per machine hour (BeyondArena's core2k allocation, per dataset), rounded up to whole repeats. A new dataset adds its count and leaves the others; no total is fixed. | `tabarena/contexts/tabarena_v0pt2/core.py::CoreRule` |
 
 ## Glossary
 
@@ -273,4 +274,4 @@ Each row is a decision of the design board with the id it has there.
 - The reference chain and the share of imputed cells allowed in the headline (R-FAIL-5).
 - The config count for small tasks (R-TUNE-1).
 - The rule for rare classes per model and tuning case (R-VAL-3).
-- The official default subset and the views (R-ARENA-4).
+- The official default subset (the core of R-ARENA-10 is computed; whether it becomes the default is open) and the views (R-ARENA-4).
