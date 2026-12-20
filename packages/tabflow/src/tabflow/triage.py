@@ -31,7 +31,7 @@ import yaml
 
 from tabarena.run import WorkBatch, WorkItem, code_sha, lock_hash
 from tabflow.store import base_key
-from tabflow.worker import MAX_ATTEMPTS, fit_seconds, next_try, runs_again
+from tabflow.worker import MAX_ATTEMPTS, next_try, runs_again
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -102,14 +102,22 @@ def failures(
     return found
 
 
+def fit_seconds(phases: Iterable[dict[str, Any]] | None) -> float | None:
+    """How many seconds into its fit a heartbeat's open phases are; ``None`` outside the fit."""
+    for phase in phases or []:
+        if phase.get("phase") == "fit":
+            return float(phase.get("elapsed_s") or 0.0)
+    return None
+
+
 def lost_at(store: RunStore, found: Iterable[Failure]) -> list[str]:
     """Where in its fit each lost attempt of an entry's example items lost its machine, by item; empty for failures
     the items recorded themselves.
 
-    Losses of one item at the same point of the fit on several machines are a host out of memory, not
-    preemptions. The run records the second such loss as out of memory by itself (``Queue.repeated_loss``); this
-    shows the fit times of all lost attempts, so a pattern the rule leaves out (a loss at another fallback step,
-    attempts in an earlier store) is seen in triage.
+    Losses of one item at the same point of the fit on several machines suggest a host that ran out of memory:
+    it froze and its scheduler took it for a lost machine. Whether the item then takes its next fallback step is
+    decided in triage, from these times, the memory the item and its other splits used, and the machine's
+    memory; the run itself keeps recording such losses as lost machines.
     """
     lost = []
     for failure in sorted(found, key=lambda f: f.item.key)[:EXAMPLES]:
