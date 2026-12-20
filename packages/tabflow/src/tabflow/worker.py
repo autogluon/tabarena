@@ -62,15 +62,17 @@ def runs_again(state: ItemState, max_attempts: int = MAX_ATTEMPTS) -> bool:
     someone asked for.
 
     A cause in :data:`RETRIED` counts as long as the item has attempts left, counted from the attempt it was
-    planned as or from the one a person asked for (:attr:`ItemState.since`). An attempt that ran out of memory or
-    of time (:data:`~tabarena.method.settings.RESOURCE_CAUSES`) is followed by one at the method's next fallback
-    step while the method has one (:func:`falls_back`). A rerun that a person asked for (``tabflow rerun``) counts
-    whatever the cause and the attempts before it.
+    planned as or from the one a person asked for (:attr:`ItemState.since`). An attempt that moved the item to a
+    later fallback step is no retry and is not counted, so a machine lost after two steps still gets its retries.
+    An attempt that ran out of memory or of time (:data:`~tabarena.method.settings.RESOURCE_CAUSES`) is followed
+    by one at the method's next fallback step while the method has one (:func:`falls_back`). A rerun that a
+    person asked for (``tabflow rerun``) counts whatever the cause and the attempts before it.
     """
+    steps = max(0, state.item.fallback - state.planned_fallback)
     return (
         state.rerun
         or falls_back(state)
-        or (state.cause in RETRIED and state.item.attempt - state.since + 1 < max_attempts)
+        or (state.cause in RETRIED and state.item.attempt - state.since - steps + 1 < max_attempts)
     )
 
 
@@ -470,6 +472,7 @@ class Queue:
             if record is None or record.failure is None:
                 return None
             cause = record.failure.exit_cause
+            item = dataclasses.replace(item, fallback=record.item.fallback)  # the step the lost attempt ran
         elif state.status != "failed":
             return None
         failed = dataclasses.replace(state, item=item, cause=cause)

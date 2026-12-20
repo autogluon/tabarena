@@ -299,6 +299,24 @@ def test_the_attempts_an_item_gets_by_itself_count_from_the_attempt_it_was_plann
     assert dict(progress(flow.store, batch).counts["ForkToy"]) == {"retry": 1}, "counted again from the asked attempt"
 
 
+def test_a_lost_attempt_keeps_its_fallback_step_and_a_step_is_no_retry(flow):
+    item = flow.item(method="FallbackToy")
+    batch = flow.batch(item)
+    _failed(flow, item, "oom_gpu")
+    lost = item.fall_back()  # attempt 1 at step 1, whose machine goes away
+    flow.store.claim(lost, "gone")
+    flow.storage.time += STALE_S + 1
+
+    retry = Queue(flow.store, batch, owner="here").next_attempt(flow.store.scan([item])[0])
+    assert flow.store.record(lost).item.fallback == 1, "the record states the step of the heartbeat"
+    assert retry == lost.retry(), "the next attempt runs at the step the lost one ran"
+    _failed(flow, lost.retry(), "preempted")
+    counts = progress(flow.store, batch).counts["FallbackToy"]
+    assert dict(counts) == {"retry": 1}, "two of the three attempts at that step are used, the fall back is none"
+    _failed(flow, lost.retry().retry(), "preempted")
+    assert dict(progress(flow.store, batch).counts["FallbackToy"]) == {"failed": 1}
+
+
 def test_an_item_whose_task_cannot_be_staged_is_an_infra_failure_and_is_retried(flow):
     item = dataclasses.replace(flow.item(), task=TaskRef(name="toy", release="no-such-release@1"))
     batch = flow.batch(item)
