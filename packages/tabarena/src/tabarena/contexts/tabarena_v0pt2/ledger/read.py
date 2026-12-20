@@ -295,12 +295,12 @@ class Reader:
         counts = held.method_version.fillna("").astype(str).value_counts().sort_index()
         return {version: int(count) for version, count in counts.items()}
 
-    def version_faults(self, entrant: str) -> list[str]:
+    def version_notes(self, entrant: str) -> list[str]:
         """The records of an entrant's own results that state another version of its method than the entrant's.
 
-        An upload is meant to hold one version of its method. A version that changed the fallback steps alone
-        ran only the items that failed before it, so its upload holds two; whether the earlier records still
-        count is a maintainer's call, which this sentence is there for.
+        Such records count as the entrant's: a version that changed the fallback steps alone ran only the items
+        that failed before it, and the records of the other items stay valid. The sentence says how many
+        there are, so a version that changed what a passed item ran with is seen and its items run again.
         """
         found, counts = self.ledger.entrant(entrant), self.record_versions(entrant)
         other = {version: count for version, count in counts.items() if version != found.version}

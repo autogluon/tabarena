@@ -10,7 +10,7 @@ from tabarena.contexts.tabarena_v0pt2.ledger import Decision, Entrant, Ledger, L
 from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
 from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader, changes
-from tabarena.contexts.tabarena_v0pt2.ledger.report import entrant_status, run_status, version_faults
+from tabarena.contexts.tabarena_v0pt2.ledger.report import entrant_status, run_status, version_notes
 from tabarena.pipeline import Temperature
 from tabarena.run import RunEnv, run_item
 from tabarena.store import ResultStore, pack, upload, write_references
@@ -202,8 +202,8 @@ def test_the_status_reads_every_entrant_where_its_results_are(read):
     runs = run_status(TabArenaV0pt2Alpha, read.store).set_index("run")
     assert (runs.loc["on-multi", "results"], runs.loc["on-multi", "planned"]) == ("complete", 6), "scope and probe"
     assert (runs.loc["on-unprobed", "results"], runs.loc["on-unprobed", "planned"]) == ("none", 3)
-    faults = version_faults(TabArenaV0pt2Alpha, read.store)
-    assert f"{ON_MULTI} runs version 1; of its 3 records, 3 state version none." in faults
+    notes = version_notes(TabArenaV0pt2Alpha, read.store)
+    assert f"{ON_MULTI} runs version 1; of its 3 records, 3 state version none." in notes
 
 
 def test_an_entrant_built_on_a_replaced_entrant_is_flagged(read):
@@ -243,3 +243,5 @@ def test_the_commands_compare_an_entrant_and_show_a_line(read, capsys):
     assert ON_REG in capsys.readouterr().out
     assert main(["line", "Other", *store]) == 2
     assert "has no line" in capsys.readouterr().err
+    assert main(["status", *store]) == 0
+    assert f"{ON_MULTI} runs version 1; of its 3 records" in capsys.readouterr().out, "a note, no refusal"

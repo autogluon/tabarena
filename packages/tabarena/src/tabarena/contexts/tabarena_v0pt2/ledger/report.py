@@ -253,7 +253,7 @@ def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
     and none is excluded, so the entrant has no imputed cell. An entrant with a scope is held against the plan
     with its own results inside the scope and its parent's outside it. ``record_versions`` counts the records of
     its own results by the version of the method they state: a version that only changed the fallback steps ran
-    the failed items alone.
+    the failed items alone, and the records of an earlier version count as the entrant's.
 
     Returns:
         :data:`ENTRANT_COLUMNS`, one row per entrant in the order of the ledger. ``current_version`` is the
@@ -293,14 +293,15 @@ def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=list(ENTRANT_COLUMNS))
 
 
-def version_faults(config: type[RunConfig], store: ResultStore) -> list[str]:
+def version_notes(config: type[RunConfig], store: ResultStore) -> list[str]:
     """Every entrant whose own records state another version of its method than the entrant's, one sentence each
-    (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.read.Reader.version_faults`).
+    (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.read.Reader.version_notes`). The records count; the
+    sentences are there to be read.
     """
     from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader
 
     reader = Reader(config, store)
-    return [fault for entrant in config.ledger.entrants for fault in reader.version_faults(entrant.id)]
+    return [note for entrant in config.ledger.entrants for note in reader.version_notes(entrant.id)]
 
 
 def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | None = None) -> pd.DataFrame:

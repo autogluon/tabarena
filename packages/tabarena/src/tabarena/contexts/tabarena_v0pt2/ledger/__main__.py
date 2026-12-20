@@ -27,7 +27,7 @@ def _status(args: argparse.Namespace) -> int:
         entrant_status,
         history_faults,
         run_status,
-        version_faults,
+        version_notes,
     )
     from tabarena.store.result_store import ResultStore
 
@@ -38,8 +38,10 @@ def _status(args: argparse.Namespace) -> int:
             print(entrant_status(config, store).to_string(index=False))
             print()
         print(run_status(config, store, args.run or None).to_string(index=False))
-    faults = history_faults(config.ledger)
-    for fault in faults if args.run else [*faults, *version_faults(config, store)]:
+    if not args.run:
+        print()
+        print("\n".join(version_notes(config, store)) or "Every record states the version of its entrant.")
+    for fault in history_faults(config.ledger):
         print(fault, file=sys.stderr)
     return 0
 
