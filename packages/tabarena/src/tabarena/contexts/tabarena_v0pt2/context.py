@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from tabarena.run import BudgetPolicy, SampledTest, WorkBatch
     from tabarena.store import ResultStore
 
-FEATURE_CACHE = "TabArena/TabArena-v0.2-features"
+FEATURE_CACHE = "LennartPurucker/TabArena-v0.2-features"
 """The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
 
 It holds the outputs of the costly feature steps for the leaderboard and for the studies the arena names
