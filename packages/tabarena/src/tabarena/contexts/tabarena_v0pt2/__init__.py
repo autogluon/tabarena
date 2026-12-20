@@ -6,6 +6,7 @@ from tabarena.contexts.tabarena_v0pt2.bridge import bridge_agreement, bridge_pan
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
 from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
+from tabarena.contexts.tabarena_v0pt2.core import CORE_COUNTS, CoreRule
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     AS_METHOD,
@@ -33,7 +34,7 @@ from tabarena.contexts.tabarena_v0pt2.studies import (
     post_effect,
     seed_spread,
 )
-from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
+from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset, core_subset
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
     GRID_AXES,
     TUNING_VIEWS,
@@ -47,6 +48,7 @@ from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
 
 __all__ = [
     "AS_METHOD",
+    "CORE_COUNTS",
     "FEATURE_CACHE",
     "GRID_AXES",
     "LEADERBOARD",
@@ -62,6 +64,7 @@ __all__ = [
     "TUNING_VIEWS",
     "VALIDATION",
     "CertificateError",
+    "CoreRule",
     "Evaluation",
     "EvaluationSettings",
     "Hardware",
@@ -79,6 +82,7 @@ __all__ = [
     "against_leaderboard",
     "bridge_agreement",
     "bridge_panel",
+    "core_subset",
     "hours",
     "method_facts",
     "minutes",

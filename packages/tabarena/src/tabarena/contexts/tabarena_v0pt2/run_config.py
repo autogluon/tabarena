@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from tabarena.contexts.tabarena_v0pt2.core import CoreRule
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.contexts.tabarena_v0pt2.prices import PRICES, MachinePrice
 from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, NoValidation
@@ -287,6 +288,11 @@ class RunConfig(TimeLimits):
     max_failed_share_of_dataset: ClassVar[float | None] = None
     """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
     bound."""
+    core: ClassVar[CoreRule] = CoreRule()
+    """How many outer splits each dataset keeps in the ``core`` subset. The protocol: every roster method runs at
+    this config's settings (its default config, the default pipeline) on every split of a dataset, the results
+    have no imputed cell, and the rule turns the dataset's rank noise and compute per split into its count
+    (:mod:`tabarena.contexts.tabarena_v0pt2.core`, which also holds the command that computes and stores them)."""
 
     # what a method needs to be planned
     certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
