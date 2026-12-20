@@ -25,6 +25,7 @@ machine than its task is planned for: the machine tier follows from the size of 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import shlex
 import subprocess
@@ -35,10 +36,17 @@ from typing import TYPE_CHECKING
 
 from tabflow.store import RunStore
 
+SHIP_COPY_HELP = (
+    "SkyPilot with --ship: copy the shipped files to a store per continent, as continent=root with a continent of "
+    "us, eu or asia (us=gs://bucket); the store is the run store's path below root. A machine reads the copy on "
+    "its continent, else the run store; repeat for more"
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from tabarena.run import WorkBatch
+    from tabflow.ship import Shipped
 
 ARENAS = ("tabarena-v0.2",)
 """The arenas ``tabflow plan --arena`` knows."""
@@ -307,7 +315,7 @@ def _launch(args: argparse.Namespace) -> int:
         # A machine builds what is shipped for minutes; a worker there would only then find another environment.
         check_environment(store.batch())
     if args.ship:
-        sent = ship(store.storage, mirror=args.mirror)
+        sent = _shipped_with_copies(args, ship(store.storage, mirror=args.mirror))
         print(f"shipped the environment ({sent.manifest}) with the code {sent.code}")
         shipped = {"python": REMOTE_PYTHON, "workdir": REMOTE_ROOT}
         setup = sent.setup(args.store) + setup
@@ -562,6 +570,18 @@ def _declared_weights(args: argparse.Namespace) -> list:
     return out
 
 
+def _shipped_with_copies(args: argparse.Namespace, sent: Shipped) -> Shipped:
+    """``sent`` with the copies of its files on the continents of ``--ship-copy``, which are written first."""
+    if not getattr(args, "ship_copy", None):
+        return sent
+    from tabflow.ship import parse_replicas, replicate
+
+    replicas = replicate(args.store, sent.token, parse_replicas(args.ship_copy))
+    for continent, url in replicas.items():
+        print(f"copied the shipped files to {url} for the machines on {continent}")
+    return dataclasses.replace(sent, replicas=replicas)
+
+
 def _on_a_machine(
     args: argparse.Namespace,
     store: RunStore,
@@ -582,7 +602,7 @@ def _on_a_machine(
     if args.ship:
         from tabflow.ship import REMOTE_MIRROR, REMOTE_PYTHON, REMOTE_ROOT, ship
 
-        sent = ship(store.storage, mirror=mirror)
+        sent = _shipped_with_copies(args, ship(store.storage, mirror=mirror))
         print(f"shipped the environment ({sent.manifest}) with the code {sent.code}")
         python, shipped = REMOTE_PYTHON, {"workdir": REMOTE_ROOT}
         setup = sent.setup(args.store) + setup
@@ -763,6 +783,12 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--accelerator", help="SkyPilot: the GPU of the machine with --gpus; L4 when not named")
         sub.add_argument("--setup-file", help="shell lines that make or activate the environment on the machine")
         sub.add_argument("--ship", action="store_true", help="SkyPilot: build this environment on the machine")
+        sub.add_argument(
+            "--ship-copy",
+            action="append",
+            metavar="CONTINENT=ROOT",
+            help=SHIP_COPY_HELP,
+        )
         sub.add_argument("--sbatch", action="append", help="SLURM: one more #SBATCH line")
         sub.add_argument("--folder", help="where the launch's files and logs go")
         sub.add_argument("--dry-run", action="store_true", help="write the files and print the commands")
@@ -913,6 +939,12 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="SkyPilot: write this environment and the mirror into the run store, and build both on each machine. "
         "The files are written with --dry-run too, because the task file names them",
+    )
+    sub.add_argument(
+        "--ship-copy",
+        action="append",
+        metavar="CONTINENT=ROOT",
+        help=SHIP_COPY_HELP,
     )
     sub.add_argument("--sbatch", action="append", help="SLURM: one more #SBATCH line, such as --partition=cpu")
     sub.add_argument("--folder", help="where the launch's files and logs go")
