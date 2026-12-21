@@ -13,7 +13,7 @@ from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorch
 from autogluon.tabular.models.realmlp.realmlp_model import RealMLPModel as _AutoGluonRealMLPModel
 from sklearn.impute import SimpleImputer
 
-from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
+from tabarena.models._fallbacks import HOLDOUT, MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -104,11 +104,14 @@ class RealMLPModel(AbstractTorchModel):
     #: cores) pytabkit's conversion of the table grows with the square of the columns (19 s at 80,000, 73 s at
     #: 160,000, about 11 min at 473,035), and an epoch of RealMLP's training about linearly (about 10 s at
     #: 160,000). At 50,000 columns the conversion takes about 7 s and the 256 epochs a fraction of the limit;
-    #: 25,000 columns halve the training. Steps 3 and 4 keep that cap and fit on a stratified sample of at most
-    #: 250,000 rows and 500M cells, then 100,000 rows and 200M cells, for numerai_v5_2_1m (1M x 2,377).
+    #: 25,000 columns halve the training. Step 3 keeps that cap and fits one model on a holdout of a fifth of the
+    #: rows instead of the bag (:data:`~tabarena.models._fallbacks.HOLDOUT`), about a fifth of its time, for a fit
+    #: that runs out of time on all of its rows. Steps 4 and 5 fit it on a stratified sample of at most 250,000 rows
+    #: and 500M cells, then 100,000 rows and 200M cells, for numerai_v5_2_1m (1M x 2,377).
     fallbacks: ClassVar[tuple[dict, ...]] = ladder(
         {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
         {MAX_COLS: 25_000},
+        HOLDOUT,
         row_cap(250_000, 500_000_000),
         row_cap(100_000, 200_000_000),
     )

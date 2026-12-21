@@ -566,7 +566,7 @@
      "autogluon.tabular": "1.6.5.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "4cd6cdad3dc52992",
+    "fingerprint": "3b245d6dc998a532",
     "frozen": {
      "configs": {
       "count": 25,
@@ -705,6 +705,17 @@
        },
        {
         "ag.keep_top_features": 25000,
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
+         },
+         "version": 2
+        },
+        "set.parallel_folds": false
+       },
+       {
+        "ag.keep_top_features": 25000,
         "pipe.sampler": {
          "id": "stratified_subsample",
          "params": {
@@ -712,6 +723,13 @@
           "max_cells": 500000000,
           "max_rows": 250000,
           "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
          },
          "version": 2
         },
@@ -726,6 +744,13 @@
           "max_cells": 200000000,
           "max_rows": 100000,
           "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
          },
          "version": 2
         },
@@ -753,7 +778,7 @@
      }
     },
     "frozen_on": "2026-12-21",
-    "note": "Wrapper: the default batch grows with the rows (256 below 76,800 train rows, doubled while an epoch keeps 150 steps, at most 4,096) and the learning rate with the batch; pytabkit's Adam runs fused on the GPU.",
+    "note": "Wrapper: the default batch grows with the rows (256 below 76,800 train rows, doubled while an epoch keeps 150 steps, at most 4,096) and the learning rate with the batch; pytabkit's Adam runs fused on the GPU. Fallback steps: after the column caps one model on a holdout of a fifth of the rows instead of the bag, then the row samples.",
     "version": "4"
    }
   ]
@@ -1325,7 +1350,7 @@
      "autogluon.tabular": "1.6.5.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "4cd6cdad3dc52992",
+    "fingerprint": "3b245d6dc998a532",
     "frozen": {
      "configs": {
       "count": 25,
@@ -1464,6 +1489,17 @@
        },
        {
         "ag.keep_top_features": 25000,
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
+         },
+         "version": 2
+        },
+        "set.parallel_folds": false
+       },
+       {
+        "ag.keep_top_features": 25000,
         "pipe.sampler": {
          "id": "stratified_subsample",
          "params": {
@@ -1471,6 +1507,13 @@
           "max_cells": 500000000,
           "max_rows": 250000,
           "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
          },
          "version": 2
         },
@@ -1485,6 +1528,13 @@
           "max_cells": 200000000,
           "max_rows": 100000,
           "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
          },
          "version": 2
         },
@@ -1512,7 +1562,7 @@
      }
     },
     "frozen_on": "2026-12-21",
-    "note": "Wrapper: the default batch grows with the rows (256 below 76,800 train rows, doubled while an epoch keeps 150 steps, at most 4,096) and the learning rate with the batch; pytabkit's Adam runs fused on the GPU.",
+    "note": "Wrapper: the default batch grows with the rows (256 below 76,800 train rows, doubled while an epoch keeps 150 steps, at most 4,096) and the learning rate with the batch; pytabkit's Adam runs fused on the GPU. Fallback steps: after the column caps one model on a holdout of a fifth of the rows instead of the bag, then the row samples.",
     "version": "4"
    }
   ]

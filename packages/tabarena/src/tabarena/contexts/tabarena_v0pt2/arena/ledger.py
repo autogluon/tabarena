@@ -155,7 +155,8 @@ ENTRANTS = (
         parent="RealMLP@2026-12-18",
         note=(
             "The default batch grows with the rows and the learning rate with it, and Adam runs fused on the GPU: "
-            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000."
+            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000. After the column caps the "
+            "fallback steps fit one model on a holdout of a fifth of the rows instead of the bag."
         ),
     ),
     # a faster fit
