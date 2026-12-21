@@ -159,6 +159,192 @@
     "frozen_on": "2026-12-17",
     "note": "DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times",
     "version": "1"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "0001f161944b0a57",
+    "frozen": {
+     "configs": {
+      "count": 25,
+      "sha256": "d56b7bf90e08c4ee36dcb32e0c762f505c027af09edf8f276baa90489be2e53f"
+     },
+     "default_config": {},
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": false,
+      "fallbacks": [
+       {
+        "ag.keep_top_features": 20000,
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 100000000,
+          "max_rows": 250000,
+          "min_rows": 1
+         },
+         "version": 2
+        }
+       },
+       {
+        "ag.keep_top_features": 5000,
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 40000000,
+          "max_rows": 100000,
+          "min_rows": 1
+         },
+         "version": 2
+        }
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": true,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": []
+     }
+    },
+    "frozen_on": "2026-12-21",
+    "note": "Fallback steps after a failure on memory or time: TabM's column and row caps (at most 20,000 then 5,000 columns with a row sample). Inductive inference: regression inference 6 scales the head variance by its median over training rows, and the test-time noise (regression inference 4, classification inference 2) uses the same noise vectors for every row, so no prediction reads the rows predicted with it.",
+    "version": "2"
    }
   ]
  }
