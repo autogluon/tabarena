@@ -150,6 +150,11 @@ CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
 (:mod:`tabarena.contexts.tabarena_v0pt2.core`). A new model does not join it. Another core roster is a decision of
 its own, and every count is then computed again."""
 
+WITHOUT_VALIDATION = tuple(entrant.id for entrant in FIRST_RUN if entrant.validation is None)
+"""The entrants of the core roster that fit once on all sampled rows: the foundation models and KNN."""
+CALIBRATED_LINES = ("RandomForest@2026-12-18", "ExtraTrees@2026-12-18", "Linear@2026-12-18", "RealMLP@2026-12-18")
+"""The chosen entrants of the lines whose results are read with a temperature."""
+
 TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
 
 RUNS = (
@@ -185,6 +190,21 @@ RUNS = (
         entrants=tuple(
             entrant.id for entrant in ENTRANTS if entrant.scope == "calibration" and entrant.method != "Causilo-1.5"
         ),
+        answer=Answer(
+            "2026-12-21",
+            "A temperature for RandomForest, ExtraTrees, Linear and RealMLP; none for XGBoost, LightGBM, CatBoost, "
+            "EBM, TabM and TabPack, which change by less than 0.15%. A decision threshold for every model. Both are "
+            "applied when results are read (the post-hoc decision of 2026-12-21), so these entrants stay candidates.",
+            evidence=(
+                "Each stored fit scored with and without the elements on all 432 splits. Mean change of the test "
+                "error with the temperature: ExtraTrees -1.63%, Linear -1.62%, RandomForest -1.52%, RealMLP -0.88%, "
+                "CatBoost and TabM -0.13%, EBM -0.08%, LightGBM -0.01%, TabPack +0.03%, XGBoost +0.04%. The "
+                "threshold changes the error on the one core dataset whose binary metric takes labels "
+                "(normalized_early_detection_utility), by -24% to -38% for every model. Elo against the parents, "
+                "all intervals overlapping: Linear +8.4, RandomForest +7.3, ExtraTrees +6.8, TabPack +4.0, EBM "
+                "+3.1, CatBoost +2.5, TabM +1.4, LightGBM +0.9, XGBoost 0."
+            ),
+        ),
     ),
     Run(
         "calibration-foundation",
@@ -194,6 +214,17 @@ RUNS = (
             "its rows to fit them?"
         ),
         entrants=("Causilo-1.5@2026-12-21",),
+        answer=Answer(
+            "2026-12-21",
+            "No temperature for a foundation model. The threshold helps where a metric takes labels, so a model "
+            "without validation holds out a fifth of its rows on the tasks where a threshold can change the error "
+            "(decision_validation in the config), and the run decision-holdout fits them so.",
+            evidence=(
+                "Causilo-1.5 with a holdout of a fifth of its rows and a fit on all rows after it, on all 432 "
+                "splits: the temperature, kept on 34, changed the mean test error by +0.01%; the threshold cut it "
+                "by 31% on normalized_early_detection_utility."
+            ),
+        ),
     ),
     Run(
         "tabm-a-default",
@@ -217,6 +248,16 @@ RUNS = (
             "test error against TF-IDF as the text step?"
         ),
         entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
+    ),
+    Run(
+        "decision-holdout",
+        kind="study",
+        question=(
+            "What do the models without validation predict on the tasks where a decision threshold can change the "
+            "error, when they hold out a fifth of their rows for it and then fit again on all rows?"
+        ),
+        entrants=WITHOUT_VALIDATION,
+        scope="threshold",
     ),
     Run(
         "group-key",
@@ -245,6 +286,13 @@ DECISIONS = (
         ("core-roster", "choose"),
         CORE_ROSTER,
         run="core-protocol-rc8",
+    ),
+    Decision(
+        "2026-12-21",
+        "post-hoc",
+        CALIBRATED_LINES,
+        run="calibration-validated",
+        post_hoc={"calibration": Temperature()},
     ),
 )
 

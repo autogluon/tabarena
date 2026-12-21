@@ -248,8 +248,13 @@ def run(
     seed_replicate: int = 0,
     study_name: str = "",
     test_sample: dict | None = None,
+    study: dict | None = None,
 ):
-    """Run one item into ``<tmp>/items``, the layout of a run store's item folders."""
+    """Run one item into ``<tmp>/items``, the layout of a run store's item folders.
+
+    ``study`` replaces elements of the method's pipeline, as an item of a study stores them
+    (:func:`tabarena.run.plan.stored_study`).
+    """
     item = WorkItem(
         method=method,
         config=config,
@@ -261,6 +266,7 @@ def run(
         attempt=attempt,
         study_name=study_name,
         test_sample=test_sample,
+        study=study,
     )
     record = run_item(item, env=RunEnv(out=tmp / "items", scratch=tmp / "scratch"))
     return item, record

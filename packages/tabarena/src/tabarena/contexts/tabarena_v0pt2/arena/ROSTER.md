@@ -9,33 +9,37 @@ An entrant is a method at one version of its history, named by the method and th
 
 ## On the leaderboard
 
-Version is the method's version and the day it was frozen. Configs are those on the leaderboard, of those
-the version froze. Fallback steps are the steps an item takes after it ran out of memory or time.
+Version is the method's version and the day it was frozen. A model without validation gets the one after
+the semicolon on threshold tasks (binary, metric on labels), so that a decision rule has rows to be fitted on.
+Post-hoc is the calibration and the decision rule of its results: fitted in the run, or fitted on the
+stored validation predictions when the results are read, each kept where it lowers the validation error.
+Configs are those on the leaderboard, of those the version froze. Fallback steps are the steps an item
+takes after it ran out of memory or time.
 
-| Line | Entrant | Version | Kind | Machine | Validation | Configs | Fallback steps | Limits |
-|---|---|---|---|---|---|---|---|---|
-| Causilo-1.5 | Causilo-1.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 2 | none |
-| Kumo-Tabular | Kumo-Tabular@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 4 | none |
-| Kumo-Tabular-Medium | Kumo-Tabular-Medium@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 5 | none |
-| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | classes ≤ 160 |
-| Seldon | Seldon@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | none |
-| LimiX-2-1016 | LimiX-2-1016@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 2 | none |
-| Causilo | Causilo@2026-12-19 | 2 (2026-12-19) | model | GPU | none, one fit | 1 of 2 | 2 | none |
-| Kumo-Tabular-Small | Kumo-Tabular-Small@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 5 | none |
-| TabPFN-3.5-Fast | TabPFN-3.5-Fast@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | classes ≤ 160 |
-| Seldon-Mini | Seldon-Mini@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | none |
-| LightPFN-2 | LightPFN-2@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 2 | none |
-| KNN | KNN@2026-12-17 | 1 (2026-12-17) | model | CPU | none, one fit | 1 of 25 | 0 | none |
-| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 4 | none |
-| Linear | Linear@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 3 | none |
-| RandomForest | RandomForest@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 4 | none |
-| ExtraTrees | ExtraTrees@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 4 | none |
-| RealMLP | RealMLP@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | 1 of 25 | 4 | none |
-| LightGBM | LightGBM@2026-12-20 | 2 (2026-12-20) | model | CPU | 5 folds | 1 of 25 | 3 | none |
-| CatBoost | CatBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 3 | none |
-| TabM | TabM@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | 1 of 25 | 3 | none |
-| TabPack | TabPack@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | 1 of 2 | 2 | none |
-| EBM | EBM@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 3 | none |
+| Line | Entrant | Version | Kind | Machine | Validation | Post-hoc | Configs | Fallback steps | Limits |
+|---|---|---|---|---|---|---|---|---|---|
+| Causilo-1.5 | Causilo-1.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 2 | none |
+| Kumo-Tabular | Kumo-Tabular@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 4 | none |
+| Kumo-Tabular-Medium | Kumo-Tabular-Medium@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 5 | none |
+| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 0 | classes ≤ 160 |
+| Seldon | Seldon@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 0 | none |
+| LimiX-2-1016 | LimiX-2-1016@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 2 | none |
+| Causilo | Causilo@2026-12-19 | 2 (2026-12-19) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 2 | none |
+| Kumo-Tabular-Small | Kumo-Tabular-Small@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 5 | none |
+| TabPFN-3.5-Fast | TabPFN-3.5-Fast@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 0 | classes ≤ 160 |
+| Seldon-Mini | Seldon-Mini@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 0 | none |
+| LightPFN-2 | LightPFN-2@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 2 | 2 | none |
+| KNN | KNN@2026-12-17 | 1 (2026-12-17) | model | CPU | none, one fit; Holdout 0.2 on threshold tasks | Threshold on read | 1 of 25 | 0 | none |
+| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Threshold on read | 1 of 25 | 4 | none |
+| Linear | Linear@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Temperature on read, Threshold on read | 1 of 25 | 3 | none |
+| RandomForest | RandomForest@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Temperature on read, Threshold on read | 1 of 25 | 4 | none |
+| ExtraTrees | ExtraTrees@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Temperature on read, Threshold on read | 1 of 25 | 4 | none |
+| RealMLP | RealMLP@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | Temperature on read, Threshold on read | 1 of 25 | 4 | none |
+| LightGBM | LightGBM@2026-12-20 | 2 (2026-12-20) | model | CPU | 5 folds | Threshold on read | 1 of 25 | 3 | none |
+| CatBoost | CatBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Threshold on read | 1 of 25 | 3 | none |
+| TabM | TabM@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | Threshold on read | 1 of 25 | 3 | none |
+| TabPack | TabPack@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | Threshold on read | 1 of 2 | 2 | none |
+| EBM | EBM@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Threshold on read | 1 of 25 | 3 | none |
 
 ## Other entrants
 
@@ -76,11 +80,12 @@ follows from it; a run without one is open.
 |---|---|---|---|---|---|---|---|---|
 | core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. (2026-12-20, maintainers) | 2026-12-20 core-roster, choose |
 | tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? | open |  |
-| calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? | open |  |
-| calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? | open |  |
+| calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? | A temperature for RandomForest, ExtraTrees, Linear and RealMLP; none for XGBoost, LightGBM, CatBoost, EBM, TabM and TabPack, which change by less than 0.15%. A decision threshold for every model. Both are applied when results are read (the post-hoc decision of 2026-12-21), so these entrants stay candidates. (2026-12-21, maintainers) | 2026-12-21 post-hoc |
+| calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? | No temperature for a foundation model. The threshold helps where a metric takes labels, so a model without validation holds out a fifth of its rows on the tasks where a threshold can change the error (decision_validation in the config), and the run decision-holdout fits them so. (2026-12-21, maintainers) |  |
 | tabm-a-default | model | core | 1 | TabM-A@2026-12-21 | the methods' own keys | Where does the default config of TabM-A stand on the core subset, next to TabM's? | open |  |
 | tabm-a-tuning | model | lite | 5 | TabM-A@2026-12-21 | the methods' own keys | What do the tuned configs of TabM-A add over its default config and over TabM's? | open |  |
 | text-tile | study | core | 1 | Causilo-1.5@2026-12-21b | text-tile | Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the test error against TF-IDF as the text step? | open |  |
+| decision-holdout | study | core, threshold scope | 1 | Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18, TabPFN-3.5@2026-12-17, Seldon@2026-12-17, LimiX-2-1016@2026-12-18, Causilo@2026-12-19, Kumo-Tabular-Small@2026-12-18, TabPFN-3.5-Fast@2026-12-17, Seldon-Mini@2026-12-17, LightPFN-2@2026-12-17, KNN@2026-12-17 | the methods' own keys | What do the models without validation predict on the tasks where a decision threshold can change the error, when they hold out a fifth of their rows for it and then fit again on all rows? | open |  |
 | group-key | model | core | 1 | TabPFN-3.5@2026-12-21 | group-key | Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped tasks whose rows have labels of their own? | No clear gain: the line of TabPFN-3.5 stays as it is and the entrant stays a candidate, to revisit if other methods or entrants read group keys to a clearly different effect. On these splits no test row's group is in train, so the key is one the fit did not see at predict time. (2026-12-21, maintainers) |  |
 
 ## Scopes
@@ -98,12 +103,14 @@ The parts of the datasets an entrant can differ from its parent on.
 | classification | binary and multiclass tasks |
 | regression | regression tasks |
 | calibration | classification tasks whose metric reads probabilities as values, or labels |
+| threshold | binary tasks whose metric takes labels, where a decision threshold can change the error |
 
 ## Decisions
 
 | Day | Decision | Entrants | Evidence | Run | By |
 |---|---|---|---|---|---|
 | 2026-12-20 | core-roster, choose | the 22 of the core roster | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
+| 2026-12-21 | post-hoc calibration = Temperature | RandomForest@2026-12-18, ExtraTrees@2026-12-18, Linear@2026-12-18, RealMLP@2026-12-18 | A temperature for RandomForest, ExtraTrees, Linear and RealMLP; none for XGBoost, LightGBM, CatBoost, EBM, TabM and TabPack, which change by less than 0.15%. A decision threshold for every model. Both are applied when results are read (the post-hoc decision of 2026-12-21), so these entrants stay candidates. Each stored fit scored with and without the elements on all 432 splits. Mean change of the test error with the temperature: ExtraTrees -1.63%, Linear -1.62%, RandomForest -1.52%, RealMLP -0.88%, CatBoost and TabM -0.13%, EBM -0.08%, LightGBM -0.01%, TabPack +0.03%, XGBoost +0.04%. The threshold changes the error on the one core dataset whose binary metric takes labels (normalized_early_detection_utility), by -24% to -38% for every model. Elo against the parents, all intervals overlapping: Linear +8.4, RandomForest +7.3, ExtraTrees +6.8, TabPack +4.0, EBM +3.1, CatBoost +2.5, TabM +1.4, LightGBM +0.9, XGBoost 0. | calibration-validated | maintainers |
 
 ## Versions
 

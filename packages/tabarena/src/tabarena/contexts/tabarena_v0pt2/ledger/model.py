@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
-from tabarena.contexts.tabarena_v0pt2.run_config import VALIDATION, Method
+from tabarena.contexts.tabarena_v0pt2.run_config import DECISION_VALIDATION, VALIDATION, Method
 
 if TYPE_CHECKING:
     from data_foundry.task import TaskSpec
@@ -23,8 +23,10 @@ RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 """What can name a run: the name is in the keys of its results and in its launches."""
 RunKind = Literal["datasets", "model", "study"]
 RUN_KINDS: tuple[str, ...] = ("datasets", "model", "study")
-Action = Literal["admit", "choose", "retire", "configs", "core-roster"]
-ACTIONS: tuple[str, ...] = ("admit", "choose", "retire", "configs", "core-roster")
+Action = Literal["admit", "choose", "retire", "configs", "core-roster", "post-hoc"]
+ACTIONS: tuple[str, ...] = ("admit", "choose", "retire", "configs", "core-roster", "post-hoc")
+POST_PLACES = ("calibration", "decision")
+"""The places of the pipeline whose elements a leaderboard applies when it reads results (``post-hoc``)."""
 State = Literal["candidate", "admitted", "chosen", "retired"]
 
 
@@ -68,6 +70,10 @@ class Entrant:
             of the datasets only. Outside its scope its results are its parent's, which holds when the checks of
             :func:`~tabarena.contexts.tabarena_v0pt2.ledger.read.scope_faults` pass. ``None`` for an entrant that
             runs on every dataset.
+        decision_validation: For an entrant whose ``validation`` is ``None``: its validation on a task where a
+            decision threshold can change the error.
+            :data:`~tabarena.contexts.tabarena_v0pt2.run_config.DECISION_VALIDATION` for the config's own, an
+            element, or ``None`` for one fit on all sampled rows there too.
     """
 
     id: str
@@ -77,6 +83,7 @@ class Entrant:
     note: str = ""
     pipeline: Mapping[str, Any] = field(default_factory=dict)
     scope: str | None = None
+    decision_validation: Any = DECISION_VALIDATION
 
     def __post_init__(self) -> None:
         if ENTRANT_ID.fullmatch(self.id) is None:
@@ -97,7 +104,12 @@ class Entrant:
 
     def as_method(self, configs: int = 1) -> Method:
         """The entrant as a method of a run's roster, with ``configs`` configs."""
-        return Method(configs=configs, validation=self.validation, pipeline=dict(self.pipeline))
+        return Method(
+            configs=configs,
+            validation=self.validation,
+            pipeline=dict(self.pipeline),
+            decision_validation=self.decision_validation,
+        )
 
 
 @dataclass(frozen=True)
@@ -139,6 +151,9 @@ class Run:
         configs: The configs of every entrant, counted from its default.
         datasets: The datasets of the subset the run is on; all of them when ``None``. Entrants with a scope run
             on those of them inside it.
+        scope: A scope of the ledger whose datasets alone the run is on, for entrants without a scope of their
+            own: the run of the items that a change of the protocol changes, such as the validation a model
+            without one gets where a decision threshold can change the error. Its results are the entrants' own.
         answer: What the run found, once the maintainers have read its results; ``None`` while the run is open.
     """
 
@@ -149,6 +164,7 @@ class Run:
     subset: str = "core"
     configs: int = 1
     datasets: tuple[str, ...] | None = None
+    scope: str | None = None
     answer: Answer | None = None
 
     def __post_init__(self) -> None:
@@ -173,14 +189,19 @@ class Decision:
         action: ``admit`` puts entrants into the view of their line. ``choose`` makes each the row of its line on
             the leaderboard, in place of the entrant that was. ``retire`` takes entrants off both. ``configs`` sets
             the configs an admitted entrant has on the leaderboard. ``core-roster`` names the entrants the core
-            split counts are computed from. A decision that does several of these to the same entrants on the
-            same evidence states them together, as a tuple in the order they apply: one call is one entry.
+            split counts are computed from. ``post-hoc`` sets the calibration and the decision rule applied to
+            the stored predictions of every entrant of the lines of admitted entrants when they are read, in place
+            of the config's (:attr:`~tabarena.contexts.tabarena_v0pt2.run_config.RunConfig.post_hoc`). A decision
+            that does several of these to the same entrants on the same evidence states them together, as a tuple
+            in the order they apply: one call is one entry.
         entrants: The entrants the decision is on.
         evidence: What the decision was made on: the comparison and its numbers. Empty for a decision that
             follows from the answer of its run, whose evidence is then the run's (:meth:`Ledger.evidence_of`).
         run: The run of the ledger that produced the evidence, when one did.
         configs: The config count of a ``configs`` decision.
         decided_by: Who decided. A person, never a rule or a program.
+        post_hoc: The elements of a ``post-hoc`` decision by place (:data:`POST_PLACES`); ``None`` in a place
+            applies none there.
     """
 
     date: str
@@ -190,6 +211,7 @@ class Decision:
     run: str | None = None
     configs: int | None = None
     decided_by: str = "maintainers"
+    post_hoc: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         date.fromisoformat(self.date)
@@ -208,6 +230,12 @@ class Decision:
         stated = self.configs is not None
         if ("configs" in self.actions) != stated or (stated and self.configs < 1):
             raise LedgerError(f"A configs decision states the config count, and no other decision does ({self.date}).")
+        stated = self.post_hoc is not None
+        if ("post-hoc" in self.actions) != stated or (stated and not set(self.post_hoc) <= set(POST_PLACES)):
+            raise LedgerError(
+                f"A post-hoc decision states its elements by place, of {POST_PLACES}, and no other decision does "
+                f"({self.date})."
+            )
 
     @property
     def actions(self) -> tuple[str, ...]:
@@ -225,6 +253,7 @@ class Standing:
         retired: The entrants a decision took off.
         configs: The configs an admitted entrant has on the leaderboard, where a decision set them.
         core_roster: The entrants the core split counts are computed from.
+        post_hoc: The calibration and the decision rule a decision set for a line, by line and place.
     """
 
     chosen: dict[str, str] = field(default_factory=dict)
@@ -232,6 +261,7 @@ class Standing:
     retired: tuple[str, ...] = ()
     configs: dict[str, int] = field(default_factory=dict)
     core_roster: tuple[str, ...] = ()
+    post_hoc: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def state(self, entrant: str) -> State:
         """``chosen``, ``admitted``, ``retired``, or ``candidate`` for an entrant no decision is on."""
@@ -303,6 +333,11 @@ class Ledger:
                     f"The run {run.name} holds entrants whose results are stored under its name next to entrants "
                     "that hold their method's own keys; a run stores its results in one place."
                 )
+            if run.scope is not None:
+                if run.scope not in {scope.name for scope in self.scopes}:
+                    raise LedgerError(f"The scope of the run {run.name} is no scope of the ledger: {run.scope!r}.")
+                if self.entrant(run.entrants[0]).scope is not None:
+                    raise LedgerError(f"The entrants of the run {run.name} have a scope of their own; it states none.")
         for entrant in self.entrants:
             held = [run.name for run in self.runs if entrant.id in run.entrants]
             if self.apart(entrant.id) and len(held) > 1:
@@ -428,6 +463,7 @@ class Ledger:
         retired: list[str] = []
         configs: dict[str, int] = {}
         core_roster: tuple[str, ...] = ()
+        post_hoc: dict[str, dict[str, Any]] = {}
         for decision in self.decisions:
             if on is not None and decision.date > on:
                 break
@@ -449,12 +485,15 @@ class Ledger:
                         )
                     elif action == "configs":
                         configs[entrant] = decision.configs
+                    elif action == "post-hoc":
+                        line = self.line(entrant)
+                        post_hoc[line] = {**post_hoc.get(line, {}), **decision.post_hoc}
                     else:
                         admitted.remove(entrant)
                         retired.append(entrant)
                         configs.pop(entrant, None)
                         chosen = {line: held for line, held in chosen.items() if held != entrant}
-        return Standing(chosen, tuple(admitted), tuple(retired), configs, core_roster)
+        return Standing(chosen, tuple(admitted), tuple(retired), configs, core_roster, post_hoc)
 
     def roster(self) -> dict[str, Method]:
         """The leaderboard as the roster of a run: the chosen entrant of every line, by method, with its configs."""
@@ -469,6 +508,26 @@ class Ledger:
         """The entrants of a run as its roster, each with the run's configs."""
         run = self.run(name)
         return self._methods(run.entrants, dict.fromkeys(run.entrants, run.configs))
+
+    def protocol_entrant(self, method: str) -> str | None:
+        """The first entrant of ``method`` in the ledger, whose results are the method's own keys; ``None`` for a
+        method without an entrant.
+        """
+        return next((entrant.id for entrant in self.entrants if entrant.method == method), None)
+
+    def post_hoc(self, entrant: str, default: Mapping[str, Any]) -> dict[str, Any]:
+        """The calibration and the decision rule applied to an entrant's stored predictions when they are read.
+
+        These are ``default``, the config's, with those a decision set for the entrant's line in their place. A
+        place the entrant's own pipeline states is left out: its records hold that element, fitted in the run,
+        or none by the entrant's choice.
+
+        Returns:
+            The elements by place; ``None`` in a place applies none there.
+        """
+        found = self.entrant(entrant)
+        elements = {**default, **self.standing().post_hoc.get(self.line(entrant), {})}
+        return {place: element for place, element in elements.items() if place not in found.pipeline}
 
     def protocol_method(self, method: str) -> Method | None:
         """How the results under the own keys of ``method`` were run, at its default config.

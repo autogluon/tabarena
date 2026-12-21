@@ -25,7 +25,11 @@ from tabarena.pipeline import (
     Threshold,
     check_validation,
     pooled_oof,
+    reads_order_only,
+    threshold_can_change,
 )
+from tabarena.pipeline.elements.calibration import ORDER_ONLY_BINARY
+from tabarena.pipeline.post import may_be_tried
 
 from .toy import Predictions, toy_train
 
@@ -77,8 +81,10 @@ def test_temperature_is_kept_for_overconfident_probabilities_and_left_out_for_ca
     assert post.params == {} and post.transform(pooled_oof(fine)) is pooled_oof(fine)
 
 
-def test_temperature_is_not_tried_where_the_scorer_reads_the_order_alone():
-    """One temperature keeps the order of a binary task's probabilities, so ROC AUC cannot change."""
+def test_temperature_is_not_tried_where_the_metric_reads_the_order_alone():
+    """One temperature keeps the order of a binary task's probabilities, so ROC AUC cannot change, on rows or on
+    groups, and neither can a top-k share or a Gini.
+    """
     train = toy_train(2000, metric="roc_auc")
     splits = DefaultValidation()(train, seed=1)
     over = _report(train, splits, _probabilities(train, sharpness=4.0))
@@ -89,13 +95,27 @@ def test_temperature_is_not_tried_where_the_scorer_reads_the_order_alone():
 
     pred, scorer = pooled_oof(over), train.scorer
     assert scorer.rank_only and not Temperature().triggered(train.info, pred, scorer)
-    per_group = SimpleNamespace(
-        rank_only=False
-    )  # the same metric on a task scored per group: the mean of a group moves
-    assert Temperature().triggered(train.info, pred, per_group)
+    per_group = SimpleNamespace(rank_only=False)  # the same metric on a task scored per group
+    assert not Temperature().triggered(train.info, pred, per_group), "the trigger reads the metric, not the scorer"
+    for name in ORDER_ONLY_BINARY:  # an order-only metric Data Foundry does not flag as rank-only
+        info = SimpleNamespace(problem_type="binary", metric=SimpleNamespace(name=name, prediction="proba"))
+        assert reads_order_only(info) and not Temperature().triggered(info, pred, per_group)
     for other in (toy_train(2000), toy_train(2000, problem="multiclass")):  # log loss reads the probabilities
         assert not other.scorer.rank_only
         assert Temperature().triggered(other.info, pooled_oof(over), other.scorer)
+
+
+def test_a_threshold_is_tried_on_binary_tasks_scored_on_labels_alone():
+    """The tasks a decision rule can change, and the tasks a read of stored results fits a calibration or a decision
+    rule on.
+    """
+    f1, log_loss, roc_auc = (toy_train(200, metric=metric).info for metric in ("f1", "log_loss", "roc_auc"))
+    multiclass, regression = toy_train(200, problem="multiclass").info, toy_train(200, problem="regression").info
+    assert threshold_can_change(f1)
+    assert not any(threshold_can_change(info) for info in (log_loss, roc_auc, multiclass, regression))
+    assert may_be_tried(Threshold(), f1) and not may_be_tried(Threshold(), log_loss)
+    assert may_be_tried(Temperature(), log_loss) and may_be_tried(Temperature(), multiclass)
+    assert not any(may_be_tried(Temperature(), info) for info in (f1, roc_auc, regression))
 
 
 def test_temperature_handles_zero_probabilities():

@@ -185,6 +185,7 @@ class TabArenaV0pt2Context:
         workers: int = 1,
         seed_replicate: int = 0,
         ks: Sequence[int] | None = None,
+        post: Mapping[str, Any] | None = None,
     ) -> pd.DataFrame:
         """The leaderboard entries of a method from its stored records, one row per entry and outer split.
 
@@ -213,6 +214,9 @@ class TabArenaV0pt2Context:
                 (:func:`tabarena.contexts.tabarena_v0pt2.tuning.trajectory_ks`). No entry is under the time
                 budget. Every count mixes its own ensemble, so the time to compute the entries grows with
                 the number of counts.
+            post: The calibration and the decision rule applied to the stored predictions where a record's
+                pipeline has none, by place (:class:`~tabarena.store.RecordSource`); the config's for the method
+                when ``None`` (:meth:`RunConfig.post_hoc_of`), and ``{}`` reads the records as they are stored.
 
         Returns:
             The columns of :data:`tabarena.contexts.tabarena_v0pt2.tuning.COLUMNS`. Datasets without a record
@@ -226,12 +230,15 @@ class TabArenaV0pt2Context:
         from tabarena.store import RecordSource
 
         planned, specs, entry = self.configs_of(method), self.specs(), method_entry(method)
+        post = self.config.post_hoc_of(method) if post is None else post
         counts = [planned] if ks is None else trajectory_ks(planned, ks) or [planned]
         how = {"kind": entry.leaderboard_kind, "default": entry.default_pipeline}
         ran = set(store.records(method, upload=upload, governs=True, seed_replicate=seed_replicate).dataset)
 
         def of(spec: TaskSpec) -> list[pd.DataFrame]:
-            source = RecordSource(store, method, upload=upload, specs=specs, release=self.release, dataset=spec.name)
+            source = RecordSource(
+                store, method, upload=upload, specs=specs, release=self.release, post=post, dataset=spec.name
+            )
             tuner = Tuner(source, specs, planned=planned, seed_replicate=seed_replicate, **how)
             found = [tuner.entries(k=k) for k in counts]
             found = [found[0], *(frame[frame.variant != "default"] for frame in found[1:])]
@@ -616,6 +623,7 @@ class TabArenaV0pt2Context:
         test_sample: SampledTest | None = None,
         on_demand_above_s: float | None = None,
         uncertified: str | None = None,
+        decision_validation: Mapping[str, Any] | None = None,
     ) -> WorkBatch:
         """The work items of ``methods`` on a subset of the release.
 
@@ -638,6 +646,9 @@ class TabArenaV0pt2Context:
             on_demand_above_s: Items with a longer fit budget are planned on machines that are not preempted.
             uncertified: The reason to plan methods that have no certificate that holds. The batch records the
                 reason per method, and the records of such a method state no certificate.
+            decision_validation: Per method, the validation its items get on a task where a decision threshold
+                can change the error when it runs without one elsewhere; the config's for a method it does not
+                name (:meth:`RunConfig.method_decision_validation`).
 
         Raises:
             CertificateError: A method has no certificate that holds, and no reason was given.
@@ -680,6 +691,10 @@ class TabArenaV0pt2Context:
             seed_replicates=seed_replicates,
             study=study,
             pipelines={method: self.config.method_pipeline(method) for method in methods},
+            decision_validation={
+                method: (decision_validation or {}).get(method, self.config.method_decision_validation(method))
+                for method in methods
+            },
             study_name=study_name,
             test_sample=test_sample,
             on_demand_above_s=on_demand_above_s,

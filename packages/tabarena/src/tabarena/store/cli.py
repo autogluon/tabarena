@@ -2,6 +2,8 @@
 
 ```text
 python -m tabarena.store pack        --items RUN/items/LightGBM --out packed/
+python -m tabarena.store pack        --items RUN/items/RandomForest --out packed/
+                                     --post-hoc calibration=temperature --post-hoc decision=threshold
 python -m tabarena.store references  --release NAME@VERSION --out bucket-mirror/
 python -m tabarena.store upload      --run packed/ --arena TabArena-v0.2 --method LightGBM --bucket NAME
 python -m tabarena.store upload      --run packed/ --arena TabArena-v0.2 --method LightGBM --root bucket-mirror/
@@ -24,6 +26,10 @@ the R2 bucket, under the same rules (:mod:`tabarena.store.hub`); it is reached w
 :class:`~tabarena.store.ResultStore` then read with ``--root``: by default the tiers the state of a method and
 its default entry need, with ``--tier core --references`` what the tuned and ensembled entries read too.
 
+``--post-hoc`` fits the calibration and the decision rule a leaderboard applies when it reads the results on every
+finished record and stores their scores with the upload (:mod:`tabarena.store.post_hoc`), so no read fits them.
+For TabArena-v0.2 these are the elements ``TabArenaV0pt2Alpha.post_hoc_of(method)`` names.
+
 ``rescore`` is for a release that changed what only the scorer reads. It scores the stored predictions of a
 method again under the release's scorer, from the release's reference files in the store, and writes one score
 file per dataset. ``upload-references`` puts the reference files of a release into the store without a run, and
@@ -36,7 +42,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tabarena.store import layout
 from tabarena.store.folder import folder_bucket
@@ -71,9 +77,29 @@ def _root(args: argparse.Namespace, buckets: Buckets) -> Bucket | str:
     return args.root if args.root else _bucket(args, buckets)
 
 
+def _post_hoc(stated: list[str]) -> dict[str, Any]:
+    """The elements of ``--post-hoc PLACE=ELEMENT`` options, each at its newest version with default parameters."""
+    import tabarena.pipeline  # noqa: F401  (registers the elements)
+    from tabarena.pipeline.element import newest
+
+    elements = {}
+    for text in stated:
+        place, _, element = text.partition("=")
+        if place not in ("calibration", "decision") or not element:
+            raise SystemExit(f"--post-hoc takes calibration=<element> or decision=<element>, not {text!r}.")
+        elements[place] = newest(element)
+    return elements
+
+
 def _pack(args: argparse.Namespace) -> int:
     manifest = pack(
-        args.items, args.out, method=args.method, study=args.study, certificate=args.certificate, triage=args.triage
+        args.items,
+        args.out,
+        method=args.method,
+        study=args.study,
+        certificate=args.certificate,
+        triage=args.triage,
+        post=_post_hoc(args.post_hoc),
     )
     size = sum(file["bytes"] for file in manifest["files"].values())
     of = f" in the study {manifest['study']}" if manifest["study"] else ""
@@ -228,6 +254,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     cmd.add_argument("--certificate", help="The certificate file the method ran under; stored with the results.")
     cmd.add_argument("--triage", help="The triage worklist of the run for this method; stored with the results.")
+    cmd.add_argument(
+        "--post-hoc",
+        action="append",
+        default=[],
+        metavar="PLACE=ELEMENT",
+        help="An element a leaderboard applies when it reads the results, such as decision=threshold or "
+        "calibration=temperature; fitted once here and stored with the results. Repeat for both places.",
+    )
 
     cmd = commands.add_parser("references", help="Write the reference file of every outer split of a release.")
     cmd.add_argument("--release", required=True, help="The release, as <line>@<version>.")

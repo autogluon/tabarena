@@ -127,7 +127,20 @@ class RunSettings:
         for method in self.roster:
             arena = leaderboard.method_pipeline(method)
             departs = departs or {**arena, **self.overrides(method)} != arena
+            if self.roster[method].validation is None:
+                departs = departs or self.decision_validation(method) != leaderboard.method_decision_validation(method)
         return self.name if departs else ""
+
+    def decision_validation(self, method: str) -> Any:
+        """The validation ``method`` runs with on a task where a decision threshold can change the error, when it
+        runs without one elsewhere: its own, or the leaderboard's for a method that states the config's.
+        """
+        from tabarena.contexts.tabarena_v0pt2.run_config import DECISION_VALIDATION
+
+        own = self.roster[method].decision_validation
+        if own is DECISION_VALIDATION:
+            return TabArenaV0pt2Context.config.method_decision_validation(method)
+        return own
 
     def configs(self) -> dict[str, int]:
         """The configs of every method of the roster."""
@@ -165,6 +178,7 @@ class RunSettings:
             options.setdefault("datasets", self.dataset_names(context))
         common = {"subset": self.subset, "seed_replicates": self.seed_replicates}
         common |= {"on_demand_above_s": self.on_demand_above_s}
+        common |= {"decision_validation": {method: self.decision_validation(method) for method in self.roster}}
         if not self.study:
             return context.plan(list(self.roster), configs=self.configs(), **common, **options)
         groups: dict[str, tuple[dict[str, Any], list[str]]] = {}

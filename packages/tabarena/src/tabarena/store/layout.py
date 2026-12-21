@@ -11,6 +11,7 @@ artifacts/<arena>/<method>/<upload id>/     one upload, written once (:func:`tab
   children/<dataset>/<fit_key>/r<r>_f<f>.parquet      each child's test prediction
   info/<dataset>/<fit_key>/r<r>_f<f>.json.zst         the method's raw per-child info
   failures/<dataset>/<fit_key>.parquet                the end of the log of every failed attempt
+  posthoc/<post key>/<dataset>/<fit_key>.parquet      every finished record with post-processing elements added
 rescored/<score_fp>/<arena>/<method>/<upload id>/<dataset>/<fit_key>.parquet   scores of a rescore
 pointers/<arena>/<method>/<stamp>.json      the history of what was live
 reference/<release>/<dataset>/<fit_key>/r<r>_f<f>.parquet           labels and role columns of a split
@@ -35,7 +36,7 @@ STUDY_MARK = ".study"
 MANIFEST_FILE = "manifest.json"
 CERTIFICATE_FILE = "certificate.json"
 TRIAGE_FILE = "triage.json"
-RECORDS, CORE, CHILDREN, INFO, FAILURES = "records", "core", "children", "info", "failures"
+RECORDS, CORE, CHILDREN, INFO, FAILURES, POST_HOC = "records", "core", "children", "info", "failures", "posthoc"
 SMALL_TIERS = (RECORDS, CORE, FAILURES)
 """The tiers of an upload that get a second copy; the per-child tier can be restored by a rerun."""
 SMALL_FILES = (CERTIFICATE_FILE, TRIAGE_FILE)
@@ -84,6 +85,13 @@ def children_file(dataset: str, fit_key: str, repeat: int, fold: int) -> str:
 def info_file(dataset: str, fit_key: str, repeat: int, fold: int) -> str:
     """The file of the raw per-child info of every config on one split."""
     return f"{INFO}/{dataset}/{fit_key}/{split_name(repeat, fold)}.json.zst"
+
+
+def post_hoc_file(key: str, dataset: str, fit_key: str) -> str:
+    """The file of the scores of one dataset build's records with the post-processing elements of ``key`` added
+    (:func:`tabarena.store.post_hoc.post_key`).
+    """
+    return f"{POST_HOC}/{key}/{dataset}/{fit_key}.parquet"
 
 
 def reference_key(release: str, dataset: str, fit_key: str, repeat: int, fold: int) -> str:

@@ -80,6 +80,18 @@ def from_ref(ref: ElementRef | dict) -> Any:
     return cls(**{name: _rebuild(value) for name, value in ref.params.items()})
 
 
+def newest(id: str) -> Any:
+    """The element ``id`` at the newest version this code registers, with its default parameters.
+
+    Raises:
+        ValueError: No element of that id is registered.
+    """
+    versions = sorted(version for found, version in _ELEMENTS if found == id)
+    if not versions:
+        raise ValueError(f"No element {id!r} is registered; an element is registered when its module is imported.")
+    return _ELEMENTS[(id, versions[-1])]()
+
+
 def _plain(value: Any) -> Any:
     if is_element(value):
         return dataclasses.asdict(ref_of(value))
