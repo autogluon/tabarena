@@ -39,7 +39,22 @@ the version froze. Fallback steps are the steps an item takes after it ran out o
 
 ## Other entrants
 
-None: every entrant of the ledger is on the leaderboard.
+Changes are what the entrant's entry states against its parent's. An entrant with a scope has results
+of its own on the datasets of the scope, and its parent's on the others.
+
+| Line | Entrant | Version | State | Parent | Scope | Changes | Note |
+|---|---|---|---|---|---|---|---|
+| XGBoost | XGBoost@2026-12-21 | 3 (2026-12-18) | candidate | XGBoost@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| LightGBM | LightGBM@2026-12-21 | 2 (2026-12-20) | candidate | LightGBM@2026-12-20 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| CatBoost | CatBoost@2026-12-21 | 3 (2026-12-18) | candidate | CatBoost@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| EBM | EBM@2026-12-21 | 3 (2026-12-18) | candidate | EBM@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| RandomForest | RandomForest@2026-12-21 | 3 (2026-12-18) | candidate | RandomForest@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| ExtraTrees | ExtraTrees@2026-12-21 | 3 (2026-12-18) | candidate | ExtraTrees@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| Linear | Linear@2026-12-21 | 3 (2026-12-18) | candidate | Linear@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| RealMLP | RealMLP@2026-12-21 | 3 (2026-12-18) | candidate | RealMLP@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| TabM | TabM@2026-12-21 | 3 (2026-12-18) | candidate | TabM@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| TabPack | TabPack@2026-12-21 | 3 (2026-12-18) | candidate | TabPack@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
+| Causilo-1.5 | Causilo-1.5@2026-12-21 | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); validation: Holdout(fraction=0.2); on the scope calibration | A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold. |
 
 ## Core roster
 
@@ -50,10 +65,15 @@ Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18,
 
 ## Runs
 
-| Run | Kind | Subset | Configs | Entrants | Results under | Question |
-|---|---|---|---|---|---|---|
-| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? |
-| tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
+A run asks a question of its entrants. Its answer is what the maintainers read from its results and what
+follows from it; a run without one is open.
+
+| Run | Kind | Subset | Configs | Entrants | Results under | Question | Answer | Decisions |
+|---|---|---|---|---|---|---|---|---|
+| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. (2026-12-20, maintainers) | 2026-12-20 core-roster, choose |
+| tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? | open |  |
+| calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? | open |  |
+| calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? | open |  |
 
 ## Scopes
 
@@ -68,12 +88,13 @@ The parts of the datasets an entrant can differ from its parent on.
 | grouped | tasks whose rows come in groups |
 | classification | binary and multiclass tasks |
 | regression | regression tasks |
+| calibration | classification tasks whose metric reads probabilities as values, or labels |
 
 ## Decisions
 
 | Day | Decision | Entrants | Evidence | Run | By |
 |---|---|---|---|---|---|
-| 2026-12-20 | core-roster, choose | the 22 of the core roster | The 22 methods of the first full run at their default config: complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
+| 2026-12-20 | core-roster, choose | the 22 of the core roster | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
 
 ## Versions
 
@@ -81,7 +102,7 @@ Every version of a method of the ledger, with the entrant that runs it.
 
 | Method | Version | Frozen on | Entrant | What changed |
 |---|---|---|---|---|
-| Causilo-1.5 | 1 | 2026-12-17 | Causilo-1.5@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| Causilo-1.5 | 1 | 2026-12-17 | Causilo-1.5@2026-12-21 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | Kumo-Tabular | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | Kumo-Tabular | 2 | 2026-12-18 | Kumo-Tabular@2026-12-18 | The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | Kumo-Tabular-Medium | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
@@ -100,30 +121,30 @@ Every version of a method of the ledger, with the entrant that runs it.
 | KNN | 1 | 2026-12-17 | KNN@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | XGBoost | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | XGBoost | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, max_depth capped at 7, at most 50,000 then 25,000 columns, then a row sample. |
-| XGBoost | 3 | 2026-12-18 | XGBoost@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| XGBoost | 3 | 2026-12-18 | XGBoost@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | Linear | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | Linear | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, then a row sample. |
-| Linear | 3 | 2026-12-18 | Linear@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
+| Linear | 3 | 2026-12-18 | Linear@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
 | RandomForest | 1 | 2026-12-17 |  | classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203) |
 | RandomForest | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, max_features capped at 0.5, then a row sample. |
-| RandomForest | 3 | 2026-12-18 | RandomForest@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
+| RandomForest | 3 | 2026-12-18 | RandomForest@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
 | ExtraTrees | 1 | 2026-12-17 |  | classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203) |
 | ExtraTrees | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, max_features capped at 0.25, then a row sample. |
-| ExtraTrees | 3 | 2026-12-18 | ExtraTrees@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
+| ExtraTrees | 3 | 2026-12-18 | ExtraTrees@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
 | RealMLP | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | RealMLP | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, at most 50,000 then 25,000 columns, then a row sample. |
-| RealMLP | 3 | 2026-12-18 | RealMLP@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| RealMLP | 3 | 2026-12-18 | RealMLP@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | LightGBM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
-| LightGBM | 2 | 2026-12-20 | LightGBM@2026-12-20 | fallback steps: column cap 50,000, then 25,000 columns and a row cap (as CatBoost) |
+| LightGBM | 2 | 2026-12-20 | LightGBM@2026-12-21 | fallback steps: column cap 50,000, then 25,000 columns and a row cap (as CatBoost) |
 | CatBoost | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | CatBoost | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, at most 50,000 then 25,000 columns, then a row sample. |
-| CatBoost | 3 | 2026-12-18 | CatBoost@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| CatBoost | 3 | 2026-12-18 | CatBoost@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | TabM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | TabM | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, then at most 20,000 then 5,000 columns with a row sample. |
-| TabM | 3 | 2026-12-18 | TabM@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabM | 3 | 2026-12-18 | TabM@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | TabPack | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | TabPack | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: at most 5,000 then 2,000 columns with a row sample. |
-| TabPack | 3 | 2026-12-18 | TabPack@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabPack | 3 | 2026-12-18 | TabPack@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | EBM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | EBM | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, interactions capped at 500 pairs, at most 5,000 then 1,000 columns, then a row sample. |
-| EBM | 3 | 2026-12-18 | EBM@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| EBM | 3 | 2026-12-18 | EBM@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |

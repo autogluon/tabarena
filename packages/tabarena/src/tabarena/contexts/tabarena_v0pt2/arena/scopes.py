@@ -40,6 +40,25 @@ def _regression(spec: TaskSpec) -> bool:
     return spec.info.problem_type == "regression"
 
 
+def _calibration(spec: TaskSpec) -> bool:
+    """Whether a temperature or a decision threshold can change the error of a task.
+
+    A regression has neither. A metric that takes labels reads the decision. A metric that takes probabilities
+    reads their values, except on a binary task that scores every row with a metric that reads their order alone
+    (ROC AUC): one temperature keeps that order. The mean over the rows of a group does not, so a task scored
+    per group is inside.
+    """
+    from data_foundry.metrics import rank_only
+
+    info = spec.info
+    if info.problem_type == "regression":
+        return False
+    if info.metric.prediction == "label":
+        return True
+    ordered = info.problem_type == "binary" and rank_only(info.metric) and spec.scoring.prediction_unit == "row"
+    return info.metric.prediction == "proba" and not ordered
+
+
 SCOPES = (
     Scope("text", "tasks with a text column", _with_kind("text")),
     Scope("smiles", "tasks with a SMILES column", _with_kind("smiles")),
@@ -48,5 +67,6 @@ SCOPES = (
     Scope("grouped", "tasks whose rows come in groups", _grouped),
     Scope("classification", "binary and multiclass tasks", _classification),
     Scope("regression", "regression tasks", _regression),
+    Scope("calibration", "classification tasks whose metric reads probabilities as values, or labels", _calibration),
 )
 """The scopes an entrant of the ledger can state."""

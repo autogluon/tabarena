@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pandas as pd
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import AS_METHOD, TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.dataset_subsets import build_facts, measure_release, write_facts
-from tabarena.contexts.tabarena_v0pt2.ledger import Decision, Entrant, Ledger, LedgerError, Run
+from tabarena.contexts.tabarena_v0pt2.ledger import Answer, Decision, Entrant, Ledger, LedgerError, Run
 from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
 from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader, changes
@@ -21,7 +23,7 @@ from tests.tabarena.store.helpers import ARENA, RELEASE, register_toys, release
 
 DATASETS = ("toy_binary", "toy_multi", "toy_reg")
 SYSTEM, FIRST, NEW = "ToySystem@2026-01-01", "ToyCalibrated@2026-01-01", "ToyTuned@2026-01-07"
-ON_MULTI, ON_REG, NO_PROBE = "ToyCalibrated@2026-01-05", "ToyCalibrated@2026-01-06", "ToyCalibrated@2026-01-08"
+ON_MULTI, ON_REG, UNRUN = "ToyCalibrated@2026-01-05", "ToyCalibrated@2026-01-06", "ToyCalibrated@2026-01-08"
 CALIBRATED = Temperature(min_rows=50)
 SCOPES = (
     Scope("multi", "the multiclass task", lambda spec: spec.name == "toy_multi"),
@@ -37,13 +39,13 @@ def _ledger() -> Ledger:
         Entrant(ON_MULTI, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="multi"),
         Entrant(ON_REG, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="reg"),
         Entrant(NEW, version="1", validation=AS_METHOD),
-        Entrant(NO_PROBE, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="multi"),
+        Entrant(UNRUN, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="multi"),
     )
     runs = (
         Run("first", "datasets", "How do the toys do?", (SYSTEM, FIRST, NEW), subset="full"),
-        Run("on-multi", "model", "What does a calibration add?", (ON_MULTI,), subset="full", probes=("toy_reg",)),
-        Run("on-reg", "model", "What does a calibration add?", (ON_REG,), subset="full", probes=("toy_multi",)),
-        Run("on-unprobed", "model", "What does a calibration add?", (NO_PROBE,), subset="full"),
+        Run("on-multi", "model", "What does a calibration add?", (ON_MULTI,), subset="full"),
+        Run("on-reg", "model", "What does a calibration add?", (ON_REG,), subset="full"),
+        Run("on-unrun", "model", "What does a calibration add?", (UNRUN,), subset="full"),
     )
     decisions = (Decision("2026-01-01", "choose", (SYSTEM, FIRST), evidence="the first run"),)
     return Ledger(entrants, runs, decisions, SCOPES)
@@ -86,8 +88,8 @@ def test_the_first_entrant_of_a_method_holds_its_keys_and_a_later_one_is_stored_
     assert (ledger.study_of(FIRST), ledger.study_of(ON_MULTI), ledger.study_of(ON_REG)) == ("", "on-multi", "on-reg")
     assert read.side(ON_MULTI).study == "on-multi" and read.side(FIRST).study == ""
     settings = TabArenaV0pt2Alpha.settings(run="on-multi")
-    assert (settings.study, settings.apart, settings.probes) == ("on-multi", True, ("toy_reg",))
-    assert settings.dataset_names(read.context()) == ["toy_multi", "toy_reg"], "its scope, then its probes"
+    assert (settings.study, settings.apart) == ("on-multi", True)
+    assert settings.dataset_names(read.context()) == ["toy_multi"], "the datasets of its scope alone"
     assert TabArenaV0pt2Alpha.pipeline() == {"calibration": None, "decision": None}
     assert settings.overrides("ToyCalibrated") == {"calibration": CALIBRATED, "decision": None}
     assert TabArenaV0pt2Alpha.settings(run="first").study == "", "a first entrant runs under its own keys"
@@ -109,29 +111,30 @@ def test_an_entrant_with_a_scope_reads_its_own_results_inside_it_and_its_parents
     assert (mine[~outside] != theirs.reindex(mine.index)[~outside]).any(), "the calibration changes a log loss"
 
 
-def test_the_probes_decide_whether_an_entrant_is_read_as_one_with_its_parent(read):
-    assert read.scope_faults(FIRST) == [] and read.scope_faults(ON_MULTI) == []
-    (fault,) = read.scope_faults(ON_REG)
-    assert "probe entries outside its scope its error is not its parent's" in fault and "toy_multi" in fault
-    with pytest.raises(LedgerError, match="not read as one with its parent"):
-        read.entries(ON_REG)
-    assert len(read.entries(ON_REG, check=False)) == 9
-    (fault,) = read.scope_faults(NO_PROBE)
-    assert "names no probe dataset" in fault
-    assert read.why_not(NO_PROBE) == [fault]
+def test_an_entrant_with_a_scope_is_read_as_one_with_its_parent_when_both_run_one_version(read):
+    assert read.scope_faults(FIRST) == [] and read.scope_faults(ON_MULTI) == [] and read.scope_faults(ON_REG) == []
+    entries = read.entries(ON_REG)
+    holds = entries.groupby("dataset").entrant.unique().map(list).to_dict()
+    assert holds == {"toy_binary": [FIRST], "toy_multi": [FIRST], "toy_reg": [ON_REG]}
+    assert read.scope_faults(UNRUN) == []
+    (why,) = read.why_not(UNRUN)
+    assert why.startswith("Its results are incomplete"), "its run has no upload"
 
     other = Entrant("ToyCalibrated@2026-01-09", "2", AS_METHOD, parent=FIRST, scope="multi")
     ledger = read.ledger.extended(
-        entrants=(other,),
-        runs=(Run("other-code", "model", "What does version 2 add?", (other.id,), probes=("toy_reg",)),),
+        entrants=(other,), runs=(Run("other-code", "model", "What does version 2 add?", (other.id,)),)
     )
 
     class Extended(TabArenaV0pt2Alpha):
         pass
 
     Extended.ledger = ledger
-    (fault,) = Reader(Extended, read.store).scope_faults(other.id)
+    extended = Reader(Extended, read.store)
+    (fault,) = extended.scope_faults(other.id)
     assert "version 2 of ToyCalibrated and its parent version 1" in fault
+    with pytest.raises(LedgerError, match="not read as one with its parent"):
+        extended.entries(other.id)
+    assert extended.why_not(other.id) == [fault]
 
 
 def test_the_leaderboard_of_the_ledger_is_the_contexts_until_an_entrant_stands_in(read):
@@ -151,8 +154,10 @@ def test_the_leaderboard_of_the_ledger_is_the_contexts_until_an_entrant_stands_i
     own = read.entries(ON_MULTI)
     assert sorted(multi.metric_error) == sorted(own[own.dataset == "toy_multi"].metric_error.astype(float))
     assert set(read.evaluate([NEW]).states) == {"ToySystem", "ToyCalibrated", "ToyTuned"}, "a line of its own"
-    with pytest.raises(LedgerError, match="not read as one with its parent"):
-        read.evaluate([ON_REG])
+    reg = read.evaluate([ON_REG]).results
+    reg = reg[(reg.dataset == "toy_reg") & reg.method.str.startswith("ToyCal")]
+    own = read.entries(ON_REG)
+    assert sorted(reg.metric_error) == sorted(own[own.dataset == "toy_reg"].metric_error.astype(float))
 
 
 def test_a_comparison_holds_an_entrant_against_the_chosen_one_of_its_line(read):
@@ -170,9 +175,8 @@ def test_a_comparison_holds_an_entrant_against_the_chosen_one_of_its_line(read):
     assert "The decision is a maintainer's" in found.recommendation
     assert FIRST in found.text() and "results of its own (1)" in found.text()
 
-    refused = read.compare(ON_REG)
+    refused = read.compare(UNRUN)
     assert refused.faults and refused.entries.empty and refused.recommendation.startswith("No recommendation")
-    assert list(refused.datasets.dataset) == ["toy_reg"], "held against its parent on its scope alone"
 
     new = read.compare(NEW)
     assert (new.against, new.faults) == (None, ()) and "would open the line ToyTuned" in new.recommendation
@@ -183,26 +187,41 @@ def test_a_comparison_holds_an_entrant_against_the_chosen_one_of_its_line(read):
 
 def test_the_view_of_a_line_gives_every_entrant_its_elo_in_place_of_the_chosen_one(read):
     view = read.line_view("ToyCalibrated").set_index("entrant")
-    assert list(view.index) == [FIRST, ON_MULTI, ON_REG, NO_PROBE]
+    assert list(view.index) == [FIRST, ON_MULTI, ON_REG, UNRUN]
     assert list(view.state) == ["chosen", "candidate", "candidate", "candidate"]
-    assert list(view.stored) == ["the method's own keys", "on-multi", "on-reg", "on-unprobed"]
+    assert list(view.stored) == ["the method's own keys", "on-multi", "on-reg", "on-unrun"]
     assert view.loc[FIRST, "against_chosen"] == 0
     assert view.loc[ON_MULTI, "against_chosen"] == pytest.approx(read.compare(ON_MULTI).entries.difference.iloc[0])
-    assert pd.isna(view.loc[ON_REG, "elo"]) and "probe entries" in view.loc[ON_REG, "why"]
-    assert view.loc[NO_PROBE, "results"] == "incomplete", "its run has no upload"
+    assert view.loc[ON_REG, "against_chosen"] == pytest.approx(read.compare(ON_REG).entries.difference.iloc[0])
+    assert pd.isna(view.loc[UNRUN, "elo"]) and view.loc[UNRUN, "results"] == "incomplete", "its run has no upload"
     with pytest.raises(KeyError, match="has no line"):
         read.line_view("Other")
 
 
 def test_the_status_reads_every_entrant_where_its_results_are(read):
     status = entrant_status(TabArenaV0pt2Alpha, read.store).set_index("entrant")
-    assert list(status.stored) == ["", "", "on-multi", "on-reg", "", "on-unprobed"]
+    assert list(status.stored) == ["", "", "on-multi", "on-reg", "", "on-unrun"]
     assert list(status.scope) == ["", "", "multi", "reg", "", "multi"]
     assert list(status.results) == ["complete"] * 5 + ["none"]
     assert status.loc[ON_MULTI, "record_versions"] == "none: 3", "its own records are those of its scope"
     runs = run_status(TabArenaV0pt2Alpha, read.store).set_index("run")
-    assert (runs.loc["on-multi", "results"], runs.loc["on-multi", "planned"]) == ("complete", 6), "scope and probe"
-    assert (runs.loc["on-unprobed", "results"], runs.loc["on-unprobed", "planned"]) == ("none", 3)
+    assert (runs.loc["on-multi", "results"], runs.loc["on-multi", "planned"]) == ("complete", 3), "its scope"
+    assert (runs.loc["on-unrun", "results"], runs.loc["on-unrun", "planned"]) == ("none", 3)
+    assert runs.loc["on-multi", "answer"] == "to answer", "complete, and no answer yet"
+    assert runs.loc["on-unrun", "answer"] == "open"
+
+    class Answered(TabArenaV0pt2Alpha):
+        pass
+
+    answer = Answer("2026-01-11", "Yes on the multiclass task: the temperature lowers the log loss.", "Elo +3")
+    Answered.ledger = dataclasses.replace(
+        read.ledger,
+        runs=tuple(
+            dataclasses.replace(run, answer=answer) if run.name == "on-multi" else run for run in read.ledger.runs
+        ),
+    )
+    answered = run_status(Answered, read.store, ["on-multi"]).set_index("run")
+    assert answered.loc["on-multi", "answer"] == answer.text
     notes = version_notes(TabArenaV0pt2Alpha, read.store)
     assert f"{ON_MULTI} runs version 1; of its 3 records, 3 state version none." in notes
 
