@@ -61,7 +61,7 @@ def reader():
     tile.set_reader(READER, None)
 
 
-STEP = TileText(cells=TileCells(llm=READER), n_components=4)
+STEP = TileText(cells=TileCells(llm=READER), n_components=4, window=None)
 KEY = {"dataset": "toy", "data_fp": "d1", "fit_key": "k1", "repeat": 0, "fold": 2}
 
 
@@ -113,14 +113,15 @@ def test_the_window_sets_the_components_per_column_as_tile_does():
         kinds = {"text": [f"t{i}" for i in range(text)]}
         return SimpleNamespace(features=[*kinds["text"], *range(others)], columns=lambda kind: kinds.get(kind, []))
 
-    windowed = TileText(window=(200, 800))
-    assert TileText().components(info(29, 706)) == 30  # without a window: 30 for every column
+    windowed, flat = TileText(), TileText(window=None)
+    assert windowed.window == (200, 800), "the window of a tabular foundation model is the default"
+    assert flat.components(info(29, 706)) == 30  # without a window: 30 for every column
     assert windowed.components(info(2, 10)) == 95  # below the window: up to its lower bound, less the other features
     assert windowed.components(info(8, 6)) == 30  # 240 and 6 others are inside
     assert windowed.components(info(19, 21)) == 30  # 570 and 21 others are inside
     assert windowed.components(info(29, 706)) == 3  # the other features leave room for 94
     assert windowed.components(info(27, 900)) == 1  # at least one per column
-    assert windowed.width(info(29, 706)) == 87 and TileText().width(info(4, 2)) == 120
+    assert windowed.width(info(29, 706)) == 87 and flat.width(info(4, 2)) == 120
     assert from_ref(ref_of(windowed)) == windowed
     stored = from_ref(json.loads(json.dumps(dataclasses.asdict(ref_of(windowed)))))  # a record holds a list
     assert stored.components(info(29, 706)) == 3 and ref_of(stored.cells).params == {"llm": "llama-3.1-8b"}
@@ -299,7 +300,7 @@ def test_a_build_of_cells_reads_the_model_from_the_mirror_with_the_hub_offline(t
     pytest.importorskip("transformers")
     tiny = tile.LLM("hf-internal-testing/tiny-random-LlamaForCausalLM", "9fb191250dd56d0ba7ec9785a025ed29c03d5998", 1)
     monkeypatch.setitem(tile.LLMS, "tiny", tiny)
-    step = TileText(cells=TileCells(llm="tiny"), n_components=4)
+    step = TileText(cells=TileCells(llm="tiny"), n_components=4, window=None)
     (declared,) = step.encoder().weights()
     assert (declared.repo, declared.commit, declared.refs) == (tiny.repo, tiny.revision, ())
     train, hub = toy_data(_frame(60)), tmp_path / "mirror" / "hub"

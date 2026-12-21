@@ -203,6 +203,9 @@ class Probe:
         budget: The budget of a run; when ``None``, a fit budget of :data:`MODEL_FIT_S` for a model and of
             :data:`SYSTEM_FIT_S` for a system, with an hour for the prediction.
         timeout_s: Seconds a child process may take.
+        pipeline: Pipeline elements every run replaces, by element name, as an item stores them
+            (:func:`~tabarena.run.plan.stored_study`): the pipeline of an entrant that departs from the method's
+            own. ``None`` runs the method's own.
     """
 
     method: str
@@ -211,6 +214,7 @@ class Probe:
     inner_folds: int | None = 3
     budget: Budget | None = None
     timeout_s: float = 3_600.0
+    pipeline: dict[str, Any] | None = None
     _runs: dict[str, Outcome] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -225,14 +229,22 @@ class Probe:
         """The settings of the config as the benchmark runs it."""
         return settings_of(self.entry.cls, self.entry.config(self.config))
 
+    @property
+    def settings(self) -> MethodSettings:
+        """The settings the probe runs the config with: its own, with the probe's :attr:`pipeline` on top."""
+        return settings_of(self.entry.cls, self.entry.config(self.config), self.pipeline)
+
     def study(self) -> dict | None:
-        """The change a probe run makes to the method's pipeline: fewer inner folds, or nothing."""
+        """The change a probe run makes to the method's pipeline: the probe's :attr:`pipeline`, and fewer inner
+        folds of the method's own validation; ``None`` when there is neither.
+        """
+        study = dict(self.pipeline or {})
         validation = self.own_settings.pipeline.validation
         folds = getattr(validation, "folds", None)
-        if self.inner_folds is None or not isinstance(folds, int) or folds <= self.inner_folds:
-            return None
+        if "validation" in study or self.inner_folds is None or not isinstance(folds, int) or folds <= self.inner_folds:
+            return study or None
         fewer = dataclasses.replace(validation, folds=self.inner_folds)
-        return {"validation": dataclasses.asdict(ref_of(fewer))}
+        return {**study, "validation": dataclasses.asdict(ref_of(fewer))}
 
     def item(self, task: Task, *, fold: int = 0, seed_replicate: int = 0, budget: Budget | None = None) -> WorkItem:
         """The work item of the config on one outer split of a task."""

@@ -442,8 +442,8 @@ class RunConfig(TimeLimits):
 
         Args:
             run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
-                with its configs, its subset, its datasets, the scope of its entrants and its probes, under this
-                config's limits and machines. A run of entrants that do not hold their method's own keys is
+                with its configs, its subset, its datasets and the scope of its entrants, under this config's
+                limits and machines. A run of entrants that do not hold their method's own keys is
                 stored under its name. ``None`` plans the config's roster on its subset, which is the
                 leaderboard as long as every chosen entrant holds its method's own keys.
 
@@ -484,7 +484,6 @@ class RunConfig(TimeLimits):
             subset=found.subset,
             datasets=found.datasets,
             on=None if scope is None else ledger.scope(scope).on,
-            probes=found.probes,
             apart=ledger.apart(found.entrants[0]),
         )
 
