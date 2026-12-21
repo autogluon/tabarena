@@ -427,3 +427,32 @@ def test_a_holdout_keeps_the_rows_of_a_validated_entity_out_of_its_fit_side():
     fold = Holdout(fraction=0.2)(train, seed=1).folds[0]
     entity = train.entities.to_numpy()
     assert len(fold.validate) and not np.isin(entity[fold.fit], entity[fold.validate]).any()
+
+
+def test_a_holdout_validates_the_smallest_group_where_no_whole_group_fits_the_fraction():
+    train = toy_train(500, groups=2)
+    for seed in range(5):
+        splits = Holdout(fraction=0.2)(train, seed=seed)
+        check_inner_splits(splits, train)
+        group = train.groups.to_numpy()
+        (held,) = np.unique(group[splits.folds[0].validate])
+        assert held == pd.Series(group).value_counts().idxmin()
+        assert len(splits.folds[0].validate) > 0.2 * 500
+    with pytest.raises(NoFitRowsError, match="one group"):
+        Holdout(fraction=0.2)(toy_train(500, problem="regression", groups=1), seed=1)
+
+
+def test_a_holdout_in_time_validates_the_newest_time_value_where_it_alone_exceeds_the_fraction():
+    train = toy_train(600, time="numeric")
+    years = pd.Series(np.minimum(train.time.to_numpy() // 50, 3.0), index=train.time.index)  # 4 values, each a quarter
+    coarse = dataclasses.replace(train, time=years)
+    with pytest.raises(NoFitRowsError):
+        forward_windows(coarse, n=1, test_fraction=0.2, gap=None, keep_apart=None)
+    splits = Holdout(fraction=0.2)(coarse, seed=1)
+    check_inner_splits(splits, coarse)
+    fold = splits.folds[0]
+    assert (splits.kind, set(years.to_numpy()[fold.validate])) == ("holdout", {3.0})
+    assert set(years.to_numpy()[fold.fit]) == {0.0, 1.0, 2.0}
+    one = dataclasses.replace(train, time=pd.Series(1.0, index=train.time.index))
+    with pytest.raises(NoFitRowsError, match="newest time value"):
+        Holdout(fraction=0.2)(one, seed=1)
