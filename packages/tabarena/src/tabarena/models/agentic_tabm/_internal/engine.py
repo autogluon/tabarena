@@ -13,6 +13,9 @@ batches for the ``k`` heads (:func:`shared_training_batches`) are a hyperparamet
 
 Three of the package's inference modules compute a prediction from the rows predicted with it, which TabArena does
 not allow. ``INDUCTIVE`` names them, and ``variance_weighted`` and ``noise_averaged`` run in their place.
+
+A config whose numerical preprocessing leaves the network no input feature fits with the reference preprocessing
+(:data:`REFERENCE_NUMERICAL`) instead of failing; the fit records it in ``numerical_fallback_``.
 """
 
 from __future__ import annotations
@@ -41,6 +44,12 @@ SCALE_ROWS = 8_192
 #: The inference modules that run in an inductive form, as (task is a regression, index): ``variance_weighted``
 #: for regression index 6, ``noise_averaged`` for regression index 4 and classification index 2.
 INDUCTIVE = {(True, 6): "variance_weighted", (True, 4): "noise_averaged", (False, 2): "noise_averaged"}
+#: The numerical preprocessing a fit uses when the config's own leaves the network no input feature: index 0, the
+#: reference TabM's quantile transform. Index 6 (``preprocess_numerical/clipped_quantile.py``) takes its clipping
+#: bounds with ``np.percentile``, which is NaN for a column with a missing training value, so it empties every such
+#: column; on a table with a missing value in every numerical column and no categorical one, the package's model
+#: raises "Model has no input features after preprocessing".
+REFERENCE_NUMERICAL = 0
 
 
 @contextmanager
@@ -400,11 +409,12 @@ class AgenticTabMImplementation:
             self.score_name = "roc-auc"
         else:
             self.score_name = "cross-entropy"
-        self.indices = indices
+        self.indices = dict(indices)
         self.share_training_batches = bool(params.pop("share_training_batches", False))
         self.seed = int(params.pop("random_state") or 0)
         self.trial_params_ = {**params, "seed": self.seed}
         self.model_ = None
+        self.numerical_fallback_ = None
 
     def _split(self, X: pd.DataFrame) -> tuple[np.ndarray | None, np.ndarray | None]:
         """Float32 numerical columns with NaN kept, and the categorical columns as codes over the training
@@ -476,6 +486,10 @@ class AgenticTabMImplementation:
         with torch_state(self.device_, self.n_threads), epoch_log:
             deadline = None if time_limit is None else time.monotonic() + max(0.0, time_limit)
             dataset, tensors = self._dataset(x_num_val, x_cat_val, self.y_fit_["val"])
+            if self._lost_all_inputs(dataset):
+                self.numerical_fallback_ = self.indices["numerical_preprocess_idx"]
+                self.indices["numerical_preprocess_idx"] = REFERENCE_NUMERICAL
+                dataset, tensors = self._dataset(x_num_val, x_cat_val, self.y_fit_["val"])
             seed_everything(self.seed)
             self.model_ = tabm_pipeline._build_model(dataset, tensors, self.trial_params_, self.indices, self.device_)
             loss_fn = self._stage("loss_idx")
@@ -515,6 +529,17 @@ class AgenticTabMImplementation:
                 self.model_.load_state_dict(guard.best_state)
                 val_predictions = self._predict_part(dataset, tensors, "val")
             self.val_predictions_ = val_predictions
+
+    def _lost_all_inputs(self, dataset: Dataset) -> bool:
+        """Whether the config's numerical preprocessing, not the reference one, left the network no input feature
+        from numerical columns that the fit has.
+        """
+        return (
+            self.x_num_fit_ is not None
+            and self.indices["numerical_preprocess_idx"] != REFERENCE_NUMERICAL
+            and dataset.n_num_features == 0
+            and not dataset.cat_cardinalities
+        )
 
     def _compiles(self, n_rows: int, n_cols: int) -> bool:
         """Whether the train loop runs compiled: on the GPU, from :attr:`compile_min_cells` training cells and on

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from typing import TYPE_CHECKING, ClassVar
 
@@ -10,6 +11,8 @@ from tabarena.models.tabm._internal.tabm_utils import get_tabm_auto_batch_size
 
 if TYPE_CHECKING:
     import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 #: The stage index fields of ``bin.tabm.hparams.INDEX_KEYS``.
 INDEX_KEYS = (
@@ -159,6 +162,15 @@ class AgenticTabMModel(AbstractTorchModel):
         # 5% headroom for the closing evaluation and the out-of-fold prediction after the train loop.
         remaining = None if time_limit is None else max(0.0, 0.95 * (time_limit - (time.time() - start_time)))
         self.model.fit(X, y, X_val, y_val, time_limit=remaining)
+        if self.model.numerical_fallback_ is not None:
+            # the config's numerical preprocessing left no input feature (``_internal.engine.REFERENCE_NUMERICAL``)
+            used = self.model.indices["numerical_preprocess_idx"]
+            self.params_trained["numerical_preprocess_idx"] = used
+            logger.log(
+                20,
+                f"\t{self.name}: numerical preprocessing {self.model.numerical_fallback_} left no input feature, "
+                f"fitted with {used}.",
+            )
 
     def _preprocess(self, X: pd.DataFrame, is_train: bool = False, bool_to_cat: bool = False, **kwargs) -> pd.DataFrame:
         X = super()._preprocess(X, **kwargs)
