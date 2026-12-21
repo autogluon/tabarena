@@ -229,6 +229,31 @@ class Holdout:
         return _entities_kept_apart(splits, train, cols.entity)
 
 
+@element("holdout_above", version=1)
+@dataclass(frozen=True)
+class HoldoutAbove:
+    """The default folds on a train side of at most ``rows`` rows, one :class:`Holdout` of ``fraction`` above.
+
+    A bag of ``folds`` fold models fits the train side ``folds`` times; above ``rows`` a holdout fits it once, on
+    ``1 - fraction`` of the rows, which costs about ``folds`` times less. The folds and the holdout follow the
+    task's regime as :class:`DefaultValidation` and :class:`Holdout` do: whole groups, the newest rows in time,
+    entities kept apart.
+    """
+
+    rows: int
+    fraction: float = 0.2
+    folds: int = 5
+
+    def __call__(self, train: TrainData, *, seed: int) -> InnerSplits:
+        return self.splitter(len(train.y))(train, seed=seed)
+
+    def splitter(self, n_rows: int) -> DefaultValidation | Holdout:
+        """The splitter of a train side of ``n_rows`` rows."""
+        if n_rows <= self.rows:
+            return DefaultValidation(folds=self.folds)
+        return Holdout(fraction=self.fraction)
+
+
 def _newest_time_value(train: TrainData, *, keep_apart: str | None, drop: np.ndarray | None) -> InnerSplits:
     """One forward window whose validation side is the rows of the newest time value, whatever their share.
 
