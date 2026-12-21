@@ -38,7 +38,19 @@ ENTRANT_COLUMNS = (
     "note",
 )
 """The columns of :func:`entrant_status`."""
-RUN_COLUMNS = ("run", "kind", "subset", "configs", "entrant", "results", "planned", "missing", "open", "excluded")
+RUN_COLUMNS = (
+    "run",
+    "kind",
+    "subset",
+    "configs",
+    "entrant",
+    "results",
+    "planned",
+    "missing",
+    "open",
+    "excluded",
+    "answer",
+)
 """The columns of :func:`run_status`."""
 
 
@@ -230,6 +242,11 @@ def roster_page(config: type[RunConfig]) -> str:
         "## Runs",
         "",
     ]
+    lines += [
+        "A run asks a question of its entrants. Its answer is what the maintainers read from its results and what",
+        "follows from it; a run without one is open.",
+        "",
+    ]
     rows = [
         [
             run.name,
@@ -239,10 +256,13 @@ def roster_page(config: type[RunConfig]) -> str:
             _named(run.entrants, standing.core_roster),
             ledger.study_of(run.entrants[0]) or "the methods' own keys",
             run.question,
+            "open" if run.answer is None else f"{run.answer.text} ({run.answer.date}, {run.answer.decided_by})",
+            "; ".join(f"{decision.date} {', '.join(decision.actions)}" for decision in ledger.decisions_of(run.name)),
         ]
         for run in ledger.runs
     ]
-    lines += _table(["Run", "Kind", "Subset", "Configs", "Entrants", "Results under", "Question"], rows)
+    header = ["Run", "Kind", "Subset", "Configs", "Entrants", "Results under", "Question", "Answer", "Decisions"]
+    lines += _table(header, rows)
 
     lines += ["## Scopes", "", "The parts of the datasets an entrant can differ from its parent on.", ""]
     lines += _table(["Scope", "Tasks"], [[scope.name, scope.about] for scope in ledger.scopes])
@@ -253,7 +273,7 @@ def roster_page(config: type[RunConfig]) -> str:
             decision.date,
             ", ".join(_action(action, decision) for action in decision.actions),
             _named(decision.entrants, standing.core_roster),
-            decision.evidence,
+            ledger.evidence_of(decision),
             decision.run or "",
             decision.decided_by,
         ]
@@ -347,6 +367,39 @@ def version_notes(config: type[RunConfig], store: ResultStore) -> list[str]:
     return [note for entrant in config.ledger.entrants for note in reader.version_notes(entrant.id)]
 
 
+def entrant_pipeline(entrant: Entrant) -> dict[str, Any]:
+    """The pipeline elements an entrant replaces, as an item stores them: what its certificate is made with."""
+    from tabarena.run.plan import stored_study
+
+    return stored_study(entrant.pipeline) or {}
+
+
+def certificate_notes(ledger: Ledger, folder: str | Path | None = None) -> list[str]:
+    """Every entrant whose pipeline replaces feature steps and that has no certificate made with its pipeline in
+    which ``respects_groups`` passes and that holds for the installed code, one sentence each.
+
+    Feature steps decide what a model reads of a row and of its group (``GroupKey`` hands it the group), so the
+    method's own certificate does not cover them. ``ledger certify <entrant>`` makes the certificate.
+    """
+    from tabarena.certify import read_certificates
+
+    notes = []
+    for entrant in ledger.entrants:
+        if "features" not in entrant.pipeline:
+            continue
+        held = [
+            certificate
+            for certificate in read_certificates(entrant.method, folder, pipeline=entrant_pipeline(entrant))
+            if certificate.gates("fast").get("respects_groups") == "pass" and not certificate.stale()
+        ]
+        if not held:
+            notes.append(
+                f"{entrant.id} replaces feature steps and has no certificate made with its pipeline in which "
+                f"respects_groups passes: ledger certify {entrant.id} --only respects_groups."
+            )
+    return notes
+
+
 def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | None = None) -> pd.DataFrame:
     """Every run of a config's ledger against its own plan, from a result store.
 
@@ -357,7 +410,9 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
 
     Returns:
         :data:`RUN_COLUMNS`, one row per entrant of a run. A run of entrants with a scope is held against the
-        datasets of the scope and its probes, and one whose results are stored under its name is read from there.
+        datasets of the scope, and one whose results are stored under its name is read from there. ``answer``
+        is the run's answer, ``to answer`` for a run without one whose entrants are all complete, and ``open``
+        for one still running.
     """
     import pandas as pd
 
@@ -375,11 +430,18 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
         subset = context.subset(run.subset)
         if settings.datasets is not None or settings.on is not None:
             subset = within(subset, settings.dataset_names(context))
+        held = {found: _held(context, side, ledger.entrant(found).method, subset) for found in run.entrants}
+        if run.answer is not None:
+            answer = run.answer.text
+        elif all(state["results"] == "complete" for state in held.values()):
+            answer = "to answer"
+        else:
+            answer = "open"
         for found in run.entrants:
-            held = _held(context, side, ledger.entrant(found).method, subset)
             rows.append(
                 {"run": run.name, "kind": run.kind, "subset": run.subset, "configs": run.configs, "entrant": found}
-                | held
+                | held[found]
+                | {"answer": answer}
             )
     return pd.DataFrame(rows, columns=list(RUN_COLUMNS))
 

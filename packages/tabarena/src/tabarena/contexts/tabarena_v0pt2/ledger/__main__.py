@@ -1,5 +1,5 @@
-"""The commands of the ledger: ``status``, ``leaderboard``, ``compare``, ``line``, ``write`` and ``plan``
-(:mod:`tabarena.contexts.tabarena_v0pt2.ledger`).
+"""The commands of the ledger: ``status``, ``leaderboard``, ``compare``, ``line``, ``write``, ``plan`` and
+``certify`` (:mod:`tabarena.contexts.tabarena_v0pt2.ledger`).
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ def _status(args: argparse.Namespace) -> int:
     import pandas as pd
 
     from tabarena.contexts.tabarena_v0pt2.ledger.report import (
+        certificate_notes,
         entrant_status,
         history_faults,
         run_status,
@@ -41,6 +42,8 @@ def _status(args: argparse.Namespace) -> int:
     if not args.run:
         print()
         print("\n".join(version_notes(config, store)) or "Every record states the version of its entrant.")
+        for note in certificate_notes(config.ledger, args.certificates):
+            print(note)
     for fault in history_faults(config.ledger):
         print(fault, file=sys.stderr)
     return 0
@@ -151,6 +154,32 @@ def _plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _certify(args: argparse.Namespace) -> int:
+    from tabarena.certify import certify
+    from tabarena.certify.cli import summary
+    from tabarena.contexts.tabarena_v0pt2.ledger.report import entrant_pipeline
+
+    config = _config(args.config)
+    try:
+        entrant = config.ledger.entrant(args.entrant)
+    except KeyError as error:
+        print(error.args[0], file=sys.stderr)
+        return 2
+    pipeline = entrant_pipeline(entrant)
+    print(f"certify {entrant.id}: {entrant.method} with the pipeline {sorted(pipeline) or 'of the method'}")
+    certificate = certify(
+        entrant.method,
+        tier=args.tier,
+        only=args.only,
+        out=args.certificates,
+        work=args.work,
+        pipeline=pipeline or None,
+        progress=lambda result: print(f"  {result.name}: {result.status} {result.note}".rstrip(), flush=True),
+    )
+    print(summary(certificate))
+    return 0 if certificate.passed(args.tier) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run a command of the ledger."""
     parser = argparse.ArgumentParser(prog="ledger", description=__doc__)
@@ -166,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
     sub.add_argument("--arena", default="TabArena-v0.2")
     sub.add_argument("--run", action="append", help="a run of the ledger; repeat for more. Leaves the entrants out")
+    sub.add_argument("--certificates", help="the folder certificates are kept in; certify's default when left out")
 
     sub = command("leaderboard", _leaderboard, "The leaderboard of the chosen entrants, and its dataset subsets.")
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket, or what `pull` wrote)")
@@ -204,6 +234,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = command("plan", _plan, "Print the tabflow plan command of a run of the ledger.")
     sub.add_argument("run", help="a run of the ledger")
     sub.add_argument("--store", default="<run store>", help="the run store the command writes")
+
+    sub = command(
+        "certify",
+        _certify,
+        "Certify an entrant's method with the entrant's pipeline, kept apart from the method's own certificate.",
+    )
+    sub.add_argument("entrant", help="the entrant, as the ledger names it")
+    sub.add_argument("--tier", default="fast", help="the tier of the checks")
+    sub.add_argument("--only", nargs="+", help="names of the checks to run, such as respects_groups")
+    sub.add_argument("--certificates", help="the folder certificates are kept in; certify's default when left out")
+    sub.add_argument("--work", help="a folder for tasks, results and logs; a temporary one when left out")
 
     args = parser.parse_args(argv)
     return args.run_command(args)

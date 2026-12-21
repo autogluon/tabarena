@@ -154,6 +154,11 @@ class Certificate(BaseModel):
     reported, the lock hash and the machine."""
     probe: dict[str, Any] = Field(default_factory=dict)
     """How the checks ran the method: inner folds, budgets and the release of the contamination tier."""
+    pipeline: dict[str, Any] = Field(default_factory=dict)
+    """The pipeline elements the checks ran the method with in place of its own, by element name, as an item
+    stores them (:func:`~tabarena.run.plan.stored_study`); empty for the method as registered. A certificate with a
+    pipeline covers the method under that pipeline only (an entrant of a ledger that replaces elements), and is
+    kept apart from the method's own (:func:`pipeline_key`)."""
     created: str = ""
 
     def tiers(self) -> list[str]:
@@ -208,6 +213,8 @@ class Certificate(BaseModel):
             "method": method_inputs(self.method, tuple(self.configs)),
             "code": code_inputs(list(code.get("modules", {})), list(code.get("packages", {}))),
         }
+        if self.pipeline:
+            now["pipeline"] = self.pipeline
         return _differences(self.inputs, _jsonable(now))
 
 
@@ -226,6 +233,7 @@ def new_certificate(
     *,
     modules: dict[str, str] | None = None,
     packages: dict[str, str] | None = None,
+    pipeline: dict[str, Any] | None = None,
     **fields: Any,
 ) -> Certificate:
     """A certificate with the key of the method as registered and of the code a fit loaded.
@@ -235,18 +243,27 @@ def new_certificate(
         configs: The configs the checks ran on.
         modules: The TabArena modules a fit loaded; their files are hashed as installed.
         packages: The distributions a fit loaded modules of; their installed versions are read.
+        pipeline: The pipeline elements the checks ran the method with in place of its own, as an item stores
+            them; part of the key.
         **fields: Further fields of the certificate.
     """
-    inputs = _jsonable(
-        {
-            "certify": CERTIFY_VERSION,
-            "method": method_inputs(method, configs),
-            "code": code_inputs(list(modules or {}), list(packages or {})),
-        }
-    )
+    inputs = {
+        "certify": CERTIFY_VERSION,
+        "method": method_inputs(method, configs),
+        "code": code_inputs(list(modules or {}), list(packages or {})),
+    }
+    if pipeline:
+        inputs["pipeline"] = pipeline
+    inputs = _jsonable(inputs)
     created = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return Certificate(
-        method=method, key=key_of(inputs), inputs=inputs, configs=list(configs), created=created, **fields
+        method=method,
+        key=key_of(inputs),
+        inputs=inputs,
+        configs=list(configs),
+        pipeline=_jsonable(pipeline or {}),
+        created=created,
+        **fields,
     )
 
 
@@ -268,9 +285,25 @@ def certificates_folder(folder: str | Path | None = None) -> Path:
     return get_tabarena_cache_root() / "certificates"
 
 
+def pipeline_key(pipeline: dict[str, Any] | None) -> str:
+    """The folder of the certificates made with ``pipeline`` next to a method's own: ``pipeline-<16 hex>``, a hash
+    of the elements as an item stores them; empty for none.
+    """
+    return f"pipeline-{key_of(pipeline)}" if pipeline else ""
+
+
+def _method_folder(method: str, folder: str | Path | None, pipeline: dict[str, Any] | None) -> Path:
+    found = certificates_folder(folder) / method
+    return found / pipeline_key(_jsonable(pipeline)) if pipeline else found
+
+
 def write_certificate(certificate: Certificate, folder: str | Path | None = None) -> Path:
-    """Write a certificate to ``<folder>/<method>/<key>.json``, merged with the one of the same key that is there."""
-    path = certificates_folder(folder) / certificate.method / f"{certificate.key}.json"
+    """Write a certificate to ``<folder>/<method>/<key>.json``, merged with the one of the same key that is there.
+
+    A certificate made with a pipeline goes to ``<folder>/<method>/<pipeline key>/<key>.json``, so the lookups of
+    the method's own certificate never read it.
+    """
+    path = _method_folder(certificate.method, folder, certificate.pipeline) / f"{certificate.key}.json"
     if path.is_file():
         certificate = certificate.merged(Certificate.model_validate_json(path.read_text()))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -278,11 +311,13 @@ def write_certificate(certificate: Certificate, folder: str | Path | None = None
     return path
 
 
-def read_certificates(method: str, folder: str | Path | None = None) -> list[Certificate]:
-    """The certificates of a method, newest first."""
+def read_certificates(
+    method: str, folder: str | Path | None = None, *, pipeline: dict[str, Any] | None = None
+) -> list[Certificate]:
+    """The certificates of a method, newest first: of the method as registered, or those made with ``pipeline``."""
     found = [
         Certificate.model_validate_json(path.read_text())
-        for path in (certificates_folder(folder) / method).glob("*.json")
+        for path in _method_folder(method, folder, pipeline).glob("*.json")
     ]
     return sorted(found, key=lambda certificate: certificate.created, reverse=True)
 
@@ -301,6 +336,7 @@ def valid_certificate(
     *,
     tiers: tuple[str, ...] = ("fast",),
     release: str | None = None,
+    pipeline: dict[str, Any] | None = None,
 ) -> Certificate | None:
     """The newest certificate of a method that holds for the installed code and has passed every gate of ``tiers``.
 
@@ -311,8 +347,10 @@ def valid_certificate(
         folder: The folder certificates are kept in.
         tiers: The tiers.
         release: The release a contamination gate has to have probed, as ``name@version``; any when ``None``.
+        pipeline: The pipeline elements in place of the method's own, as an item stores them: a certificate made
+            with them; the method's own certificate when ``None``.
     """
-    for certificate in read_certificates(method, folder):
+    for certificate in read_certificates(method, folder, pipeline=pipeline):
         if (
             all(certificate.complete(tier) for tier in tiers)
             and _probed(certificate, release)
@@ -328,11 +366,12 @@ def why_no_certificate(
     *,
     tiers: tuple[str, ...] = ("fast",),
     release: str | None = None,
+    pipeline: dict[str, Any] | None = None,
 ) -> str:
     """Why :func:`valid_certificate` finds none for a method, as one clause; empty when it finds one."""
-    if valid_certificate(method, folder, tiers=tiers, release=release) is not None:
+    if valid_certificate(method, folder, tiers=tiers, release=release, pipeline=pipeline) is not None:
         return ""
-    found = read_certificates(method, folder)
+    found = read_certificates(method, folder, pipeline=pipeline)
     if not found:
         return "it has no certificate"
     newest = found[0]

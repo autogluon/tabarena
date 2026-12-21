@@ -113,6 +113,29 @@ class Entrant:
 
 
 @dataclass(frozen=True)
+class Answer:
+    """What the maintainers read from a run: the answer to its question and what follows from it.
+
+    Args:
+        date: The day the run was answered.
+        text: The answer to the run's question and what is done with it, such as which entrants keep the change
+            and which do not.
+        evidence: The numbers the answer rests on: the comparison per entrant, its Elo and errors.
+        decided_by: Who answered. A person, never a rule or a program.
+    """
+
+    date: str
+    text: str
+    evidence: str = ""
+    decided_by: str = "maintainers"
+
+    def __post_init__(self) -> None:
+        date.fromisoformat(self.date)
+        if not self.text.strip() or not self.decided_by.strip():
+            raise LedgerError(f"The answer of {self.date} states what was found and who answered.")
+
+
+@dataclass(frozen=True)
 class Run:
     """Work under the protocol of the arena: what ran, on what, and the question it answers.
 
@@ -128,11 +151,10 @@ class Run:
         configs: The configs of every entrant, counted from its default.
         datasets: The datasets of the subset the run is on; all of them when ``None``. Entrants with a scope run
             on those of them inside it.
-        probes: Datasets outside the scope of the run's entrants that the run is on as well. An entrant's
-            results there are held against its parent's: equal errors are what lets the two be read as one.
         scope: A scope of the ledger whose datasets alone the run is on, for entrants without a scope of their
             own: the run of the items that a change of the protocol changes, such as the validation a model
             without one gets where a decision threshold can change the error. Its results are the entrants' own.
+        answer: What the run found, once the maintainers have read its results; ``None`` while the run is open.
     """
 
     name: str
@@ -142,8 +164,8 @@ class Run:
     subset: str = "core"
     configs: int = 1
     datasets: tuple[str, ...] | None = None
-    probes: tuple[str, ...] = ()
     scope: str | None = None
+    answer: Answer | None = None
 
     def __post_init__(self) -> None:
         if RUN_NAME.fullmatch(self.name) is None:
@@ -173,7 +195,8 @@ class Decision:
             that does several of these to the same entrants on the same evidence states them together, as a tuple
             in the order they apply: one call is one entry.
         entrants: The entrants the decision is on.
-        evidence: What the decision was made on: the comparison and its numbers.
+        evidence: What the decision was made on: the comparison and its numbers. Empty for a decision that
+            follows from the answer of its run, whose evidence is then the run's (:meth:`Ledger.evidence_of`).
         run: The run of the ledger that produced the evidence, when one did.
         configs: The config count of a ``configs`` decision.
         decided_by: Who decided. A person, never a rule or a program.
@@ -184,7 +207,7 @@ class Decision:
     date: str
     action: Action | tuple[Action, ...]
     entrants: tuple[str, ...]
-    evidence: str
+    evidence: str = ""
     run: str | None = None
     configs: int | None = None
     decided_by: str = "maintainers"
@@ -197,8 +220,13 @@ class Decision:
             raise LedgerError(f"A decision is one or more of {ACTIONS}, each once; not {self.action!r}.")
         if "retire" in self.actions and len(self.actions) > 1:
             raise LedgerError(f"A decision that retires entrants does nothing else to them ({self.date}).")
-        if not self.entrants or not self.evidence.strip() or not self.decided_by.strip():
-            raise LedgerError(f"The decision of {self.date} ({self.action}) names entrants, evidence and who decided.")
+        if not self.entrants or not self.decided_by.strip():
+            raise LedgerError(f"The decision of {self.date} ({self.action}) names entrants and who decided.")
+        if not self.evidence.strip() and self.run is None:
+            raise LedgerError(
+                f"The decision of {self.date} ({self.action}) states its evidence, or names the answered run it "
+                "follows from."
+            )
         stated = self.configs is not None
         if ("configs" in self.actions) != stated or (stated and self.configs < 1):
             raise LedgerError(f"A configs decision states the config count, and no other decision does ({self.date}).")
@@ -260,8 +288,9 @@ class Ledger:
             or of a decision is unknown, the parents run in a circle, an entrant with a scope has no parent of its
             method, a run holds two entrants of one method, entrants of two scopes, or entrants stored apart next
             to others, an entrant stored apart is in two runs, two runs ask one question of the same entrants,
-            two decisions of one day are on the same entrants, the decisions are out of order, or a decision is
-            on an entrant in a state it does not apply to.
+            two decisions of one day are on the same entrants, the decisions are out of order, a decision states
+            no evidence and follows from no answered run, or a decision is on an entrant in a state it does not
+            apply to.
     """
 
     entrants: tuple[Entrant, ...]
@@ -309,8 +338,6 @@ class Ledger:
                     raise LedgerError(f"The scope of the run {run.name} is no scope of the ledger: {run.scope!r}.")
                 if self.entrant(run.entrants[0]).scope is not None:
                     raise LedgerError(f"The entrants of the run {run.name} have a scope of their own; it states none.")
-            if run.probes and self.entrant(run.entrants[0]).scope is None:
-                raise LedgerError(f"The run {run.name} names probes, and its entrants have no scope to be outside of.")
         for entrant in self.entrants:
             held = [run.name for run in self.runs if entrant.id in run.entrants]
             if self.apart(entrant.id) and len(held) > 1:
@@ -338,6 +365,11 @@ class Ledger:
             self._known(decision.entrants, f"the decision of {decision.date}")
             if decision.run is not None and decision.run not in names:
                 raise LedgerError(f"The decision of {decision.date} names no run of the ledger: {decision.run!r}.")
+            if not decision.evidence.strip() and self.run(decision.run).answer is None:
+                raise LedgerError(
+                    f"The decision of {decision.date} states no evidence and follows from the run {decision.run}, "
+                    "which has no answer yet: answer the run, or state the evidence."
+                )
         self.standing()  # raises on a decision that does not apply
 
     def _known(self, entrants: tuple[str, ...], where: str) -> None:
@@ -367,6 +399,17 @@ class Ledger:
             if run.name == name:
                 return run
         raise KeyError(f"The ledger has no run {name!r}; it has {[run.name for run in self.runs]}.")
+
+    def evidence_of(self, decision: Decision) -> str:
+        """What a decision was made on: its own evidence, or else the answer of its run and its evidence."""
+        if decision.evidence.strip():
+            return decision.evidence
+        answer = self.run(decision.run).answer
+        return " ".join(part for part in (answer.text, answer.evidence) if part.strip())
+
+    def decisions_of(self, run: str) -> tuple[Decision, ...]:
+        """The decisions that name the run ``run``, in the order they were made."""
+        return tuple(decision for decision in self.decisions if decision.run == run)
 
     def scope(self, name: str) -> Scope:
         """The scope named ``name``.

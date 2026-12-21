@@ -221,7 +221,9 @@ LimiX `977c3de` fixed its preprocessing and still failed three probes through pa
 On a TabArena-v0.2 run the same rule holds per group: certify's `respects_groups` gate (part of the
 fast tier) fails a method whose predictions move with rows of other groups, with later rows under
 `past_rows`, with the row order or with the group names (add-model's `references/model_patterns.md`,
-item 6, the paragraph on grouped tasks).
+item 6, the paragraph on grouped tasks). An entrant whose pipeline hands the model the group key
+(`GroupKey`) runs only with a certificate made with that pipeline: `ledger certify <Entrant> --only
+respects_groups`, and `ledger status` names the entrants that lack one.
 
 For a checkpoint whose training data is not purely synthetic, or one that replaces a checkpoint
 with a `leakage_evidence` entry, run `python -P -m tabarena.tools.audit_contamination --model <Method>`
