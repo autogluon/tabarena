@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import AS_METHOD, TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2.dataset_subsets import build_facts, measure_release, write_facts
 from tabarena.contexts.tabarena_v0pt2.ledger import Decision, Entrant, Ledger, LedgerError, Run
 from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
@@ -245,3 +246,32 @@ def test_the_commands_compare_an_entrant_and_show_a_line(read, capsys):
     assert "has no line" in capsys.readouterr().err
     assert main(["status", *store]) == 0
     assert f"{ON_MULTI} runs version 1; of its 3 records" in capsys.readouterr().out, "a note, no refusal"
+
+
+def test_the_leaderboard_command_gives_the_chosen_entrants_and_their_dataset_subsets(read, tmp_path, capsys):
+    store = ["--store", str(read.store.root), "--arena", ARENA]
+    context = read.context()
+    facts = write_facts(build_facts(context, measure_release(context)), RELEASE, tmp_path / "facts.json")
+
+    assert main(["leaderboard", *store]) == 0
+    printed = capsys.readouterr().out
+    assert "full subset, 3 datasets, anchored at ToySystem (default):" in printed
+    assert "ToyCalibrated (default)" in printed
+    assert "ToyTuned" not in printed, "an entrant no decision chose is not on the leaderboard"
+
+    out = tmp_path / "scores"
+    asked = ["--subsets", "task-binary", "task-regression", "--facts", str(facts), "--out", str(out)]
+    assert main(["leaderboard", *store, *asked]) == 0
+    assert "task-regression" in capsys.readouterr().out
+    board = pd.read_csv(out / "leaderboard.csv", index_col=0)
+    subsets = pd.read_csv(out / "dataset_subsets.csv")
+    assert list(subsets.subset.unique()) == ["all", "task-binary", "task-regression"]
+    assert set(subsets.method) == set(board.index) == {"ToySystem (default)", "ToyCalibrated (default)"}
+    assert (subsets[subsets.method == "ToySystem (default)"].elo == 1000).all()
+    of_all = subsets[subsets.subset == "all"].set_index("method")
+    assert of_all.elo.to_dict() == pytest.approx(board.elo.to_dict())
+
+    assert main(["leaderboard", *store, "--subsets", "task-binary"]) == 2, "the committed facts are of the arena"
+    assert "holds the facts of" in capsys.readouterr().err
+    assert main(["leaderboard", *store, "--subsets", "rows-huge", "--facts", str(facts)]) == 2
+    assert "no dataset subset 'rows-huge'" in capsys.readouterr().err

@@ -472,6 +472,47 @@ class TabArenaV0pt2Context:
         options.setdefault("tuning", "configs")
         return website_leaderboard(evaluation, view, verified=verified, **options)
 
+    def dataset_facts(self) -> pd.DataFrame:
+        """The facts of the release's datasets that the dataset subsets of the config read: one row per dataset
+        (:func:`tabarena.contexts.tabarena_v0pt2.dataset_subsets.dataset_facts`).
+
+        Raises:
+            SubsetError: The committed facts are of another release.
+        """
+        from tabarena.contexts.tabarena_v0pt2.dataset_subsets import dataset_facts
+
+        return dataset_facts(release=self.release)
+
+    def subset_leaderboards(
+        self,
+        evaluation: Evaluation,
+        *,
+        keys: Sequence[str] | None = None,
+        facts: pd.DataFrame | None = None,
+        view: str = "headline",
+        workers: int = 1,
+        **options: Any,
+    ) -> pd.DataFrame:
+        """The leaderboard of an evaluation on each dataset subset of the config, in one table. Each subset has
+        an Elo of its own, anchored at the reference entry like the leaderboard of all datasets.
+
+        Args:
+            evaluation: The evaluation (:meth:`evaluate`).
+            keys: The subsets, by key; those with enough evaluated datasets to be official when ``None``.
+            facts: The facts of the datasets; the committed ones of the release when ``None``.
+            view: The view.
+            workers: The processes that compute leaderboards side by side.
+            **options: Passed to :meth:`~tabarena.contexts.tabarena_v0pt2.evaluation.Evaluation.leaderboard`.
+
+        Returns:
+            One row per subset and entry, the rows of all evaluated datasets first under the subset ``all``.
+        """
+        from tabarena.contexts.tabarena_v0pt2.dataset_subsets import subset_leaderboards
+
+        facts = self.dataset_facts() if facts is None else facts
+        catalog = self.config.dataset_subsets
+        return subset_leaderboards(evaluation, catalog, facts, keys=keys, view=view, workers=workers, **options)
+
     def write_website_grid(
         self,
         store: ResultStore,

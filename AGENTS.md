@@ -199,6 +199,17 @@ context.write_website_grid(store, evaluation, folder, trajectories=curves)
 
 `folder` then holds `entrants_<pool>/split_*/size_*/features_*/tasks_*/website_leaderboard.csv` for every entrant pool and dataset filter, `n_datasets.json` and `pages.sqlite` with the pages the Space embeds (table, overview, Pareto front, win rates, tuning trajectories, and the per-dataset browser of the unfiltered cell), and `entrants_<pool>/result_plots/*.png.zip`, the static overview figures of a pool across the filters. The layout is the one of the BeyondArena tab. On a release whose task specs state no category counts, `count_categories=True` counts them in the data, which the `high-cardinality` filter needs. `TRAJECTORY_KS` is in `tabarena.contexts.tabarena_v0pt2.tuning`.
 
+The results of v0.2 are in a result store (`tabarena.store`): R2, a folder with the same keys, or a private Hugging Face storage bucket (`--hub <namespace>/<name>` on the store commands; the development results are in `LennartPurucker/TabArena-v0.2-results`). The Hub has no write lock, so the client keeps the write-once rule there, and R2 stays the store of record. Scores are computed from a folder, so results on the Hub are pulled first, which copies the records and no predictions (a few MB per method):
+
+```bash
+python -P -m tabarena.store upload --run <packed run> --arena TabArena-v0.2 --method <Method> --hub <namespace>/<name> --no-dry-run
+python -P -m tabarena.store pull --hub <namespace>/<name> --arena TabArena-v0.2 --out <folder>
+python -P -m tabarena.contexts.tabarena_v0pt2.ledger status --store <folder>
+python -P -m tabarena.contexts.tabarena_v0pt2.ledger leaderboard --store <folder> --subsets --workers 32 --out <scores folder>
+```
+
+`leaderboard` evaluates the chosen entrants of the ledger on the config's subset, and `--subsets` adds one leaderboard per dataset subset. A dataset subset is a part of the datasets by a rule over their facts (`arena/dataset_subsets.py`: binary tasks, temporal splits with a gap, tasks with a text column, the small-data limit, ...), with an Elo of its own that is anchored like the main one. The facts are committed per release in `arena/dataset_facts.json`; `python -P -m tabarena.contexts.tabarena_v0pt2.dataset_subsets` lists the subsets with their counts, `--check` holds the file against the release and `--measure` writes it for a new one (it reads every row, so it takes a while). In code: `context.subset_leaderboards(evaluation)` and `TabArenaV0pt2Alpha.dataset_subsets`. Run subsets (`full`, `core`, `lite`) are another thing: they say which splits run.
+
 Results of a legacy arena never enter a v0.2 leaderboard. To state how far a legacy arena and v0.2 agree, `bridge_panel(evaluation.results, legacy_results, methods=...)` ranks the same methods on the datasets both hold, within each arena, and `bridge_agreement` counts the pairs of methods both order the same way (`tabarena.contexts.tabarena_v0pt2.bridge`). It takes the legacy results as a table, which the legacy context loads.
 
 ### Systems

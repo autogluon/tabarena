@@ -15,12 +15,15 @@ Three kinds of entries:
 Only decisions are written down. What was measured is read from the result store::
 
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger status --store <bucket folder>
+    python -P -m tabarena.contexts.tabarena_v0pt2.ledger leaderboard --store <bucket folder> [--subsets]
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger compare <entrant> --store <bucket folder>
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger line <line> --store <bucket folder>
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger write
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger plan <run>
 
-``status`` holds every entrant against the leaderboard's subset and every run against its plan. ``compare`` puts
+``status`` holds every entrant against the leaderboard's subset and every run against its plan. ``leaderboard``
+gives the leaderboard of the chosen entrants and, with ``--subsets``, the one of every dataset subset
+(:mod:`~tabarena.contexts.tabarena_v0pt2.dataset_subsets`). ``compare`` puts
 an entrant in place of the chosen entrant of its line and gives the Elo of both, which is the evidence of a
 decision. ``line`` does that for every entrant of a line. ``write`` writes ``ROSTER.md``, the summary of the
 ledger and of the methods' histories, and ``write --check`` fails when the file is not what it would write.

@@ -1,4 +1,4 @@
-"""The commands of the ledger: ``status``, ``compare``, ``line``, ``write`` and ``plan``
+"""The commands of the ledger: ``status``, ``leaderboard``, ``compare``, ``line``, ``write`` and ``plan``
 (:mod:`tabarena.contexts.tabarena_v0pt2.ledger`).
 """
 
@@ -52,6 +52,50 @@ def _reader(args: argparse.Namespace):
 
     store = ResultStore(Path(args.store), args.arena)
     return Reader(_config(args.config), store, subset=args.subset, workers=args.workers)
+
+
+def _leaderboard(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from tabarena.contexts.tabarena_v0pt2.dataset_subsets import SubsetError, dataset_facts
+
+    reader = _reader(args)
+    evaluation = reader.evaluate()
+    board = evaluation.leaderboard("headline")
+    wanted = ("elo", "elo+", "elo-", "rank", "winrate", "n_datasets", "imputed")
+    tables = {"leaderboard.csv": board}
+    with pd.option_context("display.max_rows", None, "display.width", 220, "display.float_format", "{:.2f}".format):
+        datasets, anchor = evaluation.results.dataset.nunique(), board.attrs.get("elo_anchor")
+        print(f"{reader.subset_name} subset, {datasets} datasets, anchored at {anchor}:")
+        print(board[[column for column in wanted if column in board]].to_string())
+        left_out = sorted(name for name, state in evaluation.states.items() if state.state == "incomplete")
+        if left_out:
+            print(f"incomplete on the subset and in no view: {', '.join(left_out)}")
+        if args.subsets is not None:
+            try:
+                facts = dataset_facts(args.facts, release=reader.config.release) if args.facts else None
+                boards = reader.context().subset_leaderboards(
+                    evaluation, keys=args.subsets or None, facts=facts, workers=args.workers
+                )
+            except (KeyError, SubsetError) as error:
+                print(error.args[0], file=sys.stderr)
+                return 2
+            # the first three entries of every subset; the whole table goes to --out
+            first = boards.sort_values("elo", ascending=False).groupby("subset", sort=False).head(3)
+            first = first.assign(place=first.groupby("subset").cumcount() + 1)
+            first["entry"] = first.method + " " + first.elo.round().astype(int).astype(str)
+            top = first.pivot(index="subset", columns="place", values="entry").rename(columns="place {}".format)
+            top.insert(0, "datasets", boards.groupby("subset").datasets.first())
+            print()
+            print(top.loc[list(boards.subset.unique())].to_string())
+            tables["dataset_subsets.csv"] = boards.set_index("subset")
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        for name, table in tables.items():
+            table.to_csv(out / name)
+        print(f"wrote {' and '.join(str(out / name) for name in tables)}")
+    return 0
 
 
 def _compare(args: argparse.Namespace) -> int:
@@ -122,6 +166,20 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
     sub.add_argument("--arena", default="TabArena-v0.2")
     sub.add_argument("--run", action="append", help="a run of the ledger; repeat for more. Leaves the entrants out")
+
+    sub = command("leaderboard", _leaderboard, "The leaderboard of the chosen entrants, and its dataset subsets.")
+    sub.add_argument("--store", required=True, help="a result store folder (a packed bucket, or what `pull` wrote)")
+    sub.add_argument("--arena", default="TabArena-v0.2")
+    sub.add_argument("--subset", help="a subset of the arena; the config's when left out")
+    sub.add_argument("--workers", type=int, default=1, help="the processes that compute entries and leaderboards")
+    sub.add_argument(
+        "--subsets",
+        nargs="*",
+        metavar="KEY",
+        help="also the leaderboard of each dataset subset; of the named ones, or of every official one without a name",
+    )
+    sub.add_argument("--facts", help="the file of the dataset facts; the committed one of the release when left out")
+    sub.add_argument("--out", help="a folder for leaderboard.csv and dataset_subsets.csv")
 
     for name, run, text, what in (
         (

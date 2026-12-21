@@ -24,6 +24,7 @@ that has no default (a config that leaves one unset raises an error naming it).
 
 from __future__ import annotations
 
+from tabarena.contexts.tabarena_v0pt2.arena.dataset_subsets import DATASET_SUBSETS
 from tabarena.contexts.tabarena_v0pt2.arena.ledger import LEDGER
 from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
@@ -128,6 +129,10 @@ class TabArenaV0pt2Alpha(RunConfig):
     # (core.CORE_COUNTS), so a new dataset adds its own: `settings(run=...)` of a `datasets` run of the ledger,
     # then `python -P -m tabarena.contexts.tabarena_v0pt2.core --store <store> --write`.
     core = CoreRule(floor=3, price=3e-4, complete_repeats=True)
+    # The parts of the datasets a leaderboard is also read on (binary tasks, temporal splits with a gap, tasks with
+    # a text column, ...): rules over the facts of a dataset, each with a leaderboard of its own that is anchored
+    # like the main one, official from 10 datasets on (`dataset_subsets.py` next to this file).
+    dataset_subsets = DATASET_SUBSETS
 
     certify_tiers = ("fast",)
     feature_cache = FEATURE_CACHE

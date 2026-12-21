@@ -7,6 +7,12 @@ from tabarena.contexts.tabarena_v0pt2.arena.ledger import LEDGER
 from tabarena.contexts.tabarena_v0pt2.bridge import bridge_agreement, bridge_panel, shared_datasets
 from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.core import CORE_COUNTS, CoreRule
+from tabarena.contexts.tabarena_v0pt2.dataset_subsets import (
+    DatasetSubset,
+    SubsetCatalog,
+    dataset_facts,
+    subset_leaderboards,
+)
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
 from tabarena.contexts.tabarena_v0pt2.ledger import Decision, Entrant, Ledger, Run
 from tabarena.contexts.tabarena_v0pt2.run_config import (
@@ -67,6 +73,7 @@ __all__ = [
     "VALIDATION",
     "CertificateError",
     "CoreRule",
+    "DatasetSubset",
     "Decision",
     "Entrant",
     "Evaluation",
@@ -81,6 +88,7 @@ __all__ = [
     "ScaledLimit",
     "StudyPlan",
     "Subset",
+    "SubsetCatalog",
     "TabArenaV0pt2Alpha",
     "TabArenaV0pt2Context",
     "TimeLimits",
@@ -89,12 +97,14 @@ __all__ = [
     "bridge_agreement",
     "bridge_panel",
     "core_subset",
+    "dataset_facts",
     "hours",
     "method_facts",
     "minutes",
     "post_effect",
     "seed_spread",
     "shared_datasets",
+    "subset_leaderboards",
     "website_leaderboard",
     "write_website_grid",
     "write_website_leaderboard",

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES, MachinePrice
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
+from tabarena.contexts.tabarena_v0pt2.dataset_subsets import SubsetCatalog
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, NoValidation
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, BudgetPolicy
@@ -313,6 +314,10 @@ class RunConfig(TimeLimits):
     every split of a dataset, the results have no imputed cell, and the rule turns the dataset's rank noise and
     compute per split into its count (:mod:`tabarena.contexts.tabarena_v0pt2.core`, which also holds the command
     that computes and stores them)."""
+    dataset_subsets: ClassVar[SubsetCatalog] = SubsetCatalog(())
+    """The parts of the datasets a leaderboard is also read on, each a rule over the facts of a dataset
+    (:mod:`tabarena.contexts.tabarena_v0pt2.dataset_subsets`). These are another thing than :attr:`subset`, which
+    says which outer splits run."""
 
     # what a method needs to be planned
     certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
