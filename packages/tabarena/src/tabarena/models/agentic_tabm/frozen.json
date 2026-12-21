@@ -527,7 +527,7 @@
      }
     },
     "frozen_on": "2026-12-21",
-    "note": "A fit keeps the 1,000 columns of the highest F-score (the fallback steps keep TabM's row caps only). Wrapper: fused AdamW and foreach Lion, the out-of-fold prediction from the fit, the train loop compiled on the GPU from 5M training cells; shared training batches as a hyperparameter, off by default. A config whose numerical preprocessing leaves no input feature (index 6 empties every column with a missing value) fits with the reference preprocessing, index 0, and records it.",
+    "note": "A fit keeps the 1,000 columns of the highest F-score (the fallback steps keep TabM's row caps only). Wrapper: fused AdamW and foreach Lion, the out-of-fold prediction from the fit, the train loop compiled on the GPU from 5M training cells; shared training batches as a hyperparameter, off by default. Numerical preprocessing 6 takes its clipping bounds over the values a column has, so a column with a missing value is kept (the package emptied it); a config whose numerical preprocessing leaves no input feature fits with the reference preprocessing, index 0, and records it.",
     "version": "3"
    }
   ]

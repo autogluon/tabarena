@@ -166,7 +166,7 @@ ENTRANTS = (
         note=(
             "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
             "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there. "
-            "A config whose numerical preprocessing leaves no input feature fits with the reference one."
+            "Numerical preprocessing 6 keeps the columns with missing values."
         ),
     ),
 )

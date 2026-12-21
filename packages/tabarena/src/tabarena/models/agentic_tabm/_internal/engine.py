@@ -14,7 +14,8 @@ batches for the ``k`` heads (:func:`shared_training_batches`) are a hyperparamet
 Three of the package's inference modules compute a prediction from the rows predicted with it, which TabArena does
 not allow. ``INDUCTIVE`` names them, and ``variance_weighted`` and ``noise_averaged`` run in their place.
 
-A config whose numerical preprocessing leaves the network no input feature fits with the reference preprocessing
+Numerical preprocessing 6 runs in a form that keeps the columns with missing values (:func:`clipped_quantile`). A
+config whose numerical preprocessing still leaves the network no input feature fits with the reference preprocessing
 (:data:`REFERENCE_NUMERICAL`) instead of failing; the fit records it in ``numerical_fallback_``.
 """
 
@@ -24,6 +25,7 @@ import contextlib
 import copy
 import io
 import time
+import warnings
 from contextlib import contextmanager
 
 import numpy as np
@@ -33,6 +35,7 @@ from bin.tabm import pipeline as tabm_pipeline
 from bin.tabm._util import adjust_gpu_memory_usage
 from bin.tabm.core import Dataset, compute_metrics_for_parts, logits_to_probs, seed_everything, to_torch
 from bin.tabm.hparams import resolve
+from bin.tabm.modules._shared import filter_constant_columns, fit_quantile_normal_transformer
 from bin.tabm.modules.inference_clf import (
     inference as clf_inference,
     tta_noise as clf_noise,
@@ -45,11 +48,46 @@ SCALE_ROWS = 8_192
 #: for regression index 6, ``noise_averaged`` for regression index 4 and classification index 2.
 INDUCTIVE = {(True, 6): "variance_weighted", (True, 4): "noise_averaged", (False, 2): "noise_averaged"}
 #: The numerical preprocessing a fit uses when the config's own leaves the network no input feature: index 0, the
-#: reference TabM's quantile transform. Index 6 (``preprocess_numerical/clipped_quantile.py``) takes its clipping
-#: bounds with ``np.percentile``, which is NaN for a column with a missing training value, so it empties every such
-#: column; on a table with a missing value in every numerical column and no categorical one, the package's model
-#: raises "Model has no input features after preprocessing".
+#: reference TabM's quantile transform. The package's model raises "Model has no input features after
+#: preprocessing" without one.
 REFERENCE_NUMERICAL = 0
+
+
+def clipped_quantile(x_num: dict[str, np.ndarray] | None, config: dict) -> tuple[dict | None, dict]:
+    """The package's numerical preprocessing 6 (``preprocess_numerical/clipped_quantile.py``) with its clipping
+    bounds taken over the values a training column has.
+
+    The module clips each column to its 1st and 99th training percentiles, then applies the quantile transform of
+    the reference TabM. It takes the percentiles with ``np.percentile``, which is NaN for a column with a missing
+    training value, so the clip turned every value of such a column into NaN and the column was dropped as
+    constant. Here the bounds come from ``np.nanpercentile``: the finite values are clipped and a missing value
+    stays missing, as the reference preprocessing treats it. A column without missing values is clipped as before.
+    """
+    if x_num is None:
+        return None, {"transformer": None, "keep_mask": None, "lo": None, "hi": None}
+    train = x_num["train"]
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a column without any value keeps NaN bounds
+        lo = np.nanpercentile(train, float(config.get("clip_low_pct", 1.0)), axis=0)
+        hi = np.nanpercentile(train, float(config.get("clip_high_pct", 99.0)), axis=0)
+        same = hi <= lo
+        if np.any(same):
+            lo = np.where(same, np.nanmin(train, axis=0), lo)
+            hi = np.where(same, np.nanmax(train, axis=0), hi)
+    clipped = {part: np.clip(values, lo, hi).astype(values.dtype) for part, values in x_num.items()}
+    transformer = fit_quantile_normal_transformer(clipped["train"], int(config["seed"]))
+    transformed = {
+        part: np.nan_to_num(transformer.transform(values)).astype(np.float32) for part, values in clipped.items()
+    }
+    transformed, keep_mask = filter_constant_columns(transformed)
+    artifacts = {"transformer": transformer, "keep_mask": keep_mask, "lo": lo, "hi": hi}
+    if transformed["train"].shape[1] == 0:
+        return None, artifacts
+    return transformed, artifacts
+
+
+#: The numerical preprocessing the engine runs in place of the package's, by index.
+NUMERICAL = {6: clipped_quantile}
 
 
 @contextmanager
@@ -459,6 +497,8 @@ class AgenticTabMImplementation:
         return dataset, to_torch(dataset, self.device_)
 
     def _stage(self, key: str):
+        if key == "numerical_preprocess_idx" and self.indices[key] in NUMERICAL:
+            return NUMERICAL[self.indices[key]]
         return resolve(key, self.indices[key], self.task_type)
 
     def _inference(self):
