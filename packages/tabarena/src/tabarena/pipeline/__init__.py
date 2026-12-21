@@ -6,11 +6,13 @@ from tabarena.pipeline.element import ElementRef, element, from_ref, ref_of
 from tabarena.pipeline.elements.calibration import Calibrator, Temperature
 from tabarena.pipeline.elements.decision import DecisionRule, Threshold
 from tabarena.pipeline.elements.features import (
+    Cells,
     DatetimeParts,
     FeatureStep,
     FeatureSteps,
     FittedSteps,
     GroupContext,
+    RowEncoder,
     TfidfText,
     Types,
     rows_hash,
@@ -25,6 +27,7 @@ from tabarena.pipeline.elements.sampler import (
     stratified_positions,
 )
 from tabarena.pipeline.elements.special import SmilesDescriptors, SpectrumBasic
+from tabarena.pipeline.elements.tile import TileCells, TileText
 from tabarena.pipeline.elements.validation import (
     GAP_DROPPED,
     GAP_MIN_FIT_SHARE,
@@ -48,7 +51,12 @@ from tabarena.pipeline.elements.validation import (
     tiny_rule,
 )
 from tabarena.pipeline.elements.weighting import PassOrResample, Weighting
-from tabarena.pipeline.feature_cache import FeatureCache, build_dataset_entries, build_split_entries
+from tabarena.pipeline.feature_cache import (
+    FeatureCache,
+    build_cell_entries,
+    build_dataset_entries,
+    build_split_entries,
+)
 from tabarena.pipeline.pipeline import (
     DEFAULT_FEATURES,
     DEFAULT_PIPELINE,
@@ -78,6 +86,7 @@ __all__ = [
     "TINY",
     "Auto",
     "Calibrator",
+    "Cells",
     "ContainerSample",
     "DatetimeParts",
     "DecisionRule",
@@ -101,6 +110,7 @@ __all__ = [
     "PassOrResample",
     "Pipeline",
     "Refit",
+    "RowEncoder",
     "RowSampler",
     "SmilesDescriptors",
     "SpectrumBasic",
@@ -108,11 +118,14 @@ __all__ = [
     "Temperature",
     "TfidfText",
     "Threshold",
+    "TileCells",
+    "TileText",
     "Types",
     "ValidationSplitter",
     "ValueBounds",
     "Weighting",
     "blocked_folds",
+    "build_cell_entries",
     "build_dataset_entries",
     "build_split_entries",
     "check_inner_splits",

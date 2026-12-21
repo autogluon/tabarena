@@ -10,6 +10,16 @@ Every path is derived from fingerprints, so an entry never changes once written.
   <step>@.../<dataset>/<fit_key>/r<r>_f<f>-<rows hash>-<context>.unused     scope split: a note that the
                                                                  sampler, the steps and the data seed the
                                                                  context names left no column of the step
+
+The output of a row encoder (:class:`~tabarena.pipeline.elements.features.RowEncoder`) is kept in a folder of its
+own, since it is what the split entries of a step are built from and no run reads it: per column one row per
+dataset row, far larger than the entries, in one array per block of rows (:func:`build_cell_entries`).
+
+  <encoder>@<version>-<hash>/encoder.json                        parameters, library versions
+  <encoder>@.../<dataset>/<data_fp>/cells-<column>/<first row>.npy    the rows of one block, half precision
+  <encoder>@.../<dataset>/<data_fp>/block-<first row>.json       a block that is done, and its seconds
+  <encoder>@.../<dataset>/<data_fp>/cells.json                   the dataset is done: its columns, its blocks,
+                                                                 the seconds per row, the machine
 """
 
 from __future__ import annotations
@@ -27,17 +37,30 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
+import numpy as np
 import pandas as pd
 
 from tabarena.pipeline.element import ElementRef, ref_of
-from tabarena.pipeline.elements.features import FeatureStep, FeatureSteps, _apply, _FittedStep, _view, rows_hash
+from tabarena.pipeline.elements.features import (
+    FeatureStep,
+    FeatureSteps,
+    RowEncoder,
+    _apply,
+    _fit_one,
+    _FittedStep,
+    rows_hash,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from data_foundry.task import TaskInfo, TestData, TrainData
 
 SECONDS_KEY = b"tabarena_seconds"
+ENV_CELLS = "TABARENA_FEATURE_CELLS"
+"""Names the folder with the output of row encoders, for a cache that is given none."""
+CELL_BLOCK = 10_000
+"""The rows a row encoder is given at once when the cells of a dataset are built."""
 ROWS_HASH_CHARS = 16
 """The characters of a rows hash in the name of a split entry (:func:`tabarena.pipeline.elements.features.rows_hash`)."""
 PUBLISH_TRIES = 5
@@ -103,17 +126,54 @@ class FeatureCache:
         mode: ``use`` reads what exists and ``off`` reads nothing. ``require`` makes a miss an error, so that
             no machine computes a cached step itself: every method then reads the same columns, with the seconds
             of the machine that built the entry.
+        cells: The folder with the output of row encoders, outside ``local``: a run mirror is shipped whole to
+            every worker, and the cells of a dataset are read only where split entries are built. The folder
+            ``TABARENA_FEATURE_CELLS`` names when ``None``; without one a row encoder runs where it is asked.
     """
 
-    def __init__(self, hub: str | None, local: str | os.PathLike, mode: Literal["use", "require", "off"] = "use"):
+    def __init__(
+        self,
+        hub: str | None,
+        local: str | os.PathLike,
+        mode: Literal["use", "require", "off"] = "use",
+        cells: str | os.PathLike | None = None,
+    ):
         self.hub, self.local, self.mode = hub, Path(local).expanduser(), mode
+        cells = cells or os.environ.get(ENV_CELLS)
+        self.cells_folder = Path(cells).expanduser() if cells else None
         self.split: dict | None = None
 
     def bound(self, *, dataset: str, data_fp: str, fit_key: str, repeat: int, fold: int) -> FeatureCache:
         """The same cache for one outer split of one dataset."""
-        out = FeatureCache(self.hub, self.local, self.mode)
+        out = FeatureCache(self.hub, self.local, self.mode, self.cells_folder)
         out.split = {"dataset": dataset, "data_fp": data_fp, "fit_key": fit_key, "repeat": repeat, "fold": fold}
         return out
+
+    def cell_folder(self, encoder: RowEncoder) -> Path | None:
+        """The folder of an encoder's output for the bound dataset; ``None`` without a folder or a dataset."""
+        if self.cells_folder is None or self.split is None:
+            return None
+        return self.cells_folder / _root(encoder, []) / self.split["dataset"] / self.split["data_fp"]
+
+    def cells(self, encoder: RowEncoder, columns: list[str]) -> tuple[dict[str, CellBlocks], float] | None:
+        """The stored output of an encoder for the bound dataset, and the seconds per row it took.
+
+        Each column reads as one array with one row per dataset row. ``None`` in mode ``off``, and while the
+        dataset is not done or lacks a column: the encoder then runs where it is asked.
+
+        Raises:
+            LookupError: The files of a column do not hold the rows the dataset states.
+        """
+        folder = self.cell_folder(encoder)
+        if self.mode == "off" or folder is None or not (folder / CELLS_DONE).exists():
+            return None
+        stated = json.loads((folder / CELLS_DONE).read_text())
+        if not set(columns) <= set(stated["columns"]):
+            return None
+        arrays = {c: CellBlocks([_cell_file(folder, c, start) for start in stated["blocks"]]) for c in columns}
+        if any(len(array) != stated["rows"] for array in arrays.values()):
+            raise LookupError(f"The cells in {folder} do not hold the {stated['rows']:,} rows they state.")
+        return arrays, float(stated["seconds_per_row"])
 
     def on_test_rows(self, test_rows_hash: str) -> FeatureCache:
         """The bound cache for a run that predicts a sample of the test side, named by the hash of its rows.
@@ -122,7 +182,7 @@ class FeatureCache:
         The entries of a sampled test side hold the sampled rows only, and are named with their hash next to
         the hash of the train rows. Entries by value or by row are of the dataset, and stay the same.
         """
-        out = FeatureCache(self.hub, self.local, self.mode)
+        out = FeatureCache(self.hub, self.local, self.mode, self.cells_folder)
         out.split = {**self.split, "test_rows": test_rows_hash}
         return out
 
@@ -414,7 +474,9 @@ def build_split_entries(
             new, new_test = _apply(one, X, train), _apply(one, X_test, test)
         else:
             t0 = time.perf_counter()
-            one = _FittedStep(name, step, columns, state=step.fit(_view(step, X[columns], train), info))
+            one = _fit_one(name, step, columns, X, train, cache)
+            # cells read from the entry of the dataset cost a run what the entry says their encoder took
+            per_row = one.fit_cells[1]["cells"].seconds_per_row if one.fit_cells else 0.0
             t1 = time.perf_counter()
             new = _apply(one, X, train)
             t2 = time.perf_counter()
@@ -423,7 +485,8 @@ def build_split_entries(
             if step.scope == "split" and paths:
                 out = [c for c in new.columns if c not in X.columns or c in columns]
                 table = pd.concat([new[out], new_test[out]])
-                cache.store(step, {None: table}, {"fit": t1 - t0, "train": t2 - t1, "test": t3 - t2}, paths=paths)
+                seconds = {"fit": t1 - t0, "train": t2 - t1 + per_row * len(X), "test": t3 - t2 + per_row * len(X_test)}
+                cache.store(step, {None: table}, seconds, paths=paths)
                 written.append(paths[None])
         made_by.update(dict.fromkeys(set(new.columns) - before | set(columns) & set(new.columns), name))
         X, X_test = new, new_test
@@ -455,6 +518,125 @@ def build_dataset_entries(steps: FeatureSteps, cache: FeatureCache, X: pd.DataFr
     return written
 
 
+def build_cell_entries(
+    steps: FeatureSteps,
+    cache: FeatureCache,
+    X: pd.DataFrame,
+    info: TaskInfo,
+    *,
+    say: Callable[[str], None] | None = None,
+    hub: str | Path | None = None,
+) -> list[str]:
+    """Run the row encoders of ``steps`` on every row of a dataset and store their output. Returns the files written.
+
+    A dataset that is done is left as it is. The rows go to the encoder :data:`CELL_BLOCK` at a time, and every
+    block is a file per column and a note of its own. A build that was stopped therefore goes on at the block it
+    stopped in, on any machine whose folder holds the blocks that were done (``tabflow features --keep`` copies
+    them into the run store as they finish and fetches them from there). Nothing is built by a cache without a
+    folder for cells.
+
+    Args:
+        steps: The feature steps.
+        cache: A cache bound to the dataset, with a folder for cells.
+        X: Every row of the dataset as the task ships it, on a range index: a row is found by its position.
+        info: The task.
+        say: Told one line per block of rows that is encoded.
+        hub: The Hub cache of a run mirror. An encoder with rows left to encode then has the commits it declares
+            fetched into it and reads them from there with the Hub offline; ``None`` reads the Hub as the
+            encoder's library does.
+    """
+    from tabarena.method.weights import fetch_weights, pinned
+
+    written = []
+    for _, step in steps.steps:
+        encoder = step.encoder()
+        columns = [c for c in step.consumes(info) if c in X.columns] if encoder is not None else []
+        folder = cache.cell_folder(encoder) if columns else None
+        if folder is None:
+            continue
+        done = folder / CELLS_DONE
+        if done.exists() and set(columns) <= set(json.loads(done.read_text())["columns"]):
+            continue
+        if not X.index.equals(pd.RangeIndex(len(X))):
+            raise ValueError("The cells of a dataset are found by row position: its frame has to be on a range index.")
+        folder.mkdir(parents=True, exist_ok=True)
+        about = cache.cells_folder / _root(encoder, []) / "encoder.json"
+        if not about.exists():
+            _write_whole(about, json.dumps(_about(encoder), indent=2, sort_keys=True))
+        read = [c for c in encoder.reads(info) if c in X.columns]
+        starts, spent, weights = list(range(0, len(X), CELL_BLOCK)), 0.0, None
+        for start in starts:
+            rows = X.iloc[start : start + CELL_BLOCK]
+            note, files = folder / f"block-{start:010d}.json", {c: _cell_file(folder, c, start) for c in columns}
+            if note.exists() and all(file.exists() for file in files.values()):
+                noted = json.loads(note.read_text())
+                if noted["rows"] == len(rows):
+                    spent += noted["seconds"]
+                    continue
+            if say is not None:
+                say(f"{type(encoder).__name__}: rows {start:,} to {start + len(rows):,} of {len(X):,}")
+            if weights is None and hub is not None:  # fetched when there is a row to encode, and not before
+                weights = encoder.weights()
+                fetch_weights(weights, hub)
+            t0 = time.perf_counter()
+            with pinned(weights or (), hub):
+                block = encoder.encode(rows[read], columns)
+            for c, file in files.items():
+                file.parent.mkdir(parents=True, exist_ok=True)
+                with Path(f"{file}.part").open("wb") as out:
+                    np.save(out, block[c])
+                os.replace(f"{file}.part", file)
+                written.append(str(file.relative_to(cache.cells_folder)))
+            seconds = time.perf_counter() - t0
+            _write_whole(note, json.dumps({"rows": len(rows), "seconds": seconds}))  # the note marks the block as done
+            spent += seconds
+        stated = {
+            "columns": columns,
+            "rows": len(X),
+            "blocks": starts,
+            "seconds_per_row": spent / max(len(X), 1),
+            "machine": {"processor": platform.processor() or platform.machine(), "cpus": os.cpu_count()},
+        }
+        _write_whole(folder / CELLS_DONE, json.dumps(stated, indent=2, sort_keys=True))
+        written.append(str((folder / CELLS_DONE).relative_to(cache.cells_folder)))
+    return written
+
+
+CELLS_DONE = "cells.json"
+"""The file that marks the cells of a dataset as done; it names their columns and blocks."""
+
+
+class CellBlocks:
+    """One column's cells of a dataset: stored as one array per block of rows, read as one array by row position."""
+
+    def __init__(self, files: list[Path]) -> None:
+        self.parts = [np.load(file, mmap_mode="r") for file in files]
+        self.starts = np.cumsum([0, *(len(part) for part in self.parts)])
+        self.shape = (int(self.starts[-1]), self.parts[0].shape[1] if self.parts else 0)
+
+    def __len__(self) -> int:
+        return self.shape[0]
+
+    def __getitem__(self, rows: slice | np.ndarray) -> np.ndarray:
+        rows = np.arange(len(self))[rows] if isinstance(rows, slice) else np.asarray(rows, dtype=np.int64)
+        out = np.empty((len(rows), self.shape[1]), dtype=np.float16)
+        block = np.searchsorted(self.starts, rows, side="right") - 1
+        for b in np.unique(block):
+            at = block == b
+            out[at] = self.parts[b][rows[at] - self.starts[b]]
+        return out
+
+
+def _cell_file(folder: Path, column: str, start: int) -> Path:
+    return folder / f"cells-{quote(str(column), safe='')}" / f"{start:010d}.npy"
+
+
+def _write_whole(path: Path, text: str) -> None:
+    """Write a file so that it exists only whole: a build that is stopped leaves no half of it."""
+    Path(f"{path}.part").write_text(text)
+    os.replace(f"{path}.part", path)
+
+
 def _folder(hub: str) -> Path | None:
     """The folder a cache is named by, or ``None`` for a repository on the Hub.
 
@@ -479,14 +661,14 @@ UNUSED = ".unused"
 """The suffix of the note that a split step had no column left on a split."""
 
 
-def _root(step: FeatureStep, upstream: list[ElementRef]) -> str:
+def _root(step: FeatureStep | RowEncoder, upstream: list[ElementRef]) -> str:
     """The folder of a step's entries: its id, its version, and a hash of its parameters and the steps before it."""
     ref = ref_of(step)
     digest = _sha256(json.dumps([ref.params, [dataclasses.asdict(u) for u in upstream]], sort_keys=True).encode())
     return f"{ref.id}@{ref.version}-{digest[:12]}"
 
 
-def _about(step: FeatureStep) -> dict[str, Any]:
+def _about(step: FeatureStep | RowEncoder) -> dict[str, Any]:
     import numpy
     import scipy
     import sklearn
@@ -498,7 +680,7 @@ def _about(step: FeatureStep) -> dict[str, Any]:
         "id": ref.id,
         "version": ref.version,
         "params": ref.params,
-        "scope": step.scope,
+        "scope": getattr(step, "scope", "row"),
         "packages": {**versions, "scipy": scipy.__version__},
         "python": platform.python_version(),
         "machine": {"processor": platform.processor() or platform.machine(), "cpus": os.cpu_count()},

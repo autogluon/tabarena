@@ -4,6 +4,10 @@ A step names the columns it consumes and returns the columns that replace them. 
 rows it may be fitted: nothing (``value``, ``row``), the outer-train rows without labels (``split``), or
 the fit side of each inner fold (``fold``). TabArena applies value, row and split steps before a fit, for
 models and systems alike; fold steps run inside the method.
+
+A split step can read more of a row than its columns: the output of a :class:`RowEncoder`, a computation of the
+row alone that costs too much to run in every fit (a language model that reads the row). TabArena hands the step
+that output as :class:`Cells`, read from the entry of the dataset where the feature cache holds one.
 """
 
 from __future__ import annotations
@@ -20,8 +24,11 @@ import pandas as pd
 from tabarena.pipeline.element import element, ref_of
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
     from data_foundry.task import TaskInfo, TestData, TrainData
 
+    from tabarena.method.weights import HubWeights
     from tabarena.pipeline.feature_cache import FeatureCache
 
 Scope = Literal["value", "row", "split", "fold"]
@@ -30,6 +37,64 @@ UNIT_KEY = "__unit__"
 """Extra column a step with ``reads_unit_rows`` receives: the key of each row's unit (its group)."""
 TIME_KEY = "__time__"
 """Extra column a step with ``reads_unit_rows`` receives: the order of the rows inside a unit, or all missing."""
+
+
+CELL_CHUNK = 16_384
+"""The rows of one chunk of :meth:`Cells.chunks`: 0.5 GB of a 4,096-wide column in double precision."""
+
+
+class RowEncoder:
+    """A computation of one row that a split step reads next to its columns, such as a language model's reading.
+
+    A subclass is a frozen dataclass and a registered element. Its output for a row depends on that row alone:
+    no other row, no label and no split. One entry per dataset therefore holds it for every split and every
+    method (:meth:`~tabarena.pipeline.feature_cache.FeatureCache.cells`), and the step that reads it fits what is
+    left (a reduction, a scaling) on the train rows of a split.
+    """
+
+    def reads(self, info: TaskInfo) -> list[str]:
+        """The feature columns of a row the encoder reads, in the order it reads them."""
+        raise NotImplementedError
+
+    def encode(self, X: pd.DataFrame, columns: list[str]) -> dict[str, np.ndarray]:
+        """Per column of ``columns`` an array with one row per row of ``X``, in half precision.
+
+        Args:
+            X: The columns the encoder reads, as the task ships them.
+            columns: The columns of ``X`` that get an output.
+        """
+        raise NotImplementedError
+
+    def weights(self) -> tuple[HubWeights, ...]:
+        """The Hub commits the encoder reads. A build of its cells fetches them into the run mirror and reads them
+        from there with the Hub offline, as an item reads the weights of its method.
+        """
+        return ()
+
+
+@dataclass(frozen=True)
+class Cells:
+    """The output of a :class:`RowEncoder` for the rows of a frame: per column, one array row per frame row."""
+
+    arrays: Mapping[str, np.ndarray]
+    rows: np.ndarray | None = None
+    """The position of each frame row in the arrays, for arrays of a whole dataset; ``None`` for arrays of the rows."""
+    seconds_per_row: float = 0.0
+    """What the entry the arrays were read from says the encoder costs per row; 0 for arrays computed here."""
+
+    def __len__(self) -> int:
+        return len(next(iter(self.arrays.values()))) if self.rows is None else len(self.rows)
+
+    def __getitem__(self, column: str) -> np.ndarray:
+        block = self.arrays[column]
+        return np.asarray(block if self.rows is None else block[self.rows])
+
+    def chunks(self, column: str, size: int = CELL_CHUNK) -> Iterator[np.ndarray]:
+        """The rows of a column in order, ``size`` at a time, so that a wide column never is in memory twice."""
+        block = self.arrays[column]
+        for start in range(0, len(self), size):
+            part = slice(start, start + size)
+            yield np.asarray(block[part] if self.rows is None else block[self.rows[part]])
 
 
 class FeatureStep:
@@ -55,6 +120,14 @@ class FeatureStep:
         """The most columns that replace the consumed ones on a task, read from what the task declares."""
         return len(self.consumes(info))
 
+    def encoder(self) -> RowEncoder | None:
+        """The row encoder whose output the step reads next to its columns; ``None`` for a step without one.
+
+        A split step with an encoder takes ``cells`` in :meth:`fit` and :meth:`transform`: the encoder's output
+        for the rows of ``X`` (:class:`Cells`).
+        """
+        return None
+
     def fit(self, X: pd.DataFrame, info: TaskInfo, y: pd.Series | None = None) -> object:
         """Fit on the consumed columns of the rows the scope allows; ``y`` only reaches a fold step."""
         return None
@@ -64,6 +137,32 @@ class FeatureStep:
         raise NotImplementedError
 
 
+def cells_of(
+    step: FeatureStep, frame: pd.DataFrame, raw: pd.DataFrame, info: TaskInfo, cache: FeatureCache | None = None
+) -> dict[str, Cells]:
+    """The ``cells`` argument of a step for the rows of ``frame``; empty for a step without a row encoder.
+
+    The cells are read from the entry of the dataset where ``cache`` holds one for every column: the rows of
+    ``frame`` are then looked up by their position in the dataset, as an entry by row is. Otherwise the encoder
+    runs here on the rows of ``raw`` (the columns as the task ships them), with the step's own columns as
+    ``frame`` holds them.
+    """
+    encoder = step.encoder()
+    if encoder is None:
+        return {}
+    columns = [c for c in frame.columns if c not in (UNIT_KEY, TIME_KEY)]
+    stored = cache.cells(encoder, columns) if cache is not None else None
+    if stored is not None:
+        arrays, seconds = stored
+        rows = np.asarray(frame.index, dtype="int64")
+        if len(rows) and (rows.min() < 0 or rows.max() >= len(next(iter(arrays.values())))):
+            raise LookupError(f"The cells of {type(encoder).__name__} do not hold every row asked for.")
+        return {"cells": Cells(arrays, rows, seconds)}
+    read = [c for c in encoder.reads(info) if c in raw.columns or c in columns]
+    rows = raw.loc[frame.index, [c for c in read if c in raw.columns]].assign(**{c: frame[c] for c in columns})
+    return {"cells": Cells(encoder.encode(rows[read], columns))}
+
+
 @dataclass
 class _FittedStep:
     name: str
@@ -71,6 +170,8 @@ class _FittedStep:
     columns: list[str]
     state: object = None
     hit: Any = None  # a feature_cache.Hit when the output is read from the cache
+    cache: Any = None  # the feature cache a step with a row encoder reads its cells from
+    fit_cells: Any = None  # the index and the cells of the fit rows, until those rows are transformed
 
 
 @element("feature_steps", version=1)
@@ -171,7 +272,7 @@ class FeatureSteps:
             if cache is not None and step.cached and (step.scope == "split" or name in by_dataset):
                 hit = cache.lookup(step, columns, upstream=[ref_of(self[u]) for u in upstream], rows_hash=rows)
             if hit is None:
-                one = _FittedStep(name, step, columns, state=step.fit(_view(step, X[columns], train), info))
+                one = _fit_one(name, step, columns, X, train, cache)
             else:
                 one = _FittedStep(name, step, columns, hit=hit)
                 fitted.cached_seconds[name] = hit.seconds_for(X[columns])
@@ -246,10 +347,28 @@ def _view(step: FeatureStep, frame: pd.DataFrame, data: Any) -> pd.DataFrame:
     )
 
 
+def _fit_one(
+    name: str, step: FeatureStep, columns: list[str], X: pd.DataFrame, train: Any, cache: FeatureCache | None
+) -> _FittedStep:
+    """One step fitted on its columns of the train rows; the cells of a row encoder are kept for their transform."""
+    view = _view(step, X[columns], train)
+    cells = cells_of(step, view, train.X, train.info, cache)
+    one = _FittedStep(name, step, columns, state=step.fit(view, train.info, **cells))
+    if cells:
+        one.cache, one.fit_cells = cache, (view.index, cells)
+    return one
+
+
 def _apply(one: _FittedStep, X: pd.DataFrame, data: Any) -> pd.DataFrame:
     """``X`` with the consumed columns of one fitted step replaced by its output, at the place of the first one."""
     view = _view(one.step, X[one.columns], data)
-    out = one.hit.output(one.step, view) if one.hit is not None else one.step.transform(view, one.state)
+    if one.hit is not None:
+        out = one.hit.output(one.step, view)
+    else:
+        kept, one.fit_cells = one.fit_cells, None  # the fit rows are transformed once, right after the fit
+        same = kept is not None and kept[0].equals(view.index)
+        cells = kept[1] if same else cells_of(one.step, view, data.X, data.info, one.cache)
+        out = one.step.transform(view, one.state, **cells)
     out = out.drop(columns=[UNIT_KEY, TIME_KEY], errors="ignore")
     if not out.index.equals(X.index):
         raise ValueError(f"Feature step {one.name!r} returned other rows than it was given.")

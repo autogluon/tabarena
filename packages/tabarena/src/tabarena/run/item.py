@@ -31,6 +31,7 @@ from tabarena.pipeline import (
     SAMPLE_BOUND,
     ContainerSample,
     FeatureCache,
+    build_cell_entries,
     build_dataset_entries,
     build_split_entries,
     check_validation,
@@ -517,7 +518,13 @@ def prefetch_features(batch: WorkBatch, mirror: str | Path, *, env: RunEnv | Non
     return cache.prefetch(patterns)
 
 
-def build_features(batch: WorkBatch, mirror: str | Path, *, say: Callable[[str], None] | None = None) -> list[str]:
+def build_features(
+    batch: WorkBatch,
+    mirror: str | Path,
+    *,
+    say: Callable[[str], None] | None = None,
+    cells: str | Path | None = None,
+) -> list[str]:
     """Compute the feature cache entries the items of a batch can read and store them in ``<mirror>/features``.
 
     An entry is computed for every cached feature step, per task and outer split of the batch, on the rows the
@@ -528,16 +535,25 @@ def build_features(batch: WorkBatch, mirror: str | Path, *, say: Callable[[str],
     step took here, which a run that reads it counts on its clocks: build on the kind of machine the items run on
     (``tabflow features --backend``).
 
+    A step that reads a row encoder (a language model's reading of each row) builds its split entries from the
+    encoder's output for the dataset. With ``cells`` that output is computed once per dataset into that folder,
+    on every row, and read from there for every split and every later build; without it the encoder runs again
+    on the rows of every split. The folder is outside the mirror: a mirror is shipped whole to every worker, and
+    no run reads the cells. The Hub commits an encoder declares are fetched into ``<mirror>/hub`` before its first
+    row and read from there with the Hub offline (:func:`fetch_encoder_weights` does the fetch alone, for a
+    mirror that is shipped to a machine without access to the Hub).
+
     Args:
         batch: The planned items.
         mirror: The run mirror, with the tasks of the batch in it (:func:`prepare`).
         say: Told one line per task and split that is computed.
+        cells: The folder for the output of row encoders, or ``None``.
 
     Returns:
-        The paths that were written.
+        The paths that were written, without the files of ``cells``.
     """
     mirror = Path(mirror)
-    cache, machine = FeatureCache(None, mirror / "features"), Machine.detect()
+    cache, machine = FeatureCache(None, mirror / "features", cells=cells), Machine.detect()
     pipes: dict[tuple, Pipeline] = {}
     tasks: dict[str, Task] = {}
     splits_done: set[tuple] = set()
@@ -569,9 +585,12 @@ def build_features(batch: WorkBatch, mirror: str | Path, *, say: Callable[[str],
         )
         if say is not None:
             say(f"{task.name} r{item.repeat}_f{item.fold}: {', '.join(sorted(scopes))} steps")
-        if scopes & {"value", "row"} and (task.name, elements) not in datasets_done:
+        if (task.name, elements) not in datasets_done:
             datasets_done.add((task.name, elements))
-            written += build_dataset_entries(pipe.features, bound, task.frame(), task.info)
+            if scopes & {"value", "row"}:
+                written += build_dataset_entries(pipe.features, bound, task.frame(), task.info)
+            if bound.cells_folder is not None and any(step.encoder() for _, step in pipe.features.steps):
+                build_cell_entries(pipe.features, bound, task.frame(), task.info, say=say, hub=mirror / HUB_FOLDER)
         if "split" in scopes:
             split = task.split(item.repeat, item.fold)
             ctx = _sampler_context(seeds, machine, mirror, task)
@@ -583,6 +602,23 @@ def build_features(batch: WorkBatch, mirror: str | Path, *, say: Callable[[str],
             test = split.test(test_rows)
             written += build_split_entries(pipe.features, bound, split.train(rows), test, context=context)
     return written
+
+
+def fetch_encoder_weights(batch: WorkBatch, mirror: str | Path) -> dict[str, dict[str, str]]:
+    """Fetch the Hub commits the row encoders of a batch's feature steps declare into ``<mirror>/hub``.
+
+    A build of cells does this itself before the first row it encodes. A mirror that is shipped to a machine is
+    filled here first, by the account that has access to a gated repository: the machine then reads the mirror
+    and asks the Hub for nothing.
+
+    Returns:
+        The fetched files with their sha256, by ``repo@commit``.
+    """
+    methods = sorted({(i.method, i.config, json.dumps(i.study, sort_keys=True)) for i in batch.items})
+    pipes = [build(name, config, json.loads(study)).settings.pipeline for name, config, study in methods]
+    encoders = [step.encoder() for pipe in pipes for _, step in pipe.features.steps if step.encoder() is not None]
+    declared = {(w.repo, w.commit): w for encoder in encoders for w in encoder.weights()}
+    return fetch_weights(declared.values(), Path(mirror) / HUB_FOLDER)
 
 
 def stage(
