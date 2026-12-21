@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import pickle
@@ -21,24 +22,43 @@ pytest.importorskip("lightgbm")
 from autogluon.tabular.models import LGBModel
 from data_foundry.task import Predictions, Task
 
-from tabarena.method import MethodEntry, MethodSettings, register_method, settings_of
-from tabarena.method.autogluon import AutoGluonMethod, autogluon_scorer, run_class, takes_stop_rows
+from tabarena.method import FitContext, MethodEntry, MethodSettings, register_method, settings_of
+from tabarena.method.autogluon import (
+    AutoGluonMethod,
+    autogluon_scorer,
+    reads_group_key,
+    run_class,
+    takes_stop_rows,
+)
 from tabarena.metrics.task_scorer import FastScorer
 from tabarena.pipeline import (
     GAP_DROPPED,
+    GROUP_KEY,
+    NO_FEATURES,
     TINY,
     DefaultValidation,
     FeatureSteps,
+    GroupKey,
     Holdout,
     NoValidation,
     Refit,
     check_validation,
     hold_to_range,
+    ref_of,
 )
-from tabarena.run import read_arrays, run_item
+from tabarena.pipeline.elements.features import group_key_codes
+from tabarena.run import Seeds, read_arrays, run_item
 from tabarena.run.machine import ENV_CPUS, ENV_GPUS
 from tabarena.utils.ray_utils import DISABLE_RAY_WARMUP_ENV
-from tests.tabarena.method.helpers import LimitedSpyModel, RefitsInItsBag, SpyModel, TargetMean, fit_method, logs
+from tests.tabarena.method.helpers import (
+    GroupKeySpy,
+    LimitedSpyModel,
+    RefitsInItsBag,
+    SpyModel,
+    TargetMean,
+    fit_method,
+    logs,
+)
 from tests.tabarena.run.helpers import shipped_as_log, toy_env, toy_frame, toy_item, toy_task
 
 
@@ -534,6 +554,105 @@ def test_lightgbm_hands_the_target_to_a_fold_step(tmp_path):
     assert type(child._model_specific_feature_generators).__name__ == "StepGenerator"
     assert child._model_specific_feature_generators._state["n"] == 525
     assert np.isfinite(fitted.predict(split.test()).values).all()
+
+
+# ------------------------------------------------------------------------------------------ the group key
+KEYED = NO_FEATURES.plus("group_key", GroupKey())
+"""A pipeline whose only feature step hands the group of each row."""
+
+
+def _grouped_task(tmp_path, n: int = 900, problem: str = "binary"):
+    """Rows in 39 named groups. A fold of the toy task takes every third row, so it takes whole groups."""
+    frame = toy_frame(n, problem=problem)
+    frame["g"] = [f"site {row % 39}" for row in range(n)]
+    return toy_task(tmp_path, frame=frame, group="g", problem=problem)
+
+
+def _fit_keyed(model_cls, task, tmp_path, **study):
+    """Fit as a run does: the row steps of the pipeline on the train rows, then the method on what they made."""
+    hp = {"log": str(tmp_path / "log")}
+    split, seeds = task.split(0, 0), Seeds.derive(task.seed, 0, 0, 0)
+    settings = settings_of(model_cls, hp, {"features": KEYED, **study}).replace(parallel_folds=False)
+    method = AutoGluonMethod(model_cls, hp, settings=settings)
+    steps, train = settings.pipeline.features.fit_transform(split.train())
+    return split, train, steps, method.fit(train, ctx=FitContext.local(seeds, time_limit=600.0))
+
+
+def _keys_seen(tmp_path) -> list[dict]:
+    found = [json.loads(path.read_text()) for path in (tmp_path / "log" / "keys").glob("*.json")]
+    return sorted(found, key=lambda seen: seen["at"])
+
+
+@pytest.mark.parametrize("validation", [None, Holdout(fraction=0.25), NoValidation()], ids=["bag", "holdout", "none"])
+def test_a_model_that_reads_group_keys_gets_the_group_of_each_row_at_fit_and_at_predict(tmp_path, validation):
+    task = _grouped_task(tmp_path)
+    study = {} if validation is None else {"validation": validation}
+    split, train, steps, fitted = _fit_keyed(GroupKeySpy, task, tmp_path, **study)
+
+    assert reads_group_key(GroupKeySpy) and not reads_group_key(SpyModel)
+    assert list(train.X.columns) == ["a", "b", "c", GROUP_KEY], "the group column of the task is no feature"
+    key_of = train.X[GROUP_KEY].to_dict()
+    assert np.array_equal(train.X[GROUP_KEY], group_key_codes(train.groups))
+    fits = [seen for seen in _keys_seen(tmp_path) if seen["fit"]]
+    assert len(fits) == (8 if validation is None else 1)
+    for seen in fits:  # every fit, of a fold too, reads the keys of its own rows
+        assert seen["keys"] == [key_of[row] for row in seen["rows"]]
+    assert all(fit["columns"] == ["a", "b", "c"] for fit in logs(tmp_path / "log")), "the spy fits without the key"
+
+    test = steps.transform(split.test())
+    raw = fitted.predict(test)
+    assert raw.values.shape == (300, 2)
+    for seen in _keys_seen(tmp_path)[-(8 if validation is None else 1) :]:  # each model that predicts the test rows
+        assert not seen["fit"] and seen["rows"] == test.X.index.tolist()
+        assert seen["keys"] == test.X[GROUP_KEY].tolist()
+    # the outer split holds whole groups out: no test row names a group of the fit
+    assert not set(test.X[GROUP_KEY]) & set(train.X[GROUP_KEY])
+    assert np.array_equal(test.X[GROUP_KEY], group_key_codes(split.test().groups))
+
+
+def test_a_pipeline_with_the_group_key_needs_a_model_that_reads_it(tmp_path):
+    with pytest.raises(ValueError, match="does not read"):
+        _fit_keyed(SpyModel, _grouped_task(tmp_path), tmp_path)
+    # on a task without groups the step writes nothing, and any class fits as it does without the step
+    plain = toy_task(tmp_path / "plain", n=900)
+    split, train, steps, fitted = _fit_keyed(SpyModel, plain, tmp_path, validation=NoValidation())
+    assert list(train.X.columns) == ["a", "b", "c"] and steps.steps == []
+    _, _, _, _, without = fit_method(
+        SpyModel, plain, {"log": str(tmp_path / "other")}, study={"validation": NoValidation()}
+    )
+    assert np.array_equal(fitted.predict(split.test()).values, without.predict(split.test()).values)
+
+
+def test_the_group_key_keeps_its_type_behind_a_fold_step(tmp_path):
+    """A fold step is a feature generator of the model, and the columns it passes on keep their special types."""
+    from autogluon.common.features.types import S_GROUP_KEY
+
+    steps = FeatureSteps((("target_mean", TargetMean()), ("group_key", GroupKey())))
+    task = _grouped_task(tmp_path, problem="regression")
+    _, train, _, fitted = _fit_keyed(GroupKeySpy, task, tmp_path, features=steps, validation=NoValidation())
+    (fit,) = logs(tmp_path / "log")
+    assert fit["columns"] == ["a", "b", "c_mean", "c_fit_rows"]
+    (seen,) = [one for one in _keys_seen(tmp_path) if one["fit"]]
+    key_of = train.X[GROUP_KEY].to_dict()
+    assert seen["keys"] == [key_of[row] for row in seen["rows"]]
+    predictor, name = fitted._models[0]
+    model = predictor._trainer.load_model(name)
+    assert model._feature_metadata.get_features(required_special_types=[S_GROUP_KEY]) == [GROUP_KEY]
+
+
+def test_the_group_key_reaches_a_model_through_a_run(tmp_path):
+    register_method(MethodEntry("ToyGroupKeySpy", GroupKeySpy, ({"log": str(tmp_path / "log")},)), replace=True)
+    task, env = _grouped_task(tmp_path), toy_env(tmp_path)
+    item = toy_item(task, method="ToyGroupKeySpy", study={"features": dataclasses.asdict(ref_of(KEYED))})
+    record = run_item(item, env=env, on_error="raise")
+
+    assert record.status == "ok" and record.data.n_features_model == 4
+    seen = _keys_seen(tmp_path)
+    train_keys = set(group_key_codes(task.split(0, 0).train().groups))
+    test_keys = set(group_key_codes(task.split(0, 0).test().groups))
+    fits = [one for one in seen if one["fit"]]
+    assert len(fits) == 8 and all(set(one["keys"]) <= train_keys for one in fits)
+    assert all(set(one["keys"]) == test_keys for one in seen[-8:])
 
 
 # ------------------------------------------------------------------------------------------ the run class

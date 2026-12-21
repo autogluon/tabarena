@@ -77,7 +77,12 @@ class StepGenerator(AbstractFeatureGenerator):
         step, info = self._step(), self._info()
         self._columns = list(X.columns) if info is None else [c for c in step.consumes(info) if c in X.columns]
         self._state = step.fit(X[self._columns], info, y)
-        return self._transform(X), {}
+        # a column the step does not read keeps its special type, as the group key of a model that reads it does
+        special = {
+            kind: [c for c in columns if c not in self._columns]
+            for kind, columns in self.feature_metadata_in.type_group_map_special.items()
+        }
+        return self._transform(X), {kind: columns for kind, columns in special.items() if columns}
 
     def _transform(self, X: pd.DataFrame) -> pd.DataFrame:
         import pandas as pd

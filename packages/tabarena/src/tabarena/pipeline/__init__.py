@@ -6,12 +6,14 @@ from tabarena.pipeline.element import ElementRef, element, from_ref, ref_of
 from tabarena.pipeline.elements.calibration import Calibrator, Temperature
 from tabarena.pipeline.elements.decision import DecisionRule, Threshold
 from tabarena.pipeline.elements.features import (
+    GROUP_KEY,
     Cells,
     DatetimeParts,
     FeatureStep,
     FeatureSteps,
     FittedSteps,
     GroupContext,
+    GroupKey,
     RowEncoder,
     TfidfText,
     Types,
@@ -80,6 +82,7 @@ __all__ = [
     "DEFAULT_PIPELINE",
     "GAP_DROPPED",
     "GAP_MIN_FIT_SHARE",
+    "GROUP_KEY",
     "NO_FEATURES",
     "SAMPLE_BOUND",
     "SYSTEM_PIPELINE",
@@ -101,6 +104,7 @@ __all__ = [
     "Fold",
     "FoldModels",
     "GroupContext",
+    "GroupKey",
     "Holdout",
     "InnerSplits",
     "KFold",

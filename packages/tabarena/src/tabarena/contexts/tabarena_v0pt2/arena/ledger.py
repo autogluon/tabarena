@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
-from tabarena.pipeline import DEFAULT_FEATURES, Holdout, Temperature, Threshold, TileText
+from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 """A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
@@ -140,6 +140,21 @@ ENTRANTS = (
         )
         for method in ("CatBoost", "RealMLP", "TabM")
     ),
+    # the group of each row as a column, for a model that reads group keys
+    Entrant(
+        "TabPFN-3.5@2026-12-21b",
+        version="1",
+        validation=None,
+        parent="TabPFN-3.5@2026-12-17",
+        pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())},
+        scope="grouped-per-sample",
+        note=(
+            "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: one "
+            "categorical feature that is missing for a group the fit did not see. A departure from the rule that "
+            "a group is a role and no feature, so the method's certificate, made without the step, does not cover "
+            "`respects_groups` for this entrant."
+        ),
+    ),
 )
 
 CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
@@ -151,6 +166,9 @@ TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "
 PROBES = ("thyroid_discordant_archive", "tunisian_fraud_detection_challenge")
 """A binary task under ROC AUC and a regression, outside the scope of the calibration runs: an entrant's errors
 there equal its parent's when its change does nothing outside its scope."""
+GROUP_KEY_PROBES = (*PROBES, "micro_mass", "musk")
+"""Two tasks without groups and two whose groups have one label each (one of them with the rows of a group as
+context): outside the scope of the group key run, where its step writes nothing."""
 
 RUNS = (
     Run(
@@ -213,6 +231,16 @@ RUNS = (
         ),
         entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
         probes=PROBES,
+    ),
+    Run(
+        "group-key",
+        kind="model",
+        question=(
+            "Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped "
+            "tasks whose rows have labels of their own?"
+        ),
+        entrants=("TabPFN-3.5@2026-12-21b",),
+        probes=GROUP_KEY_PROBES,
     ),
 )
 

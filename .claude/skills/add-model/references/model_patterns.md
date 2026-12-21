@@ -532,6 +532,19 @@ checks all of this on a toy whose groups carry signal, with the steps of a run:
 changing rows of other groups, its own other rows under `none`, its later rows under `past_rows`, the
 same rows in another order, and the test groups renamed, and fails on a move above 0.01.
 
+A library that takes the group of a row as an argument (tabpfn's `group_col`) gets it only in a study,
+never by default. An entrant of the ledger adds the `GroupKey` step to its feature steps
+(`DEFAULT_FEATURES.plus("group_key", GroupKey())`), which writes the column `__group_key__` on grouped
+tasks whose rows have labels of their own: a hash of the group's name, the same at fit and at predict.
+The wrapper states `uses_group_key = True` (AutoGluon then keeps the column for this class and drops it
+for every other), finds the feature of special type `S_GROUP_KEY` in `_fit` and hands its name to the
+library, as `TabPFN35Model._group_col` does. A pipeline with the step fails for a class that does not
+read the key. Keep to the key alone: a library mode that computes over the rows of one predict call
+(tabpfn's `APPEND_GROUP_AGGREGATES` and `POOL_GROUP_PREDICTIONS`) reads rows the grouping context `none`
+withholds, and `GroupContext` already makes the aggregates where the context allows them. Since an outer
+split keeps a group on one side, every test row names a group the fit did not see, so the key tells the
+model which training rows belong together and nothing about a test row.
+
 Temporal tasks and validation (TabArena-v0.2). The run hands a model its rows in a seeded random order,
 named by ids that carry no order (`tabarena/run/row_ids.py`), so neither the index nor the row order tells
 the time of a row. A time that dates the label is in `train.time` and never in the test rows; certify's

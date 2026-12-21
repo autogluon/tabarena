@@ -32,6 +32,11 @@ def _grouped(spec: TaskSpec) -> bool:
     return bool(spec.info.column_roles.group)
 
 
+def _grouped_per_sample(spec: TaskSpec) -> bool:
+    roles = spec.info.column_roles
+    return bool(roles.group) and roles.group_labels == "per_sample"
+
+
 def _classification(spec: TaskSpec) -> bool:
     return spec.info.problem_type != "regression"
 
@@ -65,6 +70,11 @@ SCOPES = (
     Scope("datetime", "tasks with a date or time column", _with_kind("datetime")),
     Scope("temporal", "tasks whose rows a time orders", _temporal),
     Scope("grouped", "tasks whose rows come in groups", _grouped),
+    Scope(
+        "grouped-per-sample",
+        "tasks whose rows come in groups and have labels of their own, so a row is what is predicted",
+        _grouped_per_sample,
+    ),
     Scope("classification", "binary and multiclass tasks", _classification),
     Scope("regression", "regression tasks", _regression),
     Scope("calibration", "classification tasks whose metric reads probabilities as values, or labels", _calibration),

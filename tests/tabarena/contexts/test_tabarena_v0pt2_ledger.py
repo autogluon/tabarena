@@ -401,8 +401,17 @@ def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path,
 
 
 def test_the_scopes_of_the_arena_are_rules_over_a_task():
-    def task(problem="binary", kinds=(), time=None, group=(), metric="roc_auc", prediction="proba", unit="row"):
-        roles = SimpleNamespace(time=time, group=group)
+    def task(
+        problem="binary",
+        kinds=(),
+        time=None,
+        group=(),
+        metric="roc_auc",
+        prediction="proba",
+        unit="row",
+        labels="per_sample",
+    ):
+        roles = SimpleNamespace(time=time, group=group, group_labels=labels if group else None)
         from data_foundry.schema import MetricSpec
 
         better = metric == "roc_auc"
@@ -425,8 +434,12 @@ def test_the_scopes_of_the_arena_are_rules_over_a_task():
         "datetime",
         "temporal",
         "grouped",
+        "grouped-per-sample",
         "calibration",
     }
+    # a group key is for rows with labels of their own: where a group has one label, the group is predicted
+    assert "grouped-per-sample" not in scopes_of(task(group=("g",), labels="per_group"))
+    assert "grouped" in scopes_of(task(group=("g",), labels="per_group"))
     # a temperature or a threshold can move the error: probabilities read as values, labels, or a mean per group
     assert "calibration" in scopes_of(task(metric="log_loss"))
     assert "calibration" in scopes_of(task(metric="cost_matrix", prediction="label"))
