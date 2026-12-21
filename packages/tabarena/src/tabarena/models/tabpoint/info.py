@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from tabarena.models._method_metadata import ModelDescriptor
+from tabarena.models._model_info import ModelInfo
+from tabarena.models.tabpoint.hpo import gen_tabpoint
+from tabarena.models.tabpoint.model import TabPOINTModel
+
+#: Keep in sync with the `tabpoint` extra in pyproject.toml. The package is installed from its repository at a pinned
+#: commit; its `fast` extra installs FlashAttention-4, the attention kernel of the run (a pre-release on PyPI).
+_PIP_EXTRA = ("tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@f9039f277d804e7ec5090a45e4c5a05b5dee44f4",)
+
+#: The weights are CC BY-NC 4.0 (non-commercial); the package is under the PolyForm Noncommercial License 1.0.0.
+tabpoint_descriptor = ModelDescriptor(
+    display_name="TabPOINT",
+    compute="gpu",
+    is_bag=False,
+    reference_url="https://github.com/rgklab/tabpoint",
+    organization="UofT RGK Lab",
+    license="CC-BY-NC-4.0",
+    commercial_use=False,
+    date_introduced="2026-12-21",
+)
+
+# Not benchmarked by the maintainers yet: no hosted results, not verified.
+tabpoint_method_metadata = tabpoint_descriptor.method_metadata(
+    method="TabPOINT",
+    ag_key=TabPOINTModel.ag_key,
+    can_hpo=False,
+    date="2026-12-21",
+    validation_protocol="8x1",
+    suite="tabarena-2026-12-21",
+    verified=False,
+)
+
+tabpoint_info = ModelInfo(
+    model_cls=TabPOINTModel,
+    search_space=gen_tabpoint,
+    method_metadata=tabpoint_method_metadata,
+    pip_extra=_PIP_EXTRA,
+    prefetch_weights=TabPOINTModel.prefetch_weights,
+)
