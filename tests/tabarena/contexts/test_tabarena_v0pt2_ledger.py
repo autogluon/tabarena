@@ -401,20 +401,35 @@ def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path,
 
 
 def test_the_scopes_of_the_arena_are_rules_over_a_task():
-    def task(problem="binary", kinds=(), time=None, group=()):
+    def task(problem="binary", kinds=(), time=None, group=(), metric="roc_auc", prediction="proba", unit="row"):
         roles = SimpleNamespace(time=time, group=group)
-        return SimpleNamespace(info=SimpleNamespace(problem_type=problem, feature_kinds=kinds, column_roles=roles))
+        from data_foundry.schema import MetricSpec
+
+        better = metric == "roc_auc"
+        scored = MetricSpec(
+            name=metric, kind="standard", prediction=prediction, greater_is_better=better, origin="fallback"
+        )
+        info = SimpleNamespace(problem_type=problem, feature_kinds=kinds, column_roles=roles, metric=scored)
+        return SimpleNamespace(info=info, scoring=SimpleNamespace(prediction_unit=unit))
 
     def scopes_of(spec) -> set[str]:
         return {scope.name for scope in LEDGER.scopes if scope.on(spec)}
 
     assert scopes_of(task()) == {"classification"}
-    assert scopes_of(task("regression", (("a", "numeric"), ("note", "text")))) == {"regression", "text"}
-    assert scopes_of(task("multiclass", (("s", "smiles"), ("d", "datetime")), time="d", group=("g",))) == {
+    regression = task("regression", (("a", "numeric"), ("note", "text")), metric="rmse", prediction="value")
+    assert scopes_of(regression) == {"regression", "text"}
+    kinds = (("s", "smiles"), ("d", "datetime"))
+    assert scopes_of(task("multiclass", kinds, time="d", group=("g",), metric="log_loss")) == {
         "classification",
         "smiles",
         "datetime",
         "temporal",
         "grouped",
+        "calibration",
     }
+    # a temperature or a threshold can move the error: probabilities read as values, labels, or a mean per group
+    assert "calibration" in scopes_of(task(metric="log_loss"))
+    assert "calibration" in scopes_of(task(metric="cost_matrix", prediction="label"))
+    assert "calibration" in scopes_of(task(unit="group")), "the mean over a group's rows does not keep the order"
+    assert "calibration" not in scopes_of(task()), "ROC AUC over every row reads the order alone"
     assert scopes_of(task(kinds=None)) == {"classification"}, "a task that states no feature kinds"

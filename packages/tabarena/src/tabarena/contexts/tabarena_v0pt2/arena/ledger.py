@@ -27,6 +27,12 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
+from tabarena.pipeline import Holdout, Temperature, Threshold
+
+CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
+"""A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
+on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
+CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
 
 ENTRANTS = (
     # one fit on all sampled rows
@@ -53,14 +59,51 @@ ENTRANTS = (
     Entrant("TabM@2026-12-18", version="3"),
     Entrant("TabPack@2026-12-18", version="3"),
     Entrant("EBM@2026-12-18", version="3"),
+    # calibration and the decision threshold, on the tasks whose metric they can change
+    *(
+        Entrant(
+            f"{method}@2026-12-21",
+            version,
+            parent=parent,
+            pipeline=CALIBRATED,
+            scope="calibration",
+            note=CALIBRATED_NOTE,
+        )
+        for method, version, parent in (
+            ("XGBoost", "3", "XGBoost@2026-12-18"),
+            ("LightGBM", "2", "LightGBM@2026-12-20"),
+            ("CatBoost", "3", "CatBoost@2026-12-18"),
+            ("EBM", "3", "EBM@2026-12-18"),
+            ("RandomForest", "3", "RandomForest@2026-12-18"),
+            ("ExtraTrees", "3", "ExtraTrees@2026-12-18"),
+            ("Linear", "3", "Linear@2026-12-18"),
+            ("RealMLP", "3", "RealMLP@2026-12-18"),
+            ("TabM", "3", "TabM@2026-12-18"),
+            ("TabPack", "3", "TabPack@2026-12-18"),
+        )
+    ),
+    # a foundation model that holds a fifth of its rows out, so that the two elements have rows to fit on, and
+    # then fits again on all rows
+    Entrant(
+        "Causilo-1.5@2026-12-21",
+        version="1",
+        validation=Holdout(fraction=0.2),
+        parent="Causilo-1.5@2026-12-17",
+        pipeline=CALIBRATED,
+        scope="calibration",
+        note="A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold.",
+    ),
 )
 
-CORE_ROSTER = tuple(entrant.id for entrant in ENTRANTS)
+CORE_ROSTER = tuple(entrant.id for entrant in ENTRANTS if entrant.parent is None)
 """The entrants the core split counts are computed from: each runs its default config on every split of a dataset
 (:mod:`tabarena.contexts.tabarena_v0pt2.core`). A new model does not join it. Another core roster is a decision of
 its own, and every count is then computed again."""
 
 TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
+PROBES = ("thyroid_discordant_archive", "tunisian_fraud_detection_challenge")
+"""A binary task under ROC AUC and a regression, outside the scope of the calibration runs: an entrant's errors
+there equal its parent's when its change does nothing outside its scope."""
 
 RUNS = (
     Run(
@@ -77,6 +120,26 @@ RUNS = (
         entrants=TUNED,
         subset="lite",  # the pilot on the first split; moving it to core is an edit of this line
         configs=20,
+    ),
+    Run(
+        "calibration-validated",
+        kind="study",
+        question=(
+            "Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the "
+            "methods that validate?"
+        ),
+        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.pipeline and entrant.method != "Causilo-1.5"),
+        probes=PROBES,
+    ),
+    Run(
+        "calibration-foundation",
+        kind="model",
+        question=(
+            "Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of "
+            "its rows to fit them?"
+        ),
+        entrants=("Causilo-1.5@2026-12-21",),
+        probes=PROBES,
     ),
 )
 
