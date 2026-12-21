@@ -53,9 +53,15 @@ dependencies = [
   # foundation-model wrappers import. The 1.6.4 release was cut from a branch without that API,
   # so it is excluded; the nightlies after it (1.6.5b) have it. A pin that names a pre-release
   # also lets pip consider the nightlies without `--pre`.
-  # PINNED until LennartPurucker/autogluon#37 is merged: the fallback steps use its `ag.keep_top_features` and
-  # `ag.subsample_cells`. Back to the nightly range above (`autogluon.tabular>=1.6.4b20261109,!=1.6.4,<1.7`) on
-  # the first nightly that has them.
+  # TODO(autogluon-pin): go back to an AutoGluon nightly. The four lines below pin AutoGluon to a commit of a fork
+  # (the head of LennartPurucker/autogluon#37), because the fallback steps use its `ag.keep_top_features` and
+  # `ag.subsample_cells`. Their upstream pull request is autogluon/autogluon#6144. Once it is merged and a nightly
+  # has it:
+  #   1. replace the four lines with the nightly range, `autogluon.tabular>=<that nightly>,!=1.6.4,<1.7`
+  #      (the range was `autogluon.tabular>=1.6.4b20261109,!=1.6.4,<1.7` before the pin);
+  #   2. remove the step with the same TODO in `.github/workflows/pytest-pytest.yml`;
+  #   3. run `python -P -m tabarena.method.history check` and the model fit tests on the nightly.
+  # `git grep "TODO(autogluon-pin)"` lists every place.
   "autogluon.common @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=common",
   "autogluon.features @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=features",
   "autogluon.core @ git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1#subdirectory=core",

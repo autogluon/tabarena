@@ -68,9 +68,9 @@ jobs:
           # (tests/integration/test_import_contract.py).
           uv pip install --system pytest import-linter
 
-      # PINNED to the AutoGluon of packages/tabarena/pyproject.toml (the head of LennartPurucker/autogluon#37):
-      # the newest nightly changes the configs of several methods. Remove once the stack is on an AutoGluon nightly
-      # that has LennartPurucker/autogluon#37.
+      # TODO(autogluon-pin): remove this step together with the pin in packages/tabarena/pyproject.toml, which
+      # lists the steps. It installs the AutoGluon that pyproject pins (the head of LennartPurucker/autogluon#37,
+      # upstream autogluon/autogluon#6144), because the newest nightly changes the configs of several methods.
       - name: Pin AutoGluon to the head of autogluon#37
         env:
           AG: git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1
