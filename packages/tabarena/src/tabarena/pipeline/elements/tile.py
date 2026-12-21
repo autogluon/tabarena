@@ -214,10 +214,10 @@ class TileText(FeatureStep):
     fitted on the train rows. Output columns are named ``<column>.<NN>`` and are in single precision; they are
     the PCA scores as they are, largest variance first.
 
-    With a ``window`` the components per column are TILE's for a learner that handles a range of input widths
-    best: ``n_components`` each, unless the text columns then put the whole input below or above the window,
-    in which case as many as bring it to the bound it crosses. The input counts the other features of the task
-    as it declares them. A method sets the window of its learner; without one every column keeps ``n_components``.
+    The components per column follow ``window``, the input widths TILE's authors found a tabular foundation model
+    to handle best (200 to 800): ``n_components`` each, unless the text columns then put the whole input below or
+    above the window, in which case as many as bring it to the bound it crosses. The input counts the other
+    features of the task as it declares them. With ``window=None`` every column keeps ``n_components``.
 
     The scaling and the PCA are computed in double precision and exactly: from the Gram matrix of the dimensions,
     summed over chunks of rows, or from an SVD of the rows where they are fewer than the dimensions. A component
@@ -228,7 +228,7 @@ class TileText(FeatureStep):
 
     cells: TileCells = TileCells()
     n_components: int = 30
-    window: tuple[int, int] | None = None
+    window: tuple[int, int] | None = (200, 800)
     scope: ClassVar[Scope] = "split"
     cached: ClassVar[bool] = True
 

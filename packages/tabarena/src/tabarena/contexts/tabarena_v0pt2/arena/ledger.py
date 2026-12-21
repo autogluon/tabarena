@@ -33,20 +33,6 @@ CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 """A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
 on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
 CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
-TILE_WINDOW = (200, 800)
-"""The input widths TILE's authors found a tabular foundation model (TabPFN-3.5) to handle best: the text columns
-get as many components as bring the input into this range (``tabarena.pipeline.TileText.window``)."""
-TILE_NOTE = (
-    "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, "
-    "which read the whole row, then a PCA per column on the train rows."
-)
-
-
-def tile_features(window: tuple[int, int] | None = None) -> dict:
-    """The default feature steps with TILE as the text step, 30 components per text column or a window of widths."""
-    return {"features": DEFAULT_FEATURES.swap("text", TileText(window=window))}
-
-
 FIRST_RUN = (
     # one fit on all sampled rows
     Entrant("Causilo-1.5@2026-12-17", version="1", validation=None),
@@ -125,9 +111,13 @@ ENTRANTS = (
         version="1",
         validation=None,
         parent="Causilo-1.5@2026-12-17",
-        pipeline=tile_features(TILE_WINDOW),
+        pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
         scope="text",
-        note=f"{TILE_NOTE} The components per column follow the window of {TILE_WINDOW[0]} to {TILE_WINDOW[1]} inputs.",
+        note=(
+            "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of "
+            "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
+            "components as bring the input to 200 to 800 columns."
+        ),
     ),
 )
 
