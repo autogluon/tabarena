@@ -51,6 +51,7 @@ def certify(
     contamination_options: dict[str, Any] | None = None,
     progress: Callable[[Result], None] | None = None,
     write: bool = True,
+    pipeline: dict[str, Any] | None = None,
 ) -> Certificate:
     """Run the checks of a tier on a method and return its certificate.
 
@@ -74,6 +75,10 @@ def certify(
             (:func:`tabarena.certify.contamination.probe_release`).
         progress: Called with the result of each check as it ends.
         write: Whether the certificate is written to ``out``.
+        pipeline: Pipeline elements every run of the checks replaces, by element name, as an item stores them
+            (:func:`~tabarena.run.plan.stored_study`): the pipeline of an entrant that departs from the method's
+            own, such as feature steps that hand the model the group key. The certificate covers the method under
+            this pipeline alone and is kept apart from the method's own (:func:`~tabarena.certify.pipeline_key`).
 
     Raises:
         ValueError: An unknown tier or check name, or the contamination tier without a release.
@@ -86,7 +91,7 @@ def certify(
     if only is not None and set(only) - names:
         raise ValueError(f"{sorted(set(only) - names)} are no checks; there are {sorted(names)}.")
     folder = Path(tempfile.mkdtemp(prefix="tabarena-certify-")) if work is None else Path(work)
-    probe = Probe(method, folder, config=config, inner_folds=inner_folds, budget=budget)
+    probe = Probe(method, folder, config=config, inner_folds=inner_folds, budget=budget, pipeline=pipeline)
     if fit_budget_s is not None:
         probe = dataclasses.replace(probe, budget=dataclasses.replace(probe.budget, fit_s=fit_budget_s))
     session = Session(
@@ -115,6 +120,7 @@ def certify(
         packages=packages,
         results=[CheckResult(**dataclasses.asdict(result)) for result in results],
         observed=observed,
+        pipeline=pipeline,
         probe={
             "inner_folds": inner_folds,
             "study": probe.study(),

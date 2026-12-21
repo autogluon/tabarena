@@ -26,27 +26,13 @@ rows, the other models with the config's validation.
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
 from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 """A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
 on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
 CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
-TILE_WINDOW = (200, 800)
-"""The input widths TILE's authors found a tabular foundation model (TabPFN-3.5) to handle best: the text columns
-get as many components as bring the input into this range (``tabarena.pipeline.TileText.window``)."""
-TILE_NOTE = (
-    "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, "
-    "which read the whole row, then a PCA per column on the train rows."
-)
-
-
-def tile_features(window: tuple[int, int] | None = None) -> dict:
-    """The default feature steps with TILE as the text step, 30 components per text column or a window of widths."""
-    return {"features": DEFAULT_FEATURES.swap("text", TileText(window=window))}
-
-
 FIRST_RUN = (
     # one fit on all sampled rows
     Entrant("Causilo-1.5@2026-12-17", version="1", validation=None),
@@ -125,15 +111,15 @@ ENTRANTS = (
         version="1",
         validation=None,
         parent="Causilo-1.5@2026-12-17",
-        pipeline=tile_features(TILE_WINDOW),
+        pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
         scope="text",
-        note=f"{TILE_NOTE} The components per column follow the window of {TILE_WINDOW[0]} to {TILE_WINDOW[1]} inputs.",
+        note=(
+            "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of "
+            "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
+            "components as bring the input to 200 to 800 columns."
+        ),
     ),
-    # the group of each row as a column, for a model that reads group keys. Compared on 2026-12-21 (run group-key,
-    # complete, 0 failed): Elo +3.7 against TabPFN-3.5@2026-12-17 with overlapping intervals, lower error on 28 of
-    # the 50 datasets and higher on 22, mean change -0.4%. The maintainers kept the line as it is: the gain is
-    # within noise, since no test row's group is in train on these splits, so the key is missing at predict time.
-    # It stays a candidate, to revisit if other methods or entrants use group keys to a clearly different effect.
+    # the group of each row as a column, for a model that reads group keys
     Entrant(
         "TabPFN-3.5@2026-12-21",
         version="1",
@@ -142,10 +128,9 @@ ENTRANTS = (
         pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())},
         scope="grouped-per-sample",
         note=(
-            "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: one "
-            "categorical feature that is missing for a group the fit did not see. A departure from the rule that "
-            "a group is a role and no feature, so the method's certificate, made without the step, does not cover "
-            "`respects_groups` for this entrant."
+            "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of "
+            "the group's name, so it says which rows belong together and nothing a name says, and a group the fit "
+            "did not see has a value the fit did not see. Certified with the step (ledger certify)."
         ),
     ),
     # a faster fit
@@ -185,12 +170,6 @@ CALIBRATED_LINES = ("RandomForest@2026-12-18", "ExtraTrees@2026-12-18", "Linear@
 """The chosen entrants of the lines whose results are read with a temperature."""
 
 TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
-PROBES = ("thyroid_discordant_archive", "tunisian_fraud_detection_challenge")
-"""A binary task under ROC AUC and a regression, outside the scope of the calibration runs: an entrant's errors
-there equal its parent's when its change does nothing outside its scope."""
-GROUP_KEY_PROBES = (*PROBES, "micro_mass", "musk")
-"""Two tasks without groups and two whose groups have one label each (one of them with the rows of a group as
-context): outside the scope of the group key run, where its step writes nothing."""
 
 RUNS = (
     Run(
@@ -199,6 +178,13 @@ RUNS = (
         question="How many outer splits does each of the 193 datasets of the release keep in the core subset?",
         entrants=CORE_ROSTER,
         subset="full",
+        answer=Answer(
+            "2026-12-20",
+            "The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
+            "subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
+            "22 methods are the core roster and the first entrant of each line.",
+            evidence="The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell.",
+        ),
     ),
     Run(
         "tuning-20-configs",
@@ -218,7 +204,21 @@ RUNS = (
         entrants=tuple(
             entrant.id for entrant in ENTRANTS if entrant.scope == "calibration" and entrant.method != "Causilo-1.5"
         ),
-        probes=PROBES,
+        answer=Answer(
+            "2026-12-21",
+            "A temperature for RandomForest, ExtraTrees, Linear and RealMLP; none for XGBoost, LightGBM, CatBoost, "
+            "EBM, TabM and TabPack, which change by less than 0.15%. A decision threshold for every model. Both are "
+            "applied when results are read (the post-hoc decision of 2026-12-21), so these entrants stay candidates.",
+            evidence=(
+                "Each stored fit scored with and without the elements on all 432 splits. Mean change of the test "
+                "error with the temperature: ExtraTrees -1.63%, Linear -1.62%, RandomForest -1.52%, RealMLP -0.88%, "
+                "CatBoost and TabM -0.13%, EBM -0.08%, LightGBM -0.01%, TabPack +0.03%, XGBoost +0.04%. The "
+                "threshold changes the error on the one core dataset whose binary metric takes labels "
+                "(normalized_early_detection_utility), by -24% to -38% for every model. Elo against the parents, "
+                "all intervals overlapping: Linear +8.4, RandomForest +7.3, ExtraTrees +6.8, TabPack +4.0, EBM "
+                "+3.1, CatBoost +2.5, TabM +1.4, LightGBM +0.9, XGBoost 0."
+            ),
+        ),
     ),
     Run(
         "calibration-foundation",
@@ -228,7 +228,17 @@ RUNS = (
             "its rows to fit them?"
         ),
         entrants=("Causilo-1.5@2026-12-21",),
-        probes=PROBES,
+        answer=Answer(
+            "2026-12-21",
+            "No temperature for a foundation model. The threshold helps where a metric takes labels, so a model "
+            "without validation holds out a fifth of its rows on the tasks where a threshold can change the error "
+            "(decision_validation in the config), and the run decision-holdout fits them so.",
+            evidence=(
+                "Causilo-1.5 with a holdout of a fifth of its rows and a fit on all rows after it, on all 432 "
+                "splits: the temperature, kept on 34, changed the mean test error by +0.01%; the threshold cut it "
+                "by 31% on normalized_early_detection_utility."
+            ),
+        ),
     ),
     Run(
         "tabm-a-default",
@@ -252,7 +262,6 @@ RUNS = (
             "test error against TF-IDF as the text step?"
         ),
         entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
-        probes=PROBES,
     ),
     Run(
         "decision-holdout",
@@ -272,7 +281,16 @@ RUNS = (
             "tasks whose rows have labels of their own?"
         ),
         entrants=("TabPFN-3.5@2026-12-21",),
-        probes=GROUP_KEY_PROBES,
+        answer=Answer(
+            "2026-12-21",
+            "No clear gain: the line of TabPFN-3.5 stays as it is and the entrant stays a candidate, to revisit if "
+            "other methods or entrants read group keys to a clearly different effect. On these splits no test row's "
+            "group is in train, so the key is one the fit did not see at predict time.",
+            evidence=(
+                "Complete, no failed item. Elo +3.7 against TabPFN-3.5@2026-12-17 with overlapping intervals; lower "
+                "error on 28 of the 50 datasets and higher on 22, mean change -0.4%, median -0.1%."
+            ),
+        ),
     ),
 )
 
@@ -281,26 +299,12 @@ DECISIONS = (
         "2026-12-20",
         ("core-roster", "choose"),
         CORE_ROSTER,
-        evidence=(
-            "The 22 methods of the first full run at their default config: complete on all 3,473 splits of the "
-            "193 datasets with no imputed cell."
-        ),
         run="core-protocol-rc8",
     ),
     Decision(
         "2026-12-21",
         "post-hoc",
         CALIBRATED_LINES,
-        evidence=(
-            "Calibration and the decision rule are applied when results are read: a threshold for every model (the "
-            "config's post_hoc), a temperature for these four lines. The runs calibration-validated and "
-            "calibration-foundation fitted both in the run on the calibration scope: the mean test error over all "
-            "splits fell by 1.5% for RandomForest, 1.6% for ExtraTrees, 1.6% for Linear and 0.9% for RealMLP with "
-            "the temperature, and did not move for XGBoost, LightGBM, CatBoost, EBM, TabM, TabPack and Causilo-1.5 "
-            "(+0.01%). The threshold cut the error by 24% to 38% for every model on the one core dataset whose "
-            "binary metric takes labels (normalized_early_detection_utility), Causilo-1.5 with a holdout of a fifth "
-            "of its rows."
-        ),
         run="calibration-validated",
         post_hoc={"calibration": Temperature()},
     ),
