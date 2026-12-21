@@ -26,7 +26,7 @@ rows, the other models with the config's validation.
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
 from tabarena.pipeline import Holdout, Temperature, Threshold
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
@@ -109,6 +109,13 @@ RUNS = (
         question="How many outer splits does each of the 193 datasets of the release keep in the core subset?",
         entrants=CORE_ROSTER,
         subset="full",
+        answer=Answer(
+            "2026-12-20",
+            "The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
+            "subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
+            "22 methods are the core roster and the first entrant of each line.",
+            evidence="The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell.",
+        ),
     ),
     Run(
         "tuning-20-configs",
@@ -143,10 +150,6 @@ DECISIONS = (
         "2026-12-20",
         ("core-roster", "choose"),
         CORE_ROSTER,
-        evidence=(
-            "The 22 methods of the first full run at their default config: complete on all 3,473 splits of the "
-            "193 datasets with no imputed cell."
-        ),
         run="core-protocol-rc8",
     ),
 )

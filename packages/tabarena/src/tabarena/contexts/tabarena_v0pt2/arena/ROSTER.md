@@ -70,7 +70,7 @@ follows from it; a run without one is open.
 
 | Run | Kind | Subset | Configs | Entrants | Results under | Question | Answer | Decisions |
 |---|---|---|---|---|---|---|---|---|
-| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? | open | 2026-12-20 core-roster, choose |
+| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. (2026-12-20, maintainers) | 2026-12-20 core-roster, choose |
 | tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? | open |  |
 | calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? | open |  |
 | calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? | open |  |
@@ -94,7 +94,7 @@ The parts of the datasets an entrant can differ from its parent on.
 
 | Day | Decision | Entrants | Evidence | Run | By |
 |---|---|---|---|---|---|
-| 2026-12-20 | core-roster, choose | the 22 of the core roster | The 22 methods of the first full run at their default config: complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
+| 2026-12-20 | core-roster, choose | the 22 of the core roster | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
 
 ## Versions
 
