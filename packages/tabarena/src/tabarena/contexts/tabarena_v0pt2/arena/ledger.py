@@ -166,7 +166,8 @@ ENTRANTS = (
         note=(
             "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
             "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there. "
-            "Numerical preprocessing 6 keeps the columns with missing values."
+            "Numerical preprocessing 6 keeps the columns with missing values. A prediction batch holds at most "
+            "262,144 cells, so a fit on 700 to 1,000 columns no longer fills the card."
         ),
     ),
 )

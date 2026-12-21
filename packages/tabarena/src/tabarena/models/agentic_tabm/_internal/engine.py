@@ -417,6 +417,15 @@ class AgenticTabMImplementation:
     #: (1.3M cells); an epoch took 1.6 times less on 192,000 x 42 (8M cells), 2.6 on 169,000 x 164 and 3 on
     #: 38,000 x 2,377.
     compile_min_cells: int = 5_000_000
+    #: The cells (rows times input columns) of one batch of a prediction: the batch has at most
+    #: ``eval_cells // columns`` rows, and at most the config's ``eval_batch_size``. A prediction took about 4 KB of
+    #: GPU memory per cell of its batch (default config, piecewise-linear embeddings): the package's batch of 32,768
+    #: rows held 22 GB on 164 columns and the whole card on 700 to 1,000 columns, where the package halved the
+    #: batch after each out-of-memory error. At 262,144 cells a default fit peaked at 1 to 9 GB on 14 tables of up
+    #: to 512,000 rows and 4,312 columns (maps_router_eta_1m: 7.5 GB where it held 101 GB), with the same errors, and
+    #: fitted as fast or faster (home_credit_default_stability_1m, 709 columns: 1.5 times). A row's prediction does
+    #: not depend on the batch.
+    eval_cells: int = 1 << 18
     #: The most columns a compiled train loop takes: the compiler's time grows with the columns, 10 s on 2,377 and
     #: more than 20 minutes on 11,000 (a fit keeps 1,000 unless its config names more).
     compile_max_cols: int = 2_500
@@ -530,6 +539,7 @@ class AgenticTabMImplementation:
                 self.numerical_fallback_ = self.indices["numerical_preprocess_idx"]
                 self.indices["numerical_preprocess_idx"] = REFERENCE_NUMERICAL
                 dataset, tensors = self._dataset(x_num_val, x_cat_val, self.y_fit_["val"])
+            self.trial_params_["eval_batch_size"] = self._eval_rows(dataset)
             seed_everything(self.seed)
             self.model_ = tabm_pipeline._build_model(dataset, tensors, self.trial_params_, self.indices, self.device_)
             loss_fn = self._stage("loss_idx")
@@ -569,6 +579,13 @@ class AgenticTabMImplementation:
                 self.model_.load_state_dict(guard.best_state)
                 val_predictions = self._predict_part(dataset, tensors, "val")
             self.val_predictions_ = val_predictions
+
+    def _eval_rows(self, dataset: Dataset) -> int:
+        """The rows of one prediction batch: :attr:`eval_cells` over the input columns, within 256 and the config's
+        ``eval_batch_size``.
+        """
+        columns = max(1, dataset.n_num_features + len(dataset.cat_cardinalities))
+        return int(min(int(self.trial_params_["eval_batch_size"]), max(256, self.eval_cells // columns)))
 
     def _lost_all_inputs(self, dataset: Dataset) -> bool:
         """Whether the config's numerical preprocessing, not the reference one, left the network no input feature
