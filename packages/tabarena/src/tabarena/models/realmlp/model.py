@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
-from autogluon.tabular.models.realmlp.realmlp_model import RealMLPModel as _AutoGluonRealMLPModel
 from sklearn.impute import SimpleImputer
 
 from tabarena.models._fallbacks import HOLDOUT, MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
@@ -72,7 +71,7 @@ class RealMLPModel(AbstractTorchModel):
 
     A fit runs on all columns; the fallback steps cap them (``ag.keep_top_features``). The host memory estimate
     is pytabkit's estimate of the model's tensors; the GPU estimate, which places the folds of a bag on the card, is
-    AutoGluon's (:meth:`_estimate_gpu_memory_usage_static`).
+    AutoGluon's plus the PLR embeddings of the config (:meth:`gpu_estimate`).
 
     The time of a fit is its number of training steps: on an RTX PRO 6000 a step took about 3 ms whatever the
     batch held, so a table of 1M rows trained for most of an hour at pytabkit's batch of 256. The default
@@ -442,17 +441,82 @@ class RealMLPModel(AbstractTorchModel):
     def _get_default_stopping_metric(self):
         return self.eval_metric
 
+    #: GPU bytes per row of a batch and unit of the PLR embeddings, where a unit is one width of the second PLR
+    #: layer (``plr_hidden_2``, plus a quarter of ``plr_hidden_1``) of one numerical column in one ensemble member.
+    #: Prediction batches (the validation rows of every epoch) take :attr:`gpu_bytes_predict_row`, training batches
+    #: :attr:`gpu_bytes_train_row`. Fitted on the peaks of tuned configs (``n_ens=8``, ``plr_hidden_2`` up to 64) on
+    #: 11,000 to 512,000 rows and 42 to 11,084 columns, which held up to 71 GB where AutoGluon's estimate said at
+    #: most 11 GB (``tests/test_gpu_estimate.py`` holds the peaks).
+    gpu_bytes_predict_row: ClassVar[int] = 22
+    gpu_bytes_train_row: ClassVar[int] = 52
+    #: GPU bytes per weight of the first hidden layer, which reads the PLR embeddings of every numerical column:
+    #: the weight, its gradient and Adam's two moments in float32.
+    gpu_bytes_weight: ClassVar[int] = 16
+    #: The factor on AutoGluon's part of the estimate: its terms were calibrated at pytabkit's batch of 256, and the
+    #: default batch now grows with the rows (2,048 on 512,000 rows, where it was 3% under the peak).
+    gpu_margin: ClassVar[float] = 1.15
+
     @classmethod
     def _estimate_gpu_memory_usage_static(
         cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs
     ) -> int:
-        """AutoGluon's estimate of the peak VRAM of a RealMLP fit and its prediction.
-
-        AutoGluon's fold scheduler reads it to put no more folds of a bag on one card than fit there; without a GPU
-        estimate every fold lands on the same card. It is calibrated on TabArena and BeyondArena tasks without an
-        underestimate (a 1.65 GB base, then terms per row, per feature and per cell).
+        """The peak VRAM of a fit and its predictions (:meth:`gpu_estimate` on the shape of ``X``), which
+        AutoGluon's fold scheduler reads to put no more folds of a bag on one card than fit there.
         """
-        return _AutoGluonRealMLPModel._estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
+        levels = X.select_dtypes(include=["category", "object"]).nunique()
+        return cls.gpu_estimate(
+            rows=len(X),
+            numerical=X.shape[1] - len(levels),
+            categorical=len(levels),
+            categorical_width=int(sum(8 if n > 9 else int(n) for n in levels)),
+            hyperparameters=hyperparameters,
+        )
+
+    @classmethod
+    def gpu_estimate(
+        cls,
+        *,
+        rows: int,
+        numerical: int,
+        categorical: int,
+        categorical_width: int,
+        hyperparameters: dict | None = None,
+    ) -> int:
+        """The peak VRAM of a fit on ``rows`` train rows of a bag, with ``numerical`` numerical columns and
+        ``categorical`` categorical ones of ``categorical_width`` inputs together (a column's levels up to 9,
+        one-hot, else an embedding of 8).
+
+        AutoGluon's RealMLP estimate (a 1.65 GB base, then terms per row, per input column and per cell) covers the
+        default config. A config with an ensemble (``n_ens``) and wide PLR embeddings holds far more per batch row,
+        so the PLR term of :attr:`gpu_bytes_predict_row` and :attr:`gpu_bytes_train_row` comes on top, with the
+        batch sizes of a fit on a fold of ``rows`` rows, and the first hidden layer's weights on those embeddings
+        (:attr:`gpu_bytes_weight`). The prediction batch is at most a fifth of the rows, the validation rows of one
+        fold of five.
+        """
+        p = {
+            "n_ens": 1,
+            "plr_hidden_1": 16,
+            "plr_hidden_2": 4,
+            "hidden_sizes": "rectangular",
+            "hidden_width": 256,
+            "batch_size": "auto",
+            "predict_batch_size": "auto",
+        }
+        p.update({k: v for k, v in (hyperparameters or {}).items() if v is not None})
+        n_features = numerical + categorical
+        p = cls._hp_override_large_features(
+            hyp=cls._set_predict_batch_size(hyp=p, n_features=n_features), n_features=n_features
+        )
+        fold_rows = rows * 7 // 8  # a fold of an 8-fold bag; fewer folds fit fewer rows and a batch no larger
+        train_rows = cls._auto_batch_size(fold_rows) if p["batch_size"] == "auto" else int(p["batch_size"])
+        predict_rows = min(int(p["predict_batch_size"]), rows // 5 + 1)
+        units = int(p["n_ens"]) * numerical * (p["plr_hidden_2"] + p["plr_hidden_1"] / 4)
+        plr = units * (cls.gpu_bytes_predict_row * predict_rows + cls.gpu_bytes_train_row * train_rows)
+        first_layer = p["hidden_width"] if p["hidden_sizes"] == "rectangular" else p["hidden_sizes"][0]
+        weights = cls.gpu_bytes_weight * int(p["n_ens"]) * numerical * p["plr_hidden_2"] * int(first_layer)
+        width = numerical + categorical_width
+        autogluon = 1.65e9 + 660 * rows + 0.05e6 * width + 28 * rows * width
+        return int(cls.gpu_margin * autogluon + plr + weights)
 
     @classmethod
     def _estimate_memory_usage_static(
