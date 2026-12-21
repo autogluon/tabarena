@@ -4,20 +4,24 @@ Every item first runs the method as its config states it, on all rows and column
 memory or time (``RESOURCE_CAUSES``), the next attempt takes the model's first fallback step, and so on down the
 model's ladder, the way a practitioner who meets a table their model cannot fit tries less and less compute until
 it fits: fit the folds one after the other, then cap the hyperparameters that make a config expensive, then drop
-columns, then subsample rows. A model that fits every table never takes a step. The steps belong to the model and
-not to the dataset: the model class states them once (``fallbacks``, :attr:`MethodSettings.fallbacks`), the least
-reduction first, they are the same for every dataset, and each step engages only above a shape (a column cap
-leaves a narrower table as it is), so a table that fits keeps all of its data. The record of an attempt states the
-step it ran (``item.fallback``), and a new step is a new version of the method.
+columns, then fit one model on a holdout instead of a bag, then subsample rows. A model that fits every table never
+takes a step. The steps belong to the model and not to the dataset: the model class states them once
+(``fallbacks``, :attr:`MethodSettings.fallbacks`), the least reduction first, they are the same for every dataset,
+and each step engages only above a shape (a column cap leaves a narrower table as it is), so a table that fits keeps
+all of its data. The record of an attempt states the step it ran (``item.fallback``), and a new step is a new
+version of the method. The next attempt takes the next step whatever the exit cause of the last one, so a ladder
+orders its steps for the failures its model meets: a step for memory (sequential folds) before one for time
+(:data:`HOLDOUT`) costs an item that ran out of time one more attempt, and the reverse order costs an item that ran
+out of memory one.
 
 :func:`ladder` writes the steps as what each one adds to the step before. The reductions, in the order a ladder
 takes them: :data:`SEQUENTIAL_FOLDS` fits the folds of a bag one after the other, so one copy of the data is in
 memory instead of one per fold (the last resort for a memory estimate that is still too low, see the
 benchmark-model skill); :class:`CapsMixin` gives a model the ``caps`` and ``floors`` hyperparameters, bounds that
 lower or raise only the configs past them; :data:`MAX_COLS` is AutoGluon's ``ag.keep_top_features``, which fits a
-wider table on its columns of the highest univariate F-score; and :func:`row_cap` is a step's ``pipe.sampler`` key,
-a sample of the train rows within Data Foundry's draw that keeps whole groups and the newest rows of a temporal
-task, drawn once before the inner folds.
+wider table on its columns of the highest univariate F-score; :data:`HOLDOUT` fits one model instead of a bag; and
+:func:`row_cap` is a step's ``pipe.sampler`` key, a sample of the train rows within Data Foundry's draw that keeps
+whole groups and the newest rows of a temporal task, drawn once before the inner folds.
 """
 
 from __future__ import annotations
@@ -37,6 +41,10 @@ FLOORS = "floors"
 """The hyperparameter of lower bounds on other hyperparameters (``{"min_samples_leaf": 5}``)."""
 SEQUENTIAL_FOLDS = {"set.parallel_folds": False}
 """The config key that fits the folds of a bag one after the other, so one copy of the data is in memory at a time."""
+HOLDOUT = {"pipe.validation": {"id": "holdout", "version": 2, "params": {"fraction": 0.2}}}
+"""The config key that fits one model on four fifths of the train side, validated on the other fifth, instead of a
+bag of fold models: about a fifth of a 5-fold bag's compute, for a fit that runs out of time. The reference of the
+pipeline's ``holdout`` element, which keeps the task's groups and time as the folds do."""
 _UNSET = object()
 
 

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import math
 
-from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES, SNAPSHOT, machine_of, usd_per_hour
+from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICED, PRICES, machine_of, usd_per_hour
 
 
 def test_a_record_maps_to_its_machine_by_its_cpus_and_gpus():
     assert machine_of(16, 0) == "t2d-standard-16" and machine_of(32.0, 0.0) == "t2d-standard-32"
     assert machine_of(24, 1) == "g4-standard-48", "a GPU item states the CPUs it got, not those of the machine"
-    assert usd_per_hour(16, 0) == PRICES["t2d-standard-16"].usd_per_hour == 0.361
-    assert usd_per_hour(24, 1) == 1.614 and SNAPSHOT == "2026-12-17"
+    assert usd_per_hour(16, 0) == PRICES["t2d-standard-16"].usd_per_hour == 0.363
+    assert usd_per_hour(24, 1) == 2.166 and PRICED == "2026-12-21", "the GPU machine with its GPU"
 
 
 def test_a_record_of_no_known_machine_has_no_price():

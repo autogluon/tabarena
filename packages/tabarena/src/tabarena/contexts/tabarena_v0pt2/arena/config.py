@@ -114,9 +114,7 @@ class TabArenaV0pt2Alpha(RunConfig):
     gpu_machine = RTX_PRO_6000
     on_demand_above_s = None  # every item on spot
     worker_hours = 24.0
-    # Spot USD per hour behind the cost axis (SkyPilot's GCP catalog of 2026-12-17, mean over zones):
-    # t2d-standard-16 0.361, t2d-standard-32 0.723, g4-standard-48 with its RTX PRO 6000 1.614.
-    prices = PRICES
+    prices = PRICES  # fixed spot prices of 2026-12-21 (arena/prices.py)
 
     reference = ("XGBoost (default)",)
     anchor_elo = 1000

@@ -63,9 +63,12 @@ SET_PREFIX = "set."
 SET_KEYS = ("parallel_folds",)
 """The settings a config may change through ``set.`` keys. A fallback step fits the folds of a bag one after the
 other (``set.parallel_folds: False``), so one copy of the data is in memory at a time."""
-CONFIG_ELEMENTS = ("calibration", "decision", "sampler")
+CONFIG_ELEMENTS = ("calibration", "decision", "sampler", "validation")
 """The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps. A fallback step sets
-the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference)."""
+the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference), or the validation to fit
+one model instead of a bag (``pipe.validation``: a ``holdout`` reference). A run that states the validation of a
+method replaces the method's own, a fallback step's included: the step reaches a method whose run validates it as
+the method does (``AS_METHOD``)."""
 LIMITS = ("max_rows", "max_features", "max_cells", "max_classes")
 
 
@@ -376,6 +379,8 @@ def largest_fit_rows(rows: int, pipeline: Pipeline, *, can_refit: bool) -> int:
     of the splitter (:attr:`n_folds` of a splitter, or the fraction of a holdout).
     """
     validation, final = pipeline.validation, pipeline.final
+    if hasattr(validation, "splitter"):  # a splitter that depends on the rows (``HoldoutAbove``)
+        validation = validation.splitter(rows)
     if type(validation).__name__ == "NoValidation" or type(final).__name__ == "Refit":
         return rows
     if type(final).__name__ == "Auto" and can_refit and type(validation).__name__ == "Holdout":

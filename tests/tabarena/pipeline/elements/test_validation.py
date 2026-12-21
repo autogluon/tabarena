@@ -13,6 +13,7 @@ from tabarena.pipeline import (
     DefaultValidation,
     Fold,
     Holdout,
+    HoldoutAbove,
     InnerSplits,
     KFold,
     ModelOOF,
@@ -285,6 +286,19 @@ def test_kfold_holdout_model_oof_and_no_validation():
     assert ModelOOF()(iid, seed=1).kind == "model_oof"
     assert ModelOOF()(grouped, seed=1).kind == "kfold"
     check_inner_splits(ModelOOF()(iid, seed=1), iid)
+
+
+@pytest.mark.parametrize("regime", [{}, {"groups": 50}, {"time": "numeric"}])
+def test_holdout_above_validates_on_folds_up_to_its_rows_and_on_one_holdout_above(regime):
+    rule = HoldoutAbove(rows=1000, fraction=0.2, folds=5)
+    small, large = toy_train(1000, **regime), toy_train(1001, **regime)
+    assert _same(rule(small, seed=1), DefaultValidation(folds=5)(small, seed=1))
+    assert _same(rule(large, seed=1), Holdout(fraction=0.2)(large, seed=1))
+    assert rule(large, seed=1).n_folds == 1
+    check_inner_splits(rule(large, seed=1), large)
+    # the tiny rule of the default folds holds below the rows
+    tiny = rule(toy_train(300), seed=1)
+    assert (tiny.n_folds, tiny.repeats) == (5, 5)
 
 
 def test_stop_rows_come_from_the_fit_side():

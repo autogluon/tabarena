@@ -133,6 +133,16 @@ ENTRANTS = (
             "did not see has a value the fit did not see. Certified with the step (ledger certify)."
         ),
     ),
+    # a faster fit
+    Entrant(
+        "RealMLP@2026-12-21b",
+        version="4",
+        parent="RealMLP@2026-12-18",
+        note=(
+            "The default batch grows with the rows and the learning rate with it, and Adam runs fused on the GPU: "
+            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000."
+        ),
+    ),
 )
 
 CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)

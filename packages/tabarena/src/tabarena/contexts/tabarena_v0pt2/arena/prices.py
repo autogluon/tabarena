@@ -1,10 +1,12 @@
 """What an hour of the machines of TabArena-v0.2 costs, for the cost of an entry.
 
-The prices are a snapshot: the spot price in USD per hour of each machine type, as the mean over every zone that
-offers it in SkyPilot's catalog of Google Cloud (``~/.sky/catalogs/v8/gcp/vms.csv``, column ``SpotPrice``) of
-2026-12-17. A price of the GPU machine includes its GPU. The on-demand mean of the same catalog is kept next to
-it for reference. A cost is the seconds of a record times the price of its machine; it is a rough comparison
-of the methods, not what a run was billed.
+The prices are fixed: the spot price in USD per hour of each machine type, computed once on 2026-12-21 as the mean
+over the two weeks from 2026-12-07 to 2026-12-20 and over every zone that offers the type, from the versions of
+SkyPilot's catalog of Google Cloud (``catalogs/v8/gcp/vms.csv`` of github.com/skypilot-org/skypilot-catalog,
+column ``SpotPrice``) in force on each day. The catalog prices a GPU machine and its GPU in two rows (the machine
+type, and the accelerator by zone); the price of the GPU machine here is their sum per zone, so it includes its
+GPU. The on-demand mean of the same catalog is kept next to it for reference. A cost is the seconds of a record
+times the price of its machine; it is a rough comparison of the methods, not what a run was billed.
 
 A record names no machine type, so its machine is read from the CPUs and GPUs it states (:func:`machine_of`).
 A record that matches no machine of the table has no cost.
@@ -15,9 +17,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SNAPSHOT = "2026-12-17"
-"""The date of the catalog the prices are from."""
-SOURCE = "SkyPilot catalog of Google Cloud (~/.sky/catalogs/v8/gcp/vms.csv), mean SpotPrice over every zone"
+PRICED = "2026-12-21"
+"""The day the prices were computed. They stay as they are until a decision prices the machines again."""
+PRICED_OVER = ("2026-12-07", "2026-12-20")
+"""The days whose catalog prices the mean is over."""
+SOURCE = "SkyPilot catalog of Google Cloud (catalogs/v8/gcp/vms.csv), mean SpotPrice over every zone and day"
 """Where the prices are from."""
 
 
@@ -28,7 +32,7 @@ class MachinePrice:
     machine: str
     """The machine type of Google Cloud."""
     usd_per_hour: float
-    """The spot price, the mean over the zones that offer the type."""
+    """The spot price, the mean over the zones that offer the type and the days of :data:`PRICED_OVER`."""
     on_demand_usd_per_hour: float
     """The on-demand price, the mean over the same zones; for reference."""
     zones: int
@@ -38,9 +42,10 @@ class MachinePrice:
 PRICES: dict[str, MachinePrice] = {
     price.machine: price
     for price in (
-        MachinePrice("t2d-standard-16", 0.361, 0.813, zones=118, regions=39),
-        MachinePrice("t2d-standard-32", 0.723, 1.625, zones=118, regions=39),
-        MachinePrice("g4-standard-48", 1.614, 3.887, zones=47, regions=23),  # 1 RTX PRO 6000
+        MachinePrice("t2d-standard-16", 0.363, 0.813, zones=118, regions=39),
+        MachinePrice("t2d-standard-32", 0.725, 1.625, zones=118, regions=39),
+        # the machine plus its RTX PRO 6000
+        MachinePrice("g4-standard-48", 2.166, 5.147, zones=48, regions=24),
     )
 }
 """The machines of the run, by type."""

@@ -58,6 +58,7 @@ of its own on the datasets of the scope, and its parent's on the others.
 | TabM-A | TabM-A@2026-12-21 | 2 (2026-12-21) | candidate |  | every dataset |  | TabM split into stages with agent-written candidate modules per stage; the line that is tuned. |
 | Causilo-1.5 | Causilo-1.5@2026-12-21b | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | text | features: with text TileText(cells=TileCells(llm='llama-3.1-8b'), n_components=30, window=(200, 800)); on the scope text | TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many components as bring the input to 200 to 800 columns. |
 | TabPFN-3.5 | TabPFN-3.5@2026-12-21 | 1 (2026-12-17) | candidate | TabPFN-3.5@2026-12-17 | grouped-per-sample | features: with group_key GroupKey(); on the scope grouped-per-sample | The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of the group's name, so it says which rows belong together and nothing a name says, and a group the fit did not see has a value the fit did not see. Certified with the step (ledger certify). |
+| RealMLP | RealMLP@2026-12-21b | 4 (2026-12-21) | candidate | RealMLP@2026-12-18 | every dataset | version 4 in place of 3 | The default batch grows with the rows and the learning rate with it, and Adam runs fused on the GPU: twice as fast from 76,800 train rows, 3 to 4 times from 150,000. |
 
 ## Core roster
 
@@ -142,6 +143,7 @@ Every version of a method of the ledger, with the entrant that runs it.
 | RealMLP | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | RealMLP | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, at most 50,000 then 25,000 columns, then a row sample. |
 | RealMLP | 3 | 2026-12-18 | RealMLP@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| RealMLP | 4 | 2026-12-21 | RealMLP@2026-12-21b | Wrapper: the default batch grows with the rows (256 below 76,800 train rows, doubled while an epoch keeps 150 steps, at most 4,096) and the learning rate with the batch; pytabkit's Adam runs fused on the GPU. |
 | LightGBM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | LightGBM | 2 | 2026-12-20 | LightGBM@2026-12-21 | fallback steps: column cap 50,000, then 25,000 columns and a row cap (as CatBoost) |
 | CatBoost | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
