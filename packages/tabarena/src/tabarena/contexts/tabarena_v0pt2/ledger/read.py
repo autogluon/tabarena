@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 import pandas as pd
 
 from tabarena.contexts.tabarena_v0pt2.ledger.model import LedgerError
@@ -27,8 +26,6 @@ if TYPE_CHECKING:
     from tabarena.contexts.tabarena_v0pt2.subsets import Subset
     from tabarena.store import ResultStore
 
-PROBE_RTOL = 1e-9
-"""How far the error of an entrant on a probe split may be from its parent's, relative to it, and count as equal."""
 ITEM = ["dataset", "repeat", "fold", "config"]
 VIEW_COLUMNS = ("entrant", "state", "parent", "scope", "stored", "results", "entry", "elo", "against_chosen", "why")
 """The columns of :meth:`Reader.line_view`."""
@@ -243,10 +240,10 @@ class Reader:
         """Why the results of an entrant with a scope are not read as one with its parent's, one sentence each.
 
         Outside its scope an entrant has no results, and its parent's stand in. That holds when the two are the
-        same code and the entrant's change does nothing outside the scope. The first is the method version. The
-        second is measured: the run of the entrant is also on probe datasets outside the scope, and the
-        entrant's errors there equal its parent's (to :data:`PROBE_RTOL`). An entrant that fails either is
-        held against its parent on its scope alone, or runs on every dataset without a scope.
+        same code and the entrant's change does nothing outside the scope. The first is the method version,
+        checked here. The second is a property of the pipeline elements the entrant replaces, each tested to
+        leave a task outside the scope of its effect as it is. An entrant that runs another version than its
+        parent is held against its parent on its scope alone, or runs on every dataset without a scope.
 
         An entrant without a scope has no fault, and neither has one whose parent has one of its own.
         """
@@ -262,28 +259,7 @@ class Reader:
                 f"It runs version {found.version} of {found.method} and its parent version {parent.version}, so "
                 "outside its scope its results are not its parent's."
             ]
-        run = next((run for run in self.ledger.runs if entrant in run.entrants), None)
-        own = set(self.own_datasets(entrant))
-        probes = tuple(name for name in (run.probes if run else ()) if name in self.datasets() and name not in own)
-        if not probes:
-            return ["Its run names no probe dataset outside its scope, so nothing shows that it changes nothing there."]
-        if self._own_state(entrant, probes).state == "incomplete":
-            return [f"Its run has not finished on its probe datasets {list(probes)}."]
-        at = ["method", "dataset", "fold"]
-        mine = self._own_entries(entrant, probes).set_index(at).metric_error.astype(float)
-        theirs = self._combined(parent.id, probes).set_index(at).metric_error.astype(float)
-        both = pd.concat([mine.rename("entrant"), theirs.rename("parent")], axis=1, join="inner")
-        apart = both[~np.isclose(both.entrant, both.parent, rtol=PROBE_RTOL, atol=0.0, equal_nan=True)]
-        if len(both) < len(mine):
-            faults.append(f"Its parent has no entry on {len(mine) - len(both):,} of its probe entries.")
-        if len(apart):
-            (entry, dataset, fold), row = apart.index[0], apart.iloc[0]
-            faults.append(
-                f"On {len(apart):,} of {len(both):,} probe entries outside its scope its error is not its "
-                f"parent's, the first {entry} on {dataset} split {fold}: {row.entrant:.6g} against "
-                f"{row.parent:.6g}. Its change reaches past its scope."
-            )
-        return faults
+        return []
 
     def record_versions(self, entrant: str) -> dict[str, int]:
         """The method versions the records of an entrant's own planned items state, each with its count."""

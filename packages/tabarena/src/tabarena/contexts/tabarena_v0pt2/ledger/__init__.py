@@ -8,11 +8,12 @@ Three kinds of entries:
   entrant made from another names it as its parent, and the entrants that share a root are a line. An entrant
   that differs from its parent on a part of the datasets states that part as its scope
   (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.scopes`) and runs there alone.
-- A run is work under the protocol: entrants on a subset, with the question it answers.
+- A run is work under the protocol: entrants on a subset, with the question it asks and, once the maintainers
+  have read its results, its answer: what was found and what follows from it.
 - A decision is a maintainer's call: which entrants are admitted, which one is the row of its line on the
   leaderboard, how many configs it has there, and which entrants the core split counts are computed from.
 
-Only decisions are written down. What was measured is read from the result store::
+Only what someone decided is written down: entrants, runs with their answers, and decisions. What was measured is read from the result store::
 
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger status --store <bucket folder>
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger leaderboard --store <bucket folder> [--subsets]
@@ -44,9 +45,11 @@ How the three things an arena grows by go through the ledger:
 - A new model, or a new version of one: an entrant, a run of it on the core subset, and, once it is complete with
   no imputed cell, a decision. It does not join the core roster.
 - A model with another pipeline, on every dataset or on a part of them: an entrant with its parent, the
-  elements it replaces and, for a part, its scope. Its run is on the core splits of the scope and on a few probe
-  datasets outside it, and ``compare`` reads it as its own results inside the scope and its parent's outside.
-- A study of several models: one run with an entrant per model. Each model is decided on its own.
+  elements it replaces and, for a part, its scope. Its run is on the core splits of the scope, and ``compare``
+  reads it as its own results inside the scope and its parent's outside. That its change does nothing outside
+  the scope is a property of its pipeline elements, tested with each element.
+- A study of several models: one run with an entrant per model. Its answer says what was found for each model,
+  and each model is decided on its own.
 
 The entrant with the highest Elo of its line is the recommendation, and a maintainer decides every time.
 """
@@ -54,6 +57,7 @@ The entrant with the highest Elo of its line is the recommendation, and a mainta
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.ledger.model import (
+    Answer,
     Decision,
     Entrant,
     Ledger,
@@ -64,6 +68,7 @@ from tabarena.contexts.tabarena_v0pt2.ledger.model import (
 )
 
 __all__ = [
+    "Answer",
     "Decision",
     "Entrant",
     "Ledger",
