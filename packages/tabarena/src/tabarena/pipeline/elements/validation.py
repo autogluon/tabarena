@@ -192,6 +192,10 @@ class Holdout:
     groups on grouped ones, stratified rows otherwise, with the rows of a validated entity out of the fit side as
     in the default folds. Rare classes follow the default rule, and as in the default no gap is left between the
     fit rows and the validated ones.
+
+    Whole time values and whole groups come before the fraction. Where the newest time value alone holds more
+    than ``fraction`` of the rows, its rows are the validation side; where no whole group fits into the fraction,
+    the smallest group is.
     """
 
     fraction: float
@@ -202,9 +206,12 @@ class Holdout:
         cols, n = train.info.column_roles, len(train.y)
         lone = rare_class_rows(train)
         if cols.time is not None:
-            windows = forward_windows(
-                train, n=1, test_fraction=self.fraction, gap=None, keep_apart=cols.entity, drop=lone
-            )
+            try:
+                windows = forward_windows(
+                    train, n=1, test_fraction=self.fraction, gap=None, keep_apart=cols.entity, drop=lone
+                )
+            except NoFitRowsError:
+                windows = _newest_time_value(train, keep_apart=cols.entity, drop=lone)
             return dataclasses.replace(windows, n_folds=1, kind="holdout")
         usable, rows = _split_rows(n, None, lone)
         keys = _whole_keys(train)
@@ -215,9 +222,49 @@ class Holdout:
             seed=seed,
             stratify=train.info.problem_type != "regression",
         )
+        if keys is not None:
+            picked = _whole_or_smallest(_codes(keys.iloc[rows]), picked)
         folds = _folds_around(usable, [rows[picked]], train)
         splits = InnerSplits(folds, n_folds=1, n_rows=n, kind="holdout", dropped=_none_if_empty(lone))
         return _entities_kept_apart(splits, train, cols.entity)
+
+
+def _newest_time_value(train: TrainData, *, keep_apart: str | None, drop: np.ndarray | None) -> InnerSplits:
+    """One forward window whose validation side is the rows of the newest time value, whatever their share.
+
+    Raises:
+        NoFitRowsError: No row is older than the newest time value, or none is left once the groups, units and
+            entities of the validated rows are out of the fit side.
+    """
+    axis = _TimeAxis.of(train, None, drop)
+    validate = axis.rows[axis.value_of_row == len(axis.counts) - 1]
+    fit = np.zeros(len(train.y), dtype=bool)
+    if len(validate):
+        older, _ = axis.gap_bounds(validate, None)
+        fit = axis.usable & (axis.code >= 0) & (axis.code < older)
+        fit = _keys_apart(fit, validate, train)
+    fit = _entities_apart(fit, validate, train, keep_apart)
+    if not len(fit):
+        raise NoFitRowsError("The rows give no holdout in time: no row to fit on is older than the newest time value.")
+    return InnerSplits(
+        (Fold(fit, validate),), n_folds=1, n_rows=len(train.y), kind="forward", dropped=_none_if_empty(drop)
+    )
+
+
+def _whole_or_smallest(keys: np.ndarray, picked: np.ndarray) -> np.ndarray:
+    """``picked`` when it holds whole keys only, else the positions of the smallest key (the first of that size).
+
+    Raises:
+        NoFitRowsError: The rows have one key, so a validation side of whole keys leaves no row to fit on.
+    """
+    inside = np.zeros(len(keys), dtype=bool)
+    inside[picked] = True
+    sizes = np.bincount(keys)
+    if (np.bincount(keys[inside], minlength=len(sizes)) == sizes)[keys[inside]].all():
+        return picked
+    if len(sizes) < 2:
+        raise NoFitRowsError("The rows give no holdout of whole groups: they are one group.")
+    return np.flatnonzero(keys == int(np.argmin(sizes)))
 
 
 @element("no_validation", version=1)
