@@ -26,7 +26,7 @@ rows, the other models with the config's validation.
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
 from tabarena.pipeline import Holdout, Temperature, Threshold
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
@@ -113,9 +113,6 @@ CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
 its own, and every count is then computed again."""
 
 TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
-PROBES = ("thyroid_discordant_archive", "tunisian_fraud_detection_challenge")
-"""A binary task under ROC AUC and a regression, outside the scope of the calibration runs: an entrant's errors
-there equal its parent's when its change does nothing outside its scope."""
 
 RUNS = (
     Run(
@@ -124,6 +121,13 @@ RUNS = (
         question="How many outer splits does each of the 193 datasets of the release keep in the core subset?",
         entrants=CORE_ROSTER,
         subset="full",
+        answer=Answer(
+            "2026-12-20",
+            "The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
+            "subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
+            "22 methods are the core roster and the first entrant of each line.",
+            evidence="The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell.",
+        ),
     ),
     Run(
         "tuning-20-configs",
@@ -141,7 +145,6 @@ RUNS = (
             "methods that validate?"
         ),
         entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.pipeline and entrant.method != "Causilo-1.5"),
-        probes=PROBES,
     ),
     Run(
         "calibration-foundation",
@@ -151,7 +154,6 @@ RUNS = (
             "its rows to fit them?"
         ),
         entrants=("Causilo-1.5@2026-12-21",),
-        probes=PROBES,
     ),
     Run(
         "tabm-a-default",
@@ -174,10 +176,6 @@ DECISIONS = (
         "2026-12-20",
         ("core-roster", "choose"),
         CORE_ROSTER,
-        evidence=(
-            "The 22 methods of the first full run at their default config: complete on all 3,473 splits of the "
-            "193 datasets with no imputed cell."
-        ),
         run="core-protocol-rc8",
     ),
 )
