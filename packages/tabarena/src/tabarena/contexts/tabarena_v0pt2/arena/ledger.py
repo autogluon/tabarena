@@ -27,13 +27,12 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
-from tabarena.pipeline import Holdout, Temperature, Threshold
+from tabarena.pipeline import DEFAULT_FEATURES, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 """A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
 on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
 CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
-
 FIRST_RUN = (
     # one fit on all sampled rows
     Entrant("Causilo-1.5@2026-12-17", version="1", validation=None),
@@ -105,6 +104,21 @@ ENTRANTS = (
         version="2",
         note="TabM split into stages with agent-written candidate modules per stage; the line that is tuned.",
     ),
+    # TILE as the text step, on the tasks with a text column: one foundation model first, with the window of
+    # widths TILE states for one, to see whether the step helps at all before other methods run with it
+    Entrant(
+        "Causilo-1.5@2026-12-21b",
+        version="1",
+        validation=None,
+        parent="Causilo-1.5@2026-12-17",
+        pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
+        scope="text",
+        note=(
+            "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of "
+            "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
+            "components as bring the input to 200 to 800 columns."
+        ),
+    ),
 )
 
 CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
@@ -144,7 +158,9 @@ RUNS = (
             "Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the "
             "methods that validate?"
         ),
-        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.pipeline and entrant.method != "Causilo-1.5"),
+        entrants=tuple(
+            entrant.id for entrant in ENTRANTS if entrant.scope == "calibration" and entrant.method != "Causilo-1.5"
+        ),
     ),
     Run(
         "calibration-foundation",
@@ -168,6 +184,15 @@ RUNS = (
         entrants=("TabM-A@2026-12-21",),
         subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
         configs=5,
+    ),
+    Run(
+        "text-tile",
+        kind="study",
+        question=(
+            "Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the "
+            "test error against TF-IDF as the text step?"
+        ),
+        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
     ),
 )
 

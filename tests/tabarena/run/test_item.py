@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import hashlib
 import json
 import os
 import pickle
@@ -18,6 +19,7 @@ from data_foundry.task import Predictions
 
 import tabarena.run.item as item_module
 from tabarena.method import MethodEntry, explain_item, register_method, settings_of
+from tabarena.method.weights import HubWeights
 from tabarena.pipeline import (
     DEFAULT_FEATURES,
     SAMPLE_BOUND,
@@ -26,6 +28,7 @@ from tabarena.pipeline import (
     FeatureStep,
     FeatureSteps,
     Holdout,
+    RowEncoder,
     StratifiedSubsample,
     ValueBounds,
     build_split_entries,
@@ -45,6 +48,7 @@ from tabarena.run import (
     ag_pooled,
     build_features,
     features_lacking,
+    fetch_encoder_weights,
     item_status,
     labels_hash,
     mirror_lacks,
@@ -699,6 +703,92 @@ def test_a_split_on_which_the_type_step_drops_the_columns_of_the_group_context_g
         assert record.status == "ok", record.failure
         used.append(record.timing.feature_cache.get("group_context"))
     assert used == [None, "hit"]
+
+
+_ENCODED_ROWS: list[int] = []
+_ENCODED_OFFLINE: list[str | None] = []
+
+
+@element("test_row_sum", version=1)
+@dataclass(frozen=True)
+class _RowSum(RowEncoder):
+    """Per row the sum of every feature, twice: stands in for a model that reads the whole row."""
+
+    def reads(self, info):
+        return list(info.features)
+
+    def weights(self):
+        return (HubWeights("toy/reader", "a" * 40, refs=()),)
+
+    def encode(self, X, columns):
+        _ENCODED_ROWS.append(len(X))
+        _ENCODED_OFFLINE.append(os.environ.get("HF_HUB_OFFLINE"))
+        time.sleep(0.2)
+        total = X.select_dtypes("number").sum(axis=1).to_numpy()
+        return {c: np.stack([total, -total], axis=1).astype(np.float16) for c in columns}
+
+
+@element("test_from_cells", version=1)
+@dataclass(frozen=True)
+class _FromCells(FeatureStep):
+    """Replaces column ``a`` by its cells, centred on the train rows."""
+
+    scope: ClassVar = "split"
+    cached: ClassVar = True
+
+    def encoder(self):
+        return _RowSum()
+
+    def consumes(self, info):
+        return ["a"]
+
+    def width(self, info):
+        return 2
+
+    def fit(self, X, info, y=None, cells=None):
+        return cells["a"].astype(np.float64).mean(axis=0)
+
+    def transform(self, X, state=None, cells=None):
+        return pd.DataFrame(cells["a"] - state, index=X.index, columns=["a.0", "a.1"])
+
+
+def test_the_cells_of_a_row_encoder_are_built_once_per_dataset_and_no_run_reads_them(tmp_path, monkeypatch):
+    _value_toy("CellsToy", FeatureSteps((("enc", _FromCells()),)))
+    task, mirror, cells = toy_task(tmp_path, n=120), tmp_path / "mirror", tmp_path / "cells"
+    items = tuple(toy_item(task, method="CellsToy", fold=fold) for fold in (0, 1))
+    batch = WorkBatch(items=items, release="none", lock_hash="", code_sha="")
+    declared = _RowSum().weights()[0]
+
+    def fetch(repo, *, repo_type, revision, allow_patterns, cache_dir):  # the Hub, for a repository of one file
+        fetched.append((repo, revision))
+        snapshot = declared.snapshot(cache_dir)
+        snapshot.mkdir(parents=True)
+        (snapshot / "config.json").write_text("{}")
+
+    fetched: list[tuple[str, str]] = []
+    mock_sha = hashlib.sha256(b"{}").hexdigest()
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fetch)
+    _ENCODED_ROWS.clear()
+    _ENCODED_OFFLINE.clear()
+    written = build_features(batch, mirror, cells=cells)
+    assert _ENCODED_ROWS == [120], "every row of the dataset once, for both splits"
+    # the commit the encoder declares is fetched into the mirror once, and the encoder reads it with the Hub offline
+    files = {"config.json": mock_sha}
+    assert fetched == [("toy/reader", "a" * 40)] and declared.fetched(mirror / "hub") == files
+    assert _ENCODED_OFFLINE == ["1"] and fetch_encoder_weights(batch, mirror) == {f"toy/reader@{'a' * 40}": files}
+    assert fetched == [("toy/reader", "a" * 40)], "a mirror that holds the commit asks the Hub for nothing"
+    assert len(written) == 2 and all(name.endswith(".parquet") for name in written)
+    assert list(cells.rglob("cells.json")) and not list(mirror.rglob("*.npy"))
+    assert features_lacking(batch, mirror) == []
+    for item in items:  # a run reads the entry of its split: it has no cells, and the encoder is never called
+        env = RunEnv(out=tmp_path / "out", mirror=mirror, feature_cache_mode="require")
+        record = run_item(item, env=env)
+        assert record.status == "ok", record.failure
+        assert record.timing.feature_cache == {"enc": "hit"} and record.timing.cached_fit_s > 0
+    assert _ENCODED_ROWS == [120]
+    # without a folder for cells the encoder runs on the rows of each split: its train rows, then its test rows
+    other = tmp_path / "other"
+    assert len(build_features(batch, other)) == 2 and len(_ENCODED_ROWS) == 5 and sum(_ENCODED_ROWS[1:]) == 240
 
 
 def test_a_step_reads_first_what_no_step_before_it_reads(tmp_path):

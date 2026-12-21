@@ -115,6 +115,8 @@ class Launch:
     """CPUs per worker as the backend counts them: virtual CPUs, so 16 are the 8 physical cores of the CPU track."""
     memory_gb: int = 64
     gpus: int = 0
+    disk_gb: int | None = None
+    """SkyPilot: the size of a machine's disk; the size SkyPilot gives a machine when ``None``."""
     hours: float = 24.0
     """The backend's limit on a worker's job; the deadlines of an item are the launcher's."""
     preemptible: bool = True
@@ -239,6 +241,8 @@ def render_skypilot(launch: Launch) -> str:
         resources["instance_type"] = launch.instance_type
     else:
         resources.update(cpus=f"{launch.cpus}+", memory=f"{launch.memory_gb}+")
+    if launch.disk_gb is not None:
+        resources["disk_size"] = launch.disk_gb
     task = {
         "name": launch.name,
         "resources": resources,

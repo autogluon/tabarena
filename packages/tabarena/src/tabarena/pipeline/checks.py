@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from tabarena.pipeline.elements.features import TIME_KEY, UNIT_KEY, FeatureStep, FeatureSteps, _view
+from tabarena.pipeline.elements.features import TIME_KEY, UNIT_KEY, FeatureStep, FeatureSteps, _view, cells_of
 from tabarena.pipeline.elements.validation import (
     GAP_DROPPED,
     DefaultValidation,
@@ -136,7 +136,11 @@ def check_validation_splitter(splitter: ValidationSplitter, cases: Iterable[Trai
 
 
 def check_feature_step(step: FeatureStep, cases: Iterable[TrainData]) -> None:
-    """Named columns exist, the scope holds, the index is kept, odd values do not raise, the state grows as declared."""
+    """Named columns exist, the scope holds, the index is kept, odd values do not raise, the state grows as declared.
+
+    A step with a row encoder is given the cells of the rows it is tried on, as a run gives them: the encoder's
+    output for the rows as the task ships them, with the step's columns as the step is handed them.
+    """
     ran = False
     for train in cases:
         named = step.consumes(train.info)
@@ -145,17 +149,24 @@ def check_feature_step(step: FeatureStep, cases: Iterable[TrainData]) -> None:
         if not columns or step.scope == "fold":
             continue
         ran = True
-        X, n = _view(step, train.X[columns], train), len(train.X)
-        state = step.fit(X, train.info)
-        out = step.transform(X, state)
+        X, n, info = _view(step, train.X[columns], train), len(train.X), train.info
+
+        def fit(frame: pd.DataFrame, train: Any = train) -> object:
+            return step.fit(frame, train.info, **cells_of(step, frame, train.X, train.info))
+
+        def transform(frame: pd.DataFrame, state: object, train: Any = train) -> pd.DataFrame:
+            return step.transform(frame, state, **cells_of(step, frame, train.X, train.info))
+
+        state = fit(X)
+        out = transform(X, state)
         assert out.index.equals(X.index), "the output is on the index of the input"
         assert not {UNIT_KEY, TIME_KEY} & set(train.X.columns), "a task column has a reserved name"
-        _seeded(lambda X=X, info=train.info: step.transform(X, step.fit(X, info)), "the step")
+        _seeded(lambda X=X, fit=fit, transform=transform: transform(X, fit(X)), "the step")
         half, shared = np.arange(n // 2), np.arange(n // 4, n // 2)
         if step.scope in ("value", "row"):
-            first = step.transform(X.iloc[half], step.fit(X.iloc[half], train.info))
+            first = step.transform(X.iloc[half], step.fit(X.iloc[half], info))
             other = np.arange(n // 4, n)
-            second = step.transform(X.iloc[other], step.fit(X.iloc[other], train.info))
+            second = step.transform(X.iloc[other], step.fit(X.iloc[other], info))
             assert _same(first.iloc[shared], second.loc[first.index[shared]]), (
                 f"a {step.scope} step gives a row the same output whatever other rows it is built on"
             )
@@ -165,16 +176,23 @@ def check_feature_step(step: FeatureStep, cases: Iterable[TrainData]) -> None:
             alone = step.transform(X.loc[inside], state)
             assert _same(alone, out.loc[inside]), "a step that reads unit rows does not change with other units"
         else:
-            assert _same(step.transform(X.iloc[shared], state), out.iloc[shared]), "a split step transforms row by row"
-            one = step.transform(X.iloc[[n // 3]], state)
+            assert _same(transform(X.iloc[shared], state), out.iloc[shared]), "a split step transforms row by row"
+            one = transform(X.iloc[[n // 3]], state)
             assert _same(one, out.iloc[[n // 3]]), "a split step transforms row by row"
-        odd = step.transform(_odd_values(X), state)
+        odd = transform(_odd_values(X), state)
         assert len(odd) == len(X), "unseen categories, missing values and empty strings give a row each"
         if step.state_growth == "none" and step.scope == "split":
-            small = len(pickle.dumps(step.fit(X.iloc[half], train.info)))
+            small = len(pickle.dumps(fit(X.iloc[half])))
             assert len(pickle.dumps(state)) <= 1.2 * small + 1024, (
                 "the state grows with the rows, against its declaration"
             )
+        encoder = step.encoder()
+        if encoder is not None:
+            read = [c for c in encoder.reads(info) if c in train.X.columns]
+            first = encoder.encode(train.X.iloc[half][read], columns)
+            second = encoder.encode(train.X.iloc[shared][read], columns)
+            near = (np.allclose(first[c][shared], second[c], rtol=1e-2, atol=1e-2) for c in columns)
+            assert all(near), "a row encoder gives a row the same output whatever other rows it is given with"
     assert ran, "no case has a column the step consumes"
 
 

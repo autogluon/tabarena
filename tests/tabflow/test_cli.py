@@ -198,7 +198,7 @@ def test_features_computes_the_entries_of_a_batch_in_its_mirror_and_publishes_th
     batch = flow.batch(flow.item(method="FlowToy"))
     RunStore.open(store).save_batch(batch)
 
-    def build(planned, into, say=None):
+    def build(planned, into, say=None, cells=None):
         seen.update(items=planned.items, mirror=into)
         say("toy r0_f0: split steps")
         return ["slow@1-abc/toy/k/r0_f0-ff.parquet", "slow@1-abc/toy/k/r0_f1-ee-0123456789ab.unused"]
@@ -243,7 +243,7 @@ def test_a_machine_keeps_the_entries_it_computes_and_collect_brings_them_home(fl
     computed = []
 
     def build(preempted_after: int | None = None):
-        def run(planned, into, say=None):
+        def run(planned, into, say=None, cells=None):
             written = []
             for number, entry in enumerate(entries):
                 say(f"toy split {number}")
@@ -289,6 +289,53 @@ def test_a_machine_keeps_the_entries_it_computes_and_collect_brings_them_home(fl
     monkeypatch.setattr("tabarena.run.build_features", build())
     assert features("alone") == 0  # without --keep nothing reads or writes the store's entries
     assert computed[-1] == entries and len(list((store / "features").rglob("*.parquet"))) == 2
+
+
+def test_features_keeps_the_cells_of_row_encoders_outside_the_mirror_and_in_the_run_store(flow, monkeypatch, capsys):
+    """A row encoder's output is built once per dataset: next to the mirror, kept in the store, never shipped."""
+    store, mirror, launch = flow.tmp / "run", flow.tmp / "mirror", flow.tmp / "launch"
+    item = flow.item(method="FlowToy")
+    RunStore.open(store).save_batch(flow.batch(item))
+    array, about, seen = "enc@1-abc/toy/fp/cells-note/0000000000.npy", "enc@1-abc/toy/fp/block-0000000000.json", []
+
+    def build(planned, into, say=None, cells=None):
+        seen.append([item.task.name for item in planned.items])
+        for name in (array, about, f"{array}.part", "enc@1-abc/toy/fp/cells.json.part"):
+            (cells / name).parent.mkdir(parents=True, exist_ok=True)
+            (cells / name).write_bytes(b"cells")
+        say("toy r0_f0: split steps")
+        return []
+
+    monkeypatch.setattr("tabarena.run.build_features", build)
+    features = ["features", "--store", str(store), "--mirror", str(mirror)]
+    assert main([*features, "--cells", str(mirror / "cells")]) == 2
+    assert "outside the mirror" in capsys.readouterr().err
+    assert main([*features, "--dataset", "no_such_task"]) == 2 and "has no item on" in capsys.readouterr().err
+    only = ["--dataset", item.task.name]  # a machine that is given tasks computes those of the batch and no other
+    assert main([*features, "--cells", str(flow.tmp / "first"), "--keep", *only]) == 0 and seen == [[item.task.name]]
+    kept = sorted(p.relative_to(store / "cells").as_posix() for p in (store / "cells").rglob("*") if p.is_file())
+    assert kept == [about, array], "what is still being written stays on the machine"
+    assert not list(mirror.rglob("*.npy"))
+
+    monkeypatch.setattr("tabarena.run.build_features", lambda *a, **k: pytest.fail("collect computes nothing"))
+    assert main([*features, "--cells", str(flow.tmp / "home"), "--collect"]) == 0
+    assert (flow.tmp / "home" / array).read_bytes() == b"cells"
+    assert "2 of the 2 files of row encoders" in capsys.readouterr().out
+
+    sky = ["--backend", "skypilot", "--gpus", "1", "--disk-gb", "500", "--dry-run", "--folder", str(launch)]
+    assert main([*features, "--cells", str(flow.tmp / "home"), *only, *sky]) == 0
+    (task_file,) = launch.glob("feat-*.yaml")
+    task = yaml.safe_load(task_file.read_text())
+    ran = f"features --store {store} --mirror {mirror} --backend local --keep --cells cells --dataset {item.task.name}"
+    assert task["run"].strip().endswith(ran), "a machine writes them on its own disk"
+    assert task["resources"]["disk_size"] == 500
+
+    # before a machine is started, what the row encoders read from the Hub is fetched into the mirror it gets
+    order = []
+    monkeypatch.setattr("tabflow.cli._on_a_machine", lambda *a, **k: order.append("machine"))
+    monkeypatch.setattr("tabarena.run.fetch_encoder_weights", lambda planned, into: order.append(into) or {})
+    assert main([*features, "--cells", str(flow.tmp / "home"), "--backend", "skypilot", "--gpus", "1"]) == 0
+    assert order == [str(mirror), "machine"]
 
 
 def test_prepare_fetches_from_the_feature_cache_it_is_told(flow, monkeypatch, capsys):

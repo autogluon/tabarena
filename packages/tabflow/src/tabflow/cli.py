@@ -176,19 +176,47 @@ FEATURES = "features"
 entries a machine of a backend computed for it."""
 
 
-def _collect_features(store: RunStore, local: Path) -> tuple[int, int]:
+CELLS = "cells"
+"""The folder of a run store that keeps the output of row encoders a machine of a backend computed for it."""
+
+
+def _collect_features(store: RunStore, local: Path, folder: str = FEATURES) -> tuple[int, int]:
     """Copy the feature cache files a run store keeps into a local folder: how many were copied, and of how many.
 
-    A file the folder holds is left as it is.
+    A file the folder holds is left as it is. ``folder`` is the folder of the store: the entries, or the cells.
     """
-    kept = sorted(store.storage.list(f"{FEATURES}/"))
-    new = [key for key in kept if not (local / key.removeprefix(f"{FEATURES}/")).exists()]
+    kept = sorted(store.storage.list(f"{folder}/"))
+    new = [key for key in kept if not (local / key.removeprefix(f"{folder}/")).exists()]
     for key in new:
-        target = local / key.removeprefix(f"{FEATURES}/")
+        target = local / key.removeprefix(f"{folder}/")
+        target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(f"{target.name}.part")
         if store.storage.get(key, partial):
             os.replace(partial, target)  # a copy that was cut off leaves no file that counts as an entry
     return len(new), len(kept)
+
+
+def _cell_files(cells: Path | None) -> list[str]:
+    """The whole files of row encoders in a folder: the arrays of the blocks that are done, and their notes."""
+    if cells is None or not cells.is_dir():
+        return []
+    found = (p for p in cells.glob("*@*/**/*") if p.is_file() and p.suffix in (".npy", ".json"))
+    return sorted(p.relative_to(cells).as_posix() for p in found)
+
+
+def _features_refused(args: argparse.Namespace, cells: Path | None, tasks: set[str]) -> str | None:
+    """Why the arguments of ``features`` name nothing that can be done, or ``None``."""
+    if cells is not None and cells.resolve().is_relative_to(Path(args.mirror).resolve()):
+        return "--cells names a folder outside the mirror: a mirror is shipped whole to every worker."
+    if args.backend != "local" and (args.collect or args.keep or args.publish):
+        return (
+            "A machine of a backend computes the entries into the run store and nothing else: --collect and "
+            "--publish follow on this machine when its job is done."
+        )
+    if args.backend == "local" and args.dry_run:
+        return "--dry-run prints the job of a backend: on this machine there is none."
+    unknown = sorted(set(args.dataset or ()) - tasks)
+    return f"The batch of {args.store} has no item on {unknown}." if unknown else None
 
 
 def _features(args: argparse.Namespace) -> int:
@@ -201,6 +229,11 @@ def _features(args: argparse.Namespace) -> int:
     starts from the entries the store keeps, so a machine that replaces a preempted one goes on where that one
     stopped. ``--collect`` copies the entries of the store into the mirror here, from where a launch ships them
     to its workers and ``--publish`` sends them to a cache.
+
+    ``--cells`` names a folder outside the mirror for the output of row encoders (a language model's reading of
+    each row of a dataset), from which the split entries of a step are built. It is kept in the run store and
+    collected like the entries, and is never shipped or published: no run reads it. The Hub commits such an
+    encoder declares are fetched into the mirror before a backend's machine is started, which reads them there.
     """
     from tabarena.pipeline import FeatureCache
     from tabarena.pipeline.feature_cache import UNUSED
@@ -208,32 +241,46 @@ def _features(args: argparse.Namespace) -> int:
 
     store = RunStore.open(args.store)
     cache = FeatureCache(args.publish, Path(args.mirror) / FEATURES)
-    if args.backend != "local" and (args.collect or args.keep or args.publish):
-        print(
-            "A machine of a backend computes the entries into the run store and nothing else: --collect and "
-            "--publish follow on this machine when its job is done.",
-            file=sys.stderr,
-        )
+    cells = Path(args.cells).expanduser() if args.cells else None
+    batch = store.batch()
+    refused = _features_refused(args, cells, {item.task.name for item in batch.items})
+    if refused:
+        print(refused, file=sys.stderr)
         return 2
-    if args.backend == "local" and args.dry_run:
-        print("--dry-run prints the job of a backend: on this machine there is none.", file=sys.stderr)
-        return 2
+    if args.dataset:
+        batch = dataclasses.replace(batch, items=tuple(i for i in batch.items if i.task.name in args.dataset))
     if args.backend != "local":
         if _refused_card(args):
             return 2
         name = time.strftime("feat-%m%d-%H%M%S")
 
         def command(mirror: str | None) -> list[str]:
-            return ["features", "--store", args.store, "--mirror", str(mirror), "--backend", "local", "--keep"]
+            on_its_disk = ["--cells", CELLS] if cells is not None else []
+            only = [part for name in args.dataset or () for part in ("--dataset", name)]
+            return [
+                *("features", "--store", args.store, "--mirror", str(mirror), "--backend", "local", "--keep"),
+                *on_its_disk,
+                *only,
+            ]
 
+        if cells is not None and not args.dry_run:
+            from tabarena.run import fetch_encoder_weights
+
+            # the machine has no account on the Hub: what a row encoder reads goes into the mirror it is shipped
+            fetched = fetch_encoder_weights(batch, args.mirror)
+            print(f"the weights of the row encoders are in the mirror: {sorted(fetched) or 'none declared'}")
         _on_a_machine(args, store, name, args.folder or f"tabflow_launches/{name}", args.mirror, command)
         print(f"when the job is done: tabflow features --store {args.store} --mirror {args.mirror} --collect")
         return 0
     if args.collect or args.keep:
         copied, kept = _collect_features(store, cache.local)
         print(f"{copied:,} of the {kept:,} feature cache files of {args.store} copied into {cache.local}.")
+        if cells is not None:
+            copied, kept = _collect_features(store, cells, CELLS)
+            print(f"{copied:,} of the {kept:,} files of row encoders of {args.store} copied into {cells}.")
     if not args.collect:
         held, count = set(cache.entries()), 0
+        held_cells = set(_cell_files(cells))
 
         def keep() -> None:
             nonlocal count
@@ -242,13 +289,17 @@ def _features(args: argparse.Namespace) -> int:
                 store.storage.put(cache.local / path, f"{FEATURES}/{path}")
             held.update(new)
             count += len(new)
+            done = sorted(set(_cell_files(cells)) - held_cells)
+            for path in done:
+                store.storage.put(cells / path, f"{CELLS}/{path}")
+            held_cells.update(done)
 
         def say(line: str) -> None:  # called before the entries of a task and split: those before it are whole
             print(line, flush=True)
             if args.keep:
                 keep()
 
-        written = build_features(store.batch(), args.mirror, say=say)
+        written = build_features(batch, args.mirror, say=say, cells=cells)
         notes = sum(path.endswith(UNUSED) for path in written)
         noted = f", {notes:,} of them notes of a step that has no column left on a split" if notes else ""
         print(f"{len(written):,} feature cache entries computed into {cache.local}{noted}.")
@@ -615,6 +666,7 @@ def _on_a_machine(
         cpus=args.cpus,
         memory_gb=args.memory_gb,
         gpus=args.gpus,
+        disk_gb=args.disk_gb,
         hours=args.hours,
         preemptible=not args.on_demand,
         methods=methods,
@@ -777,6 +829,9 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--cpus", type=int, default=16, help="virtual CPUs of the machine")
         sub.add_argument("--memory-gb", type=int, default=64)
         sub.add_argument("--gpus", type=int, default=0)
+        sub.add_argument(
+            "--disk-gb", type=int, help="SkyPilot: the size of the machine's disk; its default when absent"
+        )
         sub.add_argument("--hours", type=float, default=6.0, help="the backend's limit on the job")
         sub.add_argument("--on-demand", action="store_true", help="a machine that is not preempted")
         sub.add_argument("--instance-type", help="SkyPilot: the machine type")
@@ -871,6 +926,18 @@ def parser() -> argparse.ArgumentParser:
         "--collect",
         action="store_true",
         help="compute nothing: copy the entries the run store keeps into the mirror, and publish with --publish",
+    )
+    sub.add_argument(
+        "--cells",
+        help="a folder outside the mirror for the output of row encoders (a language model's reading of every row "
+        "of a dataset), computed once per dataset and read for every split; with a backend, a folder on the "
+        "machine's disk that the run store keeps. Without it such an encoder runs again on the rows of every split",
+    )
+    sub.add_argument(
+        "--dataset",
+        action="append",
+        help="compute the entries of this task of the batch only; repeat for more. Machines that are given "
+        "different tasks share the work of one run store",
     )
     one_machine(sub)
     sub.add_argument(
