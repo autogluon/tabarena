@@ -44,6 +44,9 @@ DEFAULT_CONFIG = {
     "patience": 16,
     "eval_batch_size": 32768,
     "batch_size": "auto",
+    # True trains all k heads on one batch of rows (``_internal.engine.shared_training_batches``): 1.3 to 3 times
+    # faster per epoch, but 8 to 15% more validation error on some tables and configs, so each head draws its own
+    "share_training_batches": False,
     "random_state": 0,
     "bool_to_cat": True,
     **{
@@ -66,14 +69,18 @@ class AgenticTabMModel(AbstractTorchModel):
     """
 
     needs_validation = True  # without X_val the fit holds out a random third of the training rows
+    #: A fit keeps the 1,000 columns of the highest univariate F-score on its train rows (AutoGluon's
+    #: ``keep_top_features``). The default batch shrinks with the columns (32 rows from 2,048), so a wide table
+    #: trained for long: on 1,800 to 4,300 columns the cap made a fit 1.4 to 4 times faster. Over three tables of
+    #: 1,100 to 4,300 columns, three configs and three splits the median validation error did not change (from 26%
+    #: less to 4% more). A config that names ``ag.keep_top_features`` keeps its own.
+    max_cols: ClassVar[int] = 1_000
+    _default_auxiliary_params_extra: ClassVar[dict] = {"keep_top_features": max_cols}
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
-    #: every dataset: TabM's column and row caps. First the 20,000 columns of the highest F-score and a stratified
-    #: sample of at most 250,000 rows and 100M cells, then 5,000 columns, 100,000 rows and 40M cells. TabM's first
-    #: step, the folds one after the other, is how this model fits every bag (``fold_fitting_strategy`` below).
-    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
-        {MAX_COLS: 20_000, **row_cap(250_000, 100_000_000)},
-        {MAX_COLS: 5_000, **row_cap(100_000, 40_000_000)},
-    )
+    #: every dataset: TabM's row caps, a stratified sample of at most 250,000 rows and 100M cells, then 100,000 rows
+    #: and 40M cells. TabM's column caps (20,000, then 5,000) are above :attr:`max_cols`, which every step keeps, and
+    #: its first step, the folds one after the other, is how this model fits every bag (``fold_fitting_strategy``).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(row_cap(250_000, 100_000_000), row_cap(100_000, 40_000_000))
 
     ag_key = "TA-TABM-A"
     ag_name = "TA-TabM-A"
@@ -176,6 +183,14 @@ class AgenticTabMModel(AbstractTorchModel):
     def _set_device(self, device: str):
         self.model.device_ = self.to_torch_device(device)
         self.model.model_ = self.model.model_.to(self.model.device_)
+
+    @classmethod
+    def _features_for_estimate_static(cls, X: pd.DataFrame, hyperparameters: dict | None) -> pd.DataFrame:
+        """``X`` on the columns a fit keeps: AutoGluon's cut for a cap the hyperparameters name, else :attr:`max_cols`."""
+        hyperparameters = hyperparameters or {}
+        named = MAX_COLS in hyperparameters or "keep_top_features" in (hyperparameters.get("ag_args_fit") or {})
+        X = super()._features_for_estimate_static(X, hyperparameters)
+        return X if named or X.shape[1] <= cls.max_cols else X.iloc[:, : cls.max_cols]
 
     @classmethod
     def _estimate_memory_usage_static(

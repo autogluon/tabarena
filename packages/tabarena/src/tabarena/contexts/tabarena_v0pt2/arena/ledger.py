@@ -158,6 +158,16 @@ ENTRANTS = (
             "twice as fast from 76,800 train rows, 3 to 4 times from 150,000."
         ),
     ),
+    # a faster fit
+    Entrant(
+        "TabM-A@2026-12-21b",
+        version="3",
+        parent="TabM-A@2026-12-21",
+        note=(
+            "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
+            "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there."
+        ),
+    ),
 )
 
 CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
@@ -226,7 +236,7 @@ RUNS = (
         "tabm-a-tuning",
         kind="model",
         question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
-        entrants=("TabM-A@2026-12-21",),
+        entrants=("TabM-A@2026-12-21b",),
         subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
         configs=5,
     ),
