@@ -23,7 +23,7 @@ from tabarena.run.recorder import INFO_FILE, RECORD_FILE
 from tabarena.store import layout
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 MANIFEST_SCHEMA = 1
 KINDS_KEY = b"tabarena_kinds"
@@ -289,6 +289,7 @@ def pack(
     study: str | None = None,
     certificate: str | Path | None = None,
     triage: str | Path | None = None,
+    post: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Merge the item folders of a run into the files of one upload.
 
@@ -307,6 +308,10 @@ def pack(
         certificate: The certificate the method ran under; it is stored with the results.
         triage: The triage worklist of the run for this method version (``tabflow triage`` writes it); what
             was decided about each failure is stored with the results, where evaluation reads it.
+        post: Calibration and the decision rule, by place, that a leaderboard applies to the results when it
+            reads them. They are fitted here, once, on every finished governing record and kept per dataset build
+            in a post-hoc file of the upload (:mod:`tabarena.store.post_hoc`), which a read with the same
+            elements takes in place of fitting them. This reads the labels of the splits from the release.
 
     Returns:
         The manifest that was written to ``manifest.json``.
@@ -368,6 +373,8 @@ def pack(
             order = zip(logs.repeat, logs.fold, logs.config, logs.seed_replicate, logs.attempt, strict=True)
             logs["log"] = [_log(by_attempt[key].folder) for key in order]
             arrays.write_frame(out / layout.failures_file(dataset, fit_key), logs)
+        if post and any(element is not None for element in post.values()):
+            _write_post_hoc([i for i in held if last[i.slot] is i and i.record.status == "ok"], post, out)
 
     packed = found[0].record.item.method
     manifest = {
@@ -383,6 +390,31 @@ def pack(
     }
     (out / layout.MANIFEST_FILE).write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
     return manifest
+
+
+def _write_post_hoc(items: list[_Item], post: Mapping[str, Any], out: Path) -> None:
+    """Write the post-hoc file of one dataset build: every finished governing record with ``post`` added."""
+    from data_foundry.release import get_release
+
+    from tabarena.store.post_hoc import post_key, post_row, write_post_hoc
+
+    if not items:
+        return
+    rows, tasks = [], {}
+    for item in sorted(items, key=lambda held: held.slot):
+        record = item.record
+        if record.data.release not in tasks:
+            tasks[record.data.release] = get_release(record.data.release).task(record.item.dataset)
+        task = tasks[record.data.release]
+
+        def load(item: _Item = item, task: Any = task) -> tuple[Any, Any]:
+            return arrays.read_arrays(item.folder), task.split(
+                item.record.item.repeat, item.record.item.fold
+            ).reference()
+
+        rows.append(post_row(record, post, task.spec.info, load))
+    dataset, fit_key = items[0].split[:2]
+    write_post_hoc(out / layout.post_hoc_file(post_key(post), dataset, fit_key), rows)
 
 
 def write_references(release: str, out: str | Path, *, datasets: Sequence[str] | None = None) -> int:

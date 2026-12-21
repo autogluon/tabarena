@@ -3,6 +3,9 @@
 A release can change what only the scorer reads: a scoring column, a weight, the metric's parameters. The fit key
 of the task is then unchanged, and so is every stored prediction. Calibration and the decision rule are fitted
 again, because a threshold can depend on a scoring column, and the test prediction is scored with the new scorer.
+
+The same refit of the two elements scores a record with elements its run did not have (:func:`with_post`): the
+leaderboard of TabArena-v0.2 applies its calibration and decision rule when it reads results, not in the run.
 """
 
 from __future__ import annotations
@@ -13,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import pandas as pd
 
-from tabarena.pipeline import Pipeline, pooled_oof, validation_error
+from tabarena.pipeline import Pipeline, pooled_oof, ref_of, validation_error
+from tabarena.pipeline.pipeline import NONE_REF
 from tabarena.pipeline.post import as_scored
 from tabarena.run import arrays as run_arrays
 from tabarena.run.sampled_test import positions_in
@@ -25,6 +29,7 @@ if TYPE_CHECKING:
     import numpy as np
     from data_foundry.task import Predictions, Scores, TaskInfo, TaskSpec, TrainData
 
+    from tabarena.pipeline import FittedPost
     from tabarena.run.arrays import CoreArrays
     from tabarena.run.record import RunRecord
     from tabarena.store.result_store import ResultStore
@@ -86,14 +91,79 @@ def rescore(record: RunRecord, held: CoreArrays, split: ScoredSplit, train: Trai
             f"{item.method} c{item.config} on {item.dataset} stopped or selected with the task scorer; "
             "a change to what the scorer reads needs a refit."
         )
-    post = Pipeline.post_from_refs(record.pipeline).fit_post(held.validation, train, seed=record.seeds.data)
+    return _scored(Pipeline.post_from_refs(record.pipeline), record, held, split, train)[0]
+
+
+def _scored(
+    pipeline: Pipeline, record: RunRecord, held: CoreArrays, split: ScoredSplit, train: TrainData
+) -> tuple[Scores, FittedPost]:
+    """The scores of a record's stored predictions with the calibration and the decision rule of ``pipeline``
+    fitted again on its validation predictions, as its run fitted them, and those fitted elements.
+    """
+    post = pipeline.fit_post(held.validation, train, seed=record.seeds.data)
     # the item of a study that samples its test side predicted those rows; any other record is of the whole side
     sampled = record.data is not None and record.data.test_sample is not None
     rows = positions_in(split.positions("test"), held.pred_test.index) if sampled else None
     scores = split.score(post.transform(held.pred_test), raw=as_scored(held.pred_test, train.info), rows=rows)
     if held.validation is None:
-        return scores
-    return dataclasses.replace(scores, val_error=validation_error(post, pooled_oof(held.validation), train))
+        return scores, post
+    return dataclasses.replace(scores, val_error=validation_error(post, pooled_oof(held.validation), train)), post
+
+
+def added_post(record: RunRecord, elements: Mapping[str, Any]) -> dict[str, Any]:
+    """The elements of ``elements`` whose place in a record's pipeline holds none, by place.
+
+    A record that was fitted with a calibrator or a decision rule keeps its own: an element is added where the run
+    had none, never twice.
+    """
+    return {
+        slot: element
+        for slot, element in elements.items()
+        if element is not None and record.pipeline.get(slot, NONE_REF) == NONE_REF
+    }
+
+
+def with_post(
+    record: RunRecord,
+    elements: Mapping[str, Any],
+    *,
+    held: CoreArrays | None = None,
+    split: ScoredSplit | None = None,
+    train: TrainData | None = None,
+) -> RunRecord:
+    """A finished record as its run would have written it with more post-processing elements.
+
+    The elements go into the places of the record's pipeline that hold none (:func:`added_post`). Calibration and
+    the decision rule of that pipeline are then fitted on the stored validation predictions with the record's data
+    seed, each kept only where it lowers the error on validated rows it was not fitted on, as in the run
+    (:func:`tabarena.pipeline.post.fit_post`), and the stored test prediction is scored with what was kept. The
+    copy states the elements, their fitted states and its new scores; the raw test error stays the record's.
+
+    Args:
+        record: A finished record.
+        elements: Calibration and the decision rule by place; ``None`` adds nothing there.
+        held: The record's arrays. Without them only the pipeline changes, which is the record of a run with these
+            elements when no element can be tried: a run without validation predictions, or a task the elements
+            are not tried on (:func:`tabarena.pipeline.post.may_be_tried`).
+        split: The outer split that scores the test prediction, with ``held``.
+        train: The rows of the record's fit side with the scorer bound to them, with ``held``.
+
+    Raises:
+        ValueError: ``held`` is given without ``split`` and ``train``, or the record has not finished.
+    """
+    if record.status != "ok":
+        raise ValueError(f"a record that has not finished ({record.status}) has no predictions to post-process.")
+    added = added_post(record, elements)
+    if not added:
+        return record
+    pipeline = {**record.pipeline, **{slot: ref_of(element) for slot, element in added.items()}}
+    if held is None:
+        return record.model_copy(update={"pipeline": pipeline})
+    if split is None or train is None:
+        raise ValueError("post-processing stored predictions again needs their split and their fit rows.")
+    scores, post = _scored(Pipeline.post_from_refs(pipeline), record, held, split, train)
+    predictions = record.predictions.model_copy(update={"post_params": post.params, "post_report": post.report})
+    return record.model_copy(update={"pipeline": pipeline, "scores": scores, "predictions": predictions})
 
 
 @dataclasses.dataclass(frozen=True)

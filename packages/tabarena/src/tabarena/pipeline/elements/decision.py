@@ -55,6 +55,15 @@ class Threshold:
         return dataclasses.replace(pred, values=classes[picked], kind="label")
 
 
+def threshold_can_change(info: TaskInfo) -> bool:
+    """Whether a decision threshold can change the error of a task: a binary task whose metric takes labels.
+
+    On every other task :class:`Threshold` is not tried, or gives the most probable class, the label a run takes
+    without a decision rule.
+    """
+    return info.problem_type == "binary" and info.metric.prediction == "label"
+
+
 def default_decision(pred: Predictions, info: TaskInfo) -> Predictions:
     """The most probable class as a label, for a metric that takes labels when no decision rule is kept."""
     return Threshold().transform(pred, {"classes": list(info.classes), "threshold": None})

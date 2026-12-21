@@ -9,12 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tabarena.contexts.tabarena_v0pt2.run_config import VALIDATION
-
 if TYPE_CHECKING:
     import pandas as pd
 
-    from tabarena.contexts.tabarena_v0pt2.ledger.model import Entrant, Ledger
+    from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger
     from tabarena.contexts.tabarena_v0pt2.run_config import RunConfig
     from tabarena.method.history import Version
     from tabarena.store import ResultStore
@@ -73,12 +71,29 @@ def history_faults(ledger: Ledger) -> list[str]:
     return faults
 
 
+def _validation_name(chosen: Any) -> str:
+    folds, fraction = getattr(chosen, "folds", None), getattr(chosen, "fraction", None)
+    if folds is not None:
+        return f"{folds} folds"
+    return type(chosen).__name__ if fraction is None else f"{type(chosen).__name__} {fraction:g}"
+
+
 def _validation(entrant: Entrant, config: type[RunConfig]) -> str:
-    chosen = config.validation if entrant.validation is VALIDATION else entrant.validation
-    if chosen is None:
+    chosen = config.resolve(entrant.as_method())
+    if chosen.validation is not None:
+        return _validation_name(chosen.validation)
+    if chosen.decision_validation is None:
         return "none, one fit"
-    folds = getattr(chosen, "folds", None)
-    return type(chosen).__name__ if folds is None else f"{folds} folds"
+    return f"none, one fit; {_validation_name(chosen.decision_validation)} on threshold tasks"
+
+
+def _post_hoc(entrant: Entrant, config: type[RunConfig]) -> str:
+    """The calibration and the decision rule of an entrant's results: those fitted in its run, then those applied
+    when its results are read.
+    """
+    fitted = [f"{type(element).__name__} in the run" for element in entrant.pipeline.values() if element is not None]
+    read = [f"{type(element).__name__} on read" for element in config.post_hoc_of(entrant.method, entrant.id).values()]
+    return ", ".join(fitted + read) or "none"
 
 
 def _limits(settings: dict[str, Any]) -> str:
@@ -117,10 +132,23 @@ def _entrant_row(ledger: Ledger, config: type[RunConfig], entrant: Entrant, conf
         frozen.get("kind", ""),
         RunSettings.track(entrant.method).upper(),
         _validation(entrant, config),
+        _post_hoc(entrant, config),
         f"{configs} of {frozen.get('configs', {}).get('count', '?')}",
         len(settings.get("fallbacks", [])),
         _limits(settings),
     ]
+
+
+def _action(action: str, decision: Decision) -> str:
+    if action == "configs":
+        return f"configs = {decision.configs}"
+    if action == "post-hoc":
+        stated = ", ".join(
+            f"{place} = {'none' if element is None else type(element).__name__}"
+            for place, element in decision.post_hoc.items()
+        )
+        return f"post-hoc {stated}"
+    return action
 
 
 def roster_page(config: type[RunConfig]) -> str:
@@ -130,7 +158,18 @@ def roster_page(config: type[RunConfig]) -> str:
 
     ledger = config.ledger
     standing = ledger.standing()
-    columns = ["Line", "Entrant", "Version", "Kind", "Machine", "Validation", "Configs", "Fallback steps", "Limits"]
+    columns = [
+        "Line",
+        "Entrant",
+        "Version",
+        "Kind",
+        "Machine",
+        "Validation",
+        "Post-hoc",
+        "Configs",
+        "Fallback steps",
+        "Limits",
+    ]
     lines = [
         "# The roster of TabArena-v0.2",
         "",
@@ -143,8 +182,12 @@ def roster_page(config: type[RunConfig]) -> str:
         "",
         "## On the leaderboard",
         "",
-        "Version is the method's version and the day it was frozen. Configs are those on the leaderboard, of those",
-        "the version froze. Fallback steps are the steps an item takes after it ran out of memory or time.",
+        "Version is the method's version and the day it was frozen. A model without validation gets the one after",
+        "the semicolon on threshold tasks (binary, metric on labels), so that a decision rule has rows to be fitted on.",
+        "Post-hoc is the calibration and the decision rule of its results: fitted in the run, or fitted on the",
+        "stored validation predictions when the results are read, each kept where it lowers the validation error.",
+        "Configs are those on the leaderboard, of those the version froze. Fallback steps are the steps an item",
+        "takes after it ran out of memory or time.",
         "",
     ]
     rows = [
@@ -191,7 +234,7 @@ def roster_page(config: type[RunConfig]) -> str:
         [
             run.name,
             run.kind,
-            run.subset,
+            run.subset if run.scope is None else f"{run.subset}, {run.scope} scope",
             run.configs,
             _named(run.entrants, standing.core_roster),
             ledger.study_of(run.entrants[0]) or "the methods' own keys",
@@ -208,9 +251,7 @@ def roster_page(config: type[RunConfig]) -> str:
     rows = [
         [
             decision.date,
-            ", ".join(
-                action if action != "configs" else f"configs = {decision.configs}" for action in decision.actions
-            ),
+            ", ".join(_action(action, decision) for action in decision.actions),
             _named(decision.entrants, standing.core_roster),
             decision.evidence,
             decision.run or "",
@@ -346,6 +387,8 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
 def plan_command(config: type[RunConfig], run: str, store: str = "<run store>") -> str:
     """The ``tabflow plan`` command that writes the work items of a run of the ledger into a run store.
 
+    A run with a scope names the datasets of its subset the scope holds, which reads the release.
+
     Raises:
         ValueError: The run departs from the protocol of the arena, which one ``tabflow plan`` does not state:
             plan it from ``config.settings(run=...)``.
@@ -360,5 +403,11 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>") 
     parts = [f"tabflow plan --store {store} --release {settings.release} --arena tabarena-v0.2"]
     parts.append(f"--subset {settings.subset} --configs {counts.pop()}")
     parts += [f"--method {method}" for method in settings.roster]
-    parts += [f"--dataset {dataset}" for dataset in settings.datasets or ()]
+    if settings.on is None:
+        datasets = settings.datasets or ()
+    else:  # a run with a scope names the datasets the scope holds
+        from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+
+        datasets = settings.dataset_names(TabArenaV0pt2Context(settings.release))
+    parts += [f"--dataset {dataset}" for dataset in datasets]
     return " ".join(parts)

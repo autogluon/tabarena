@@ -170,6 +170,23 @@ def as_scored(pred: Predictions, info: TaskInfo) -> Predictions:
     return pred
 
 
+def may_be_tried(step: Calibrator, info: TaskInfo) -> bool:
+    """Whether a calibrator or a decision rule is tried on some probability prediction of a task.
+
+    This reads the trigger of the element on an empty prediction of the task's classes, so a caller can leave out
+    the predictions of a task on which the element is never tried. A trigger that needs the rows says yes.
+    """
+    from data_foundry.task import Predictions
+
+    regression = info.problem_type == "regression"
+    shape = (0,) if regression else (0, len(info.classes or ()))
+    empty = Predictions(np.zeros(shape), kind="value" if regression else "proba", index=pd.Index([]))
+    try:
+        return bool(step.triggered(info, empty, None))
+    except (AttributeError, TypeError, ValueError):  # a trigger that reads the scorer or the rows
+        return True
+
+
 @dataclass(frozen=True)
 class FittedPost:
     """Calibration and the decision rule as fitted, or left out."""

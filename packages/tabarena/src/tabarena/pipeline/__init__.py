@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from tabarena.pipeline.element import ElementRef, element, from_ref, ref_of
-from tabarena.pipeline.elements.calibration import Calibrator, Temperature
-from tabarena.pipeline.elements.decision import DecisionRule, Threshold
+from tabarena.pipeline.elements.calibration import Calibrator, Temperature, reads_order_only
+from tabarena.pipeline.elements.decision import DecisionRule, Threshold, threshold_can_change
 from tabarena.pipeline.elements.features import (
     GROUP_KEY,
     Cells,
@@ -145,10 +145,12 @@ __all__ = [
     "hold_to_range",
     "pooled_oof",
     "rare_class_rows",
+    "reads_order_only",
     "ref_of",
     "rows_hash",
     "stratified_kfold",
     "stratified_positions",
+    "threshold_can_change",
     "tiny_rule",
     "validation_error",
 ]

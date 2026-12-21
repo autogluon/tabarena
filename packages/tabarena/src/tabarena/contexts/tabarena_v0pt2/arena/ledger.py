@@ -161,6 +161,11 @@ CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
 (:mod:`tabarena.contexts.tabarena_v0pt2.core`). A new model does not join it. Another core roster is a decision of
 its own, and every count is then computed again."""
 
+WITHOUT_VALIDATION = tuple(entrant.id for entrant in FIRST_RUN if entrant.validation is None)
+"""The entrants of the core roster that fit once on all sampled rows: the foundation models and KNN."""
+CALIBRATED_LINES = ("RandomForest@2026-12-18", "ExtraTrees@2026-12-18", "Linear@2026-12-18", "RealMLP@2026-12-18")
+"""The chosen entrants of the lines whose results are read with a temperature."""
+
 TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
 PROBES = ("thyroid_discordant_archive", "tunisian_fraud_detection_challenge")
 """A binary task under ROC AUC and a regression, outside the scope of the calibration runs: an entrant's errors
@@ -232,6 +237,16 @@ RUNS = (
         probes=PROBES,
     ),
     Run(
+        "decision-holdout",
+        kind="study",
+        question=(
+            "What do the models without validation predict on the tasks where a decision threshold can change the "
+            "error, when they hold out a fifth of their rows for it and then fit again on all rows?"
+        ),
+        entrants=WITHOUT_VALIDATION,
+        scope="threshold",
+    ),
+    Run(
         "group-key",
         kind="model",
         question=(
@@ -253,6 +268,23 @@ DECISIONS = (
             "193 datasets with no imputed cell."
         ),
         run="core-protocol-rc8",
+    ),
+    Decision(
+        "2026-12-21",
+        "post-hoc",
+        CALIBRATED_LINES,
+        evidence=(
+            "Calibration and the decision rule are applied when results are read: a threshold for every model (the "
+            "config's post_hoc), a temperature for these four lines. The runs calibration-validated and "
+            "calibration-foundation fitted both in the run on the calibration scope: the mean test error over all "
+            "splits fell by 1.5% for RandomForest, 1.6% for ExtraTrees, 1.6% for Linear and 0.9% for RealMLP with "
+            "the temperature, and did not move for XGBoost, LightGBM, CatBoost, EBM, TabM, TabPack and Causilo-1.5 "
+            "(+0.01%). The threshold cut the error by 24% to 38% for every model on the one core dataset whose "
+            "binary metric takes labels (normalized_early_detection_utility), Causilo-1.5 with a holdout of a fifth "
+            "of its rows."
+        ),
+        run="calibration-validated",
+        post_hoc={"calibration": Temperature()},
     ),
 )
 

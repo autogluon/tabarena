@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 from data_foundry.task import TaskRef
 
 from tabarena.pipeline.element import ElementRef, is_element, ref_of
+from tabarena.pipeline.elements.decision import threshold_can_change
+from tabarena.pipeline.elements.validation import NoValidation
 from tabarena.run.environment import code_sha, lock_hash
 from tabarena.run.work import WorkBatch, WorkItem, check_study_name
 
@@ -31,6 +33,12 @@ def _n_configs(method: str, configs: int | Mapping[str, int] | None) -> int:
     if callable(entry.configs):
         raise ValueError(f"{method} generates its configs, so the plan needs their number: configs={{{method!r}: n}}.")
     return len(entry.configs)
+
+
+def _without_validation(changes: dict | None) -> bool:
+    """Whether stored changes switch the validation off."""
+    validation = (changes or {}).get("validation")
+    return isinstance(validation, dict) and validation.get("id") == NoValidation.element_id
 
 
 def stored_study(study: Mapping[str, Any] | None) -> dict | None:
@@ -61,6 +69,7 @@ def plan(
     store: str | Path | None = None,
     certificates: Mapping[str, str] | None = None,
     uncertified: Mapping[str, str] | None = None,
+    decision_validation: Mapping[str, Any] | None = None,
 ) -> WorkBatch:
     """The work items of ``methods`` on the tasks of ``release``, for this environment.
 
@@ -88,6 +97,10 @@ def plan(
         certificates: Per method, the key of the certificate it is planned under; every item of the method and
             its record state the key. An arena's plan fills it (``TabArenaV0pt2Context.plan``).
         uncertified: Per method planned without a certificate that holds, the reason; kept in the batch.
+        decision_validation: Per model, the validation element its items get on a task where a decision threshold
+            can change the error (:func:`tabarena.pipeline.threshold_can_change`) when its elements switch the
+            validation off (``NoValidation``): a decision rule then has validated rows to be fitted on. ``None``
+            for a method plans it as its elements say on every task.
 
     Returns:
         The batch, with the lock hash and the code sha of this environment.
@@ -130,9 +143,13 @@ def plan(
     items = []
     for method in methods:
         system = method_entry(method).kind == "system"
-        changes = stored_study({**(pipelines or {}).get(method, {}), **(study or {})})
+        stated = {**(pipelines or {}).get(method, {}), **(study or {})}
+        held = None if system else (decision_validation or {}).get(method)
         for name in datasets or sorted(specs):
             spec = specs[name]
+            changes = stored_study(stated)
+            if held is not None and _without_validation(changes) and threshold_can_change(spec.info):
+                changes = stored_study({**stated, "validation": held})
             budget = policy.budget(spec, system=system)
             preemptible = on_demand_above_s is None or budget.fit_s <= on_demand_above_s
             machine = policy.machine(spec)

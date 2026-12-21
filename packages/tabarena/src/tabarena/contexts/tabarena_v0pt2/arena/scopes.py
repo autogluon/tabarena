@@ -49,19 +49,23 @@ def _calibration(spec: TaskSpec) -> bool:
     """Whether a temperature or a decision threshold can change the error of a task.
 
     A regression has neither. A metric that takes labels reads the decision. A metric that takes probabilities
-    reads their values, except on a binary task that scores every row with a metric that reads their order alone
-    (ROC AUC): one temperature keeps that order. The mean over the rows of a group does not, so a task scored
-    per group is inside.
+    reads their values, except on a binary task whose metric reads their order alone (ROC AUC, average precision,
+    a top-k share, a Gini; :func:`~tabarena.pipeline.reads_order_only`), where the temperature is not tried.
     """
-    from data_foundry.metrics import rank_only
+    from tabarena.pipeline import reads_order_only
 
     info = spec.info
     if info.problem_type == "regression":
         return False
     if info.metric.prediction == "label":
         return True
-    ordered = info.problem_type == "binary" and rank_only(info.metric) and spec.scoring.prediction_unit == "row"
-    return info.metric.prediction == "proba" and not ordered
+    return info.metric.prediction == "proba" and not reads_order_only(info)
+
+
+def _threshold(spec: TaskSpec) -> bool:
+    from tabarena.pipeline import threshold_can_change
+
+    return threshold_can_change(spec.info)
 
 
 SCOPES = (
@@ -78,5 +82,10 @@ SCOPES = (
     Scope("classification", "binary and multiclass tasks", _classification),
     Scope("regression", "regression tasks", _regression),
     Scope("calibration", "classification tasks whose metric reads probabilities as values, or labels", _calibration),
+    Scope(
+        "threshold",
+        "binary tasks whose metric takes labels, where a decision threshold can change the error",
+        _threshold,
+    ),
 )
 """The scopes an entrant of the ledger can state."""

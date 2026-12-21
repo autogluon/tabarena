@@ -276,3 +276,41 @@ def test_a_run_plans_each_method_with_its_own_validation_under_one_study(tmp_pat
     assert len(lines) == 2
     assert all("--instance-type t2d-standard-16" in line and "--require-features" in line for line in lines)
     assert lines[0].endswith("# 27 items") and "--method Generated" in lines[0]
+
+
+def test_a_model_without_validation_holds_out_rows_where_a_decision_threshold_can_change_the_error(
+    tmp_path, monkeypatch
+):
+    from tabarena.pipeline import Holdout
+
+    register_toys()
+    release(tmp_path, monkeypatch, label_metric=True)
+    roster = {
+        "Linear": Method(configs=1, validation=None),
+        "KNN": Method(configs=1, validation=None, decision_validation=None),
+        "ToySystem": Method(configs=1, validation=None),
+    }
+    run = RunSettings(name="toy", release=RELEASE, roster=roster)
+    assert run.decision_validation("Linear") == TabArenaV0pt2Alpha.decision_validation == Holdout(fraction=0.2)
+    assert run.decision_validation("KNN") is None
+
+    batch = run.plan(run.context(certificates=tmp_path / "certificates"), uncertified="a test")
+    validation = {(item.method, item.task.name): item.study["validation"]["id"] for item in batch.items}
+    assert validation.pop(("Linear", "toy_f1")) == "holdout", "a binary task whose metric takes labels"
+    assert set(validation.values()) == {"no_validation"}, "other tasks, a model that states none, and a system"
+    assert {item.study_name for item in batch.items} == {"toy"}
+
+
+def test_the_leaderboard_reads_results_with_a_threshold_and_four_lines_with_a_temperature_too():
+    from tabarena.pipeline import Temperature, Threshold
+
+    register_toys()
+    run = TabArenaV0pt2Alpha
+    assert (run.calibration, run.decision) == (None, None), "candidates run without them"
+    both = {"calibration": Temperature(), "decision": Threshold()}
+    for method in ("RandomForest", "ExtraTrees", "Linear", "RealMLP"):
+        assert run.post_hoc_of(method) == both
+    for method in ("XGBoost", "CatBoost", "TabPFN-3.5", "KNN"):
+        assert run.post_hoc_of(method) == {"decision": Threshold()}
+    assert run.post_hoc_of("ToySystem") == {}, "a system does its own post-processing"
+    assert run.post_hoc_of("RealMLP", "RealMLP@2026-12-21") == {}, "an entrant that fitted both in its run"

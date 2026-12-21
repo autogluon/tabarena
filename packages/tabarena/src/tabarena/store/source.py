@@ -310,6 +310,10 @@ class RecordSource:
     With ``specs`` the source reads the results for a release (:func:`for_release`): a record of another
     dataset build is left out, and a record scored under another scorer has the scores of a rescore or is left
     out too. :attr:`stale` lists what was left out.
+
+    With ``post`` every finished record is read as its run would have written it with these calibration and
+    decision elements where its pipeline has none (:func:`tabarena.store.rescore.with_post`): its scores, the
+    tuning and the ensembles of the simulation, and the tags of its entries follow from them.
     """
 
     def __init__(
@@ -320,6 +324,7 @@ class RecordSource:
         upload: str | None = None,
         specs: Mapping[str, TaskSpec] | None = None,
         release: str | None = None,
+        post: Mapping[str, Any] | None = None,
         **where: Any,
     ):
         """The records of ``method`` in ``store``.
@@ -332,6 +337,8 @@ class RecordSource:
                 Every record counts as it is stored when ``None``.
             release: The release of ``specs``. A rescored record takes its labels and its scorer from the
                 reference file of this release.
+            post: Calibration and the decision rule, by place, that a finished record gets where its pipeline
+                holds none; a record fitted with one keeps its own. ``None`` reads every record as it is stored.
             **where: Column values of the records to keep, such as ``dataset="credit_g"``.
 
         Raises:
@@ -340,7 +347,9 @@ class RecordSource:
         if specs is not None and release is None:
             raise ValueError("the specs of a release need its name: the reference files of a rescore are read by it.")
         self.store, self.method, self.upload = store, method, upload
-        self.release = release
+        self.release, self.specs = release, specs
+        self.post = {slot: element for slot, element in (post or {}).items() if element is not None}
+        self._post_rows: dict[tuple[str, str], dict[tuple[int, ...], dict[str, Any]]] = {}
         governing = store.records(method, upload=upload, **{**where, "governs": True})
         self.stale = pd.DataFrame(columns=list(STALE_COLUMNS))
         self._scores: dict[tuple, Scores] = {}
@@ -374,6 +383,7 @@ class RecordSource:
         kept = copy.copy(self)
         kept.rows = self.rows[self.groups() == group].reset_index(drop=True)
         kept._records, kept._sides, kept._references = None, None, self._references
+        kept._post_rows = self._post_rows
         return kept
 
     def records(self) -> list[RunRecord]:
@@ -383,6 +393,13 @@ class RecordSource:
         return self._records
 
     def _record(self, row: Any) -> RunRecord:
+        """The governing record of a row, with the scores of a rescore where the release has another scorer and the
+        elements of :attr:`post` added.
+        """
+        record = self._stored(row)
+        return self._with_post(record) if self.post and record.status == "ok" else record
+
+    def _stored(self, row: Any) -> RunRecord:
         """The governing record of a row, with the scores of a rescore where the release has another scorer."""
         record = self.store.record(
             method=self.method,
@@ -396,6 +413,56 @@ class RecordSource:
         )
         scores = self._scores.get(self._score_key(record))
         return record if scores is None else record.model_copy(update={"scores": scores})
+
+    def _with_post(self, record: RunRecord) -> RunRecord:
+        """A finished record with the elements of :attr:`post` where its pipeline holds none.
+
+        The scores come from the post-hoc file of the record's dataset build under the key of the elements
+        (:mod:`tabarena.store.post_hoc`): the one the upload or the store's cache holds, or one fitted now for
+        every finished governing record of the build and kept in the cache. A file of another scorer than the
+        record's is fitted again.
+        """
+        from tabarena.store.post_hoc import from_row, record_key
+
+        item = record.item
+        build = (item.dataset, item.fit_key)
+        rows = self._post_rows.get(build)
+        row = None if rows is None else rows.get(record_key(record))
+        if row is None or (record.scores is not None and row["score_fp"] != record.scores.score_fp):
+            rows = self._post_rows[build] = self._fit_post(*build)
+            row = rows[record_key(record)]
+        return from_row(record, self.post, row)
+
+    def _fit_post(self, dataset: str, fit_key: str) -> dict[tuple[int, ...], dict[str, Any]]:
+        """The post-hoc rows of every finished governing record of one dataset build, by record key: read from the
+        store when they are there under the record's scorer, else fitted and kept in the store's cache.
+        """
+        from tabarena.store.post_hoc import post_key, post_row, record_key, rows_by_key
+
+        key = post_key(self.post)
+        stored = self.store.post_hoc(self.method, dataset, fit_key, key, upload=self.upload)
+        held = self.store.records(self.method, upload=self.upload, dataset=dataset, governs=True, status="ok")
+        held = held[held.fit_key == fit_key]
+        records = [self._stored(row) for row in held.itertuples(index=False)]
+        if stored is not None:
+            rows = rows_by_key(stored)
+            current = all(
+                record_key(record) in rows
+                and (record.scores is None or rows[record_key(record)]["score_fp"] == record.scores.score_fp)
+                for record in records
+            )
+            if current:
+                return rows
+        spec = (self.specs or {}).get(dataset)
+        fresh = []
+        for record in records:
+            info = spec.info if spec is not None else self.reference(record).spec.info
+            fresh.append(post_row(record, self.post, info, lambda record=record: self._arrays(record)))
+        self.store.keep_post_hoc(self.method, dataset, fit_key, key, fresh, upload=self.upload)
+        return rows_by_key(pd.DataFrame(fresh))
+
+    def _arrays(self, record: RunRecord) -> tuple[Any, SplitReference]:
+        return self.store.arrays(record), self.reference(record)
 
     @staticmethod
     def _score_key(record: RunRecord) -> tuple:

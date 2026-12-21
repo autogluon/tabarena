@@ -185,9 +185,18 @@ class Reader:
         return context.state(side, method, subset=subset)
 
     def _own_entries(self, entrant: str, names: tuple[str, ...], asked: str | None = None) -> pd.DataFrame:
+        """The entries of an entrant's own results on some datasets, at the config count of ``asked``. Its
+        records are read with the calibration and the decision rule the config and the ledger give the entrant
+        (:meth:`RunConfig.post_hoc_of`).
+        """
         context, method = self.context(asked or entrant), self.ledger.entrant(entrant).method
         found = context.entries(
-            self.side(entrant), method, subset=self.subset_name, datasets=list(names), workers=self.workers
+            self.side(entrant),
+            method,
+            subset=self.subset_name,
+            datasets=list(names),
+            workers=self.workers,
+            post=self.config.post_hoc_of(method, asked or entrant),
         )
         return found.assign(entrant=entrant)
 

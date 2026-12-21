@@ -107,6 +107,9 @@ def test_a_decision_states_its_evidence_and_who_decided():
         ({"action": "configs"}, "states the config count"),
         ({"configs": 5}, "states the config count"),
         ({"action": "configs", "configs": 0}, "states the config count"),
+        ({"action": "post-hoc"}, "states its elements by place"),
+        ({"post_hoc": {"decision": None}}, "states its elements by place"),
+        ({"action": "post-hoc", "post_hoc": {"validation": None}}, "states its elements by place"),
     ):
         stated = {"date": "2026-01-02", "action": "admit", "entrants": (A,), "evidence": "numbers"} | changes
         with pytest.raises(LedgerError, match=match):
@@ -147,9 +150,30 @@ def test_a_ledger_refuses_entries_that_do_not_fit_together():
             "one run holds it",
         ),
         (lambda: _ledger(runs=(Run("r", "model", "Why?", (A,), probes=("d",)),)), "no scope to be outside of"),
+        (lambda: _ledger(runs=(Run("r", "study", "Why?", (A, B), scope="odd"),)), "is no scope of the ledger"),
+        (lambda: _scoped(Run("r", "model", "Why?", (A2,), scope="odd")), "have a scope of their own"),
+        (lambda: _ledger(_decision("2026-01-01", "post-hoc", A, post_hoc={"decision": None})), "is not admitted"),
     ):
         with pytest.raises(LedgerError, match=match):
             build()
+
+
+def test_a_post_hoc_decision_sets_the_elements_a_read_applies_to_every_entrant_of_a_line():
+    from tabarena.pipeline import Temperature, Threshold
+
+    config = {"calibration": None, "decision": Threshold()}
+    calibrated = _decision("2026-01-03", "post-hoc", A, post_hoc={"calibration": Temperature()})
+    ledger = Ledger(
+        (*ENTRANTS[:3], Entrant(C, "1", parent=A, pipeline={"calibration": None})),
+        (),
+        (_decision("2026-01-02", "admit", A, B), calibrated),
+    )
+    assert ledger.standing().post_hoc == {"A": {"calibration": Temperature()}}
+    assert ledger.post_hoc(A2, config) == {"calibration": Temperature(), "decision": Threshold()}, "the whole line"
+    assert ledger.post_hoc(B, config) == config, "another line keeps the config's"
+    assert ledger.post_hoc(C, config) == {"decision": Threshold()}, "an entrant's own pipeline states its own"
+    assert ledger.standing(on="2026-01-02").post_hoc == {}
+    assert ledger.protocol_entrant("A") == A and ledger.protocol_entrant("D") is None
 
 
 def test_a_later_entrant_of_a_method_is_stored_under_the_name_of_its_run():
@@ -242,7 +266,9 @@ def test_the_leaderboard_is_the_chosen_entrants_of_the_ledger_on_the_core_subset
     assert dict(config.roster) == LEDGER.roster() and len(config.roster) == 22
     standing = LEDGER.standing()
     assert set(standing.chosen.values()) == set(CORE_ROSTER) == set(standing.core_roster)
-    assert [decision.actions for decision in LEDGER.decisions] == [("core-roster", "choose")], "one call, one entry"
+    assert [decision.actions for decision in LEDGER.decisions] == [("core-roster", "choose"), ("post-hoc",)], (
+        "one call, one entry"
+    )
     assert set(config.configs().values()) == {1}, "every entrant is on the leaderboard with its default config"
     without = {name for name, method in config.roster.items() if method.validation is None}
     assert len(without) == 12 and {"KNN", "TabPFN-3.5", "Seldon"} <= without
@@ -381,8 +407,18 @@ def test_the_roster_page_is_what_the_ledger_and_the_histories_give():
     assert ROSTER_PAGE.read_text() == page, (
         "ROSTER.md is not up to date: python -P -m tabarena.contexts.tabarena_v0pt2.ledger write"
     )
-    assert "| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 |" in page
-    assert "| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 |" in page
+    assert (
+        "| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Threshold on read | 1 of 25 |"
+        in page
+    )
+    assert (
+        "| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit; Holdout 0.2 on threshold "
+        "tasks | Threshold on read | 1 of 2 |"
+    ) in page
+    assert (
+        "| RandomForest@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Temperature on read, Threshold on" in page
+    )
+    assert "| decision-holdout | study | core, threshold scope | 1 |" in page
     assert "| tuning-20-configs | model | lite | 20 |" in page and "the 22 of the core roster" in page
 
 
@@ -440,9 +476,11 @@ def test_the_scopes_of_the_arena_are_rules_over_a_task():
     # a group key is for rows with labels of their own: where a group has one label, the group is predicted
     assert "grouped-per-sample" not in scopes_of(task(group=("g",), labels="per_group"))
     assert "grouped" in scopes_of(task(group=("g",), labels="per_group"))
-    # a temperature or a threshold can move the error: probabilities read as values, labels, or a mean per group
+    # a temperature or a threshold can move the error: probabilities read as values, or labels
     assert "calibration" in scopes_of(task(metric="log_loss"))
-    assert "calibration" in scopes_of(task(metric="cost_matrix", prediction="label"))
-    assert "calibration" in scopes_of(task(unit="group")), "the mean over a group's rows does not keep the order"
+    assert scopes_of(task(metric="cost_matrix", prediction="label")) >= {"calibration", "threshold"}
     assert "calibration" not in scopes_of(task()), "ROC AUC over every row reads the order alone"
+    assert "calibration" not in scopes_of(task(unit="group")), "so does ROC AUC over groups, as the temperature"
+    assert "calibration" not in scopes_of(task(metric="precision_at_k")), "a top-k share reads the order alone"
+    assert "threshold" not in scopes_of(task(metric="log_loss")) | scopes_of(task("multiclass", prediction="label"))
     assert scopes_of(task(kinds=None)) == {"classification"}, "a task that states no feature kinds"
