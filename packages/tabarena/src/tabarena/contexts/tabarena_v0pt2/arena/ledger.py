@@ -34,8 +34,8 @@ CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
 CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
 TILE_WINDOW = (200, 800)
-"""The input widths TILE's authors found TabPFN-3.5 to handle best: its text columns get as many components as
-bring its input into this range (``tabarena.pipeline.TileText.window``)."""
+"""The input widths TILE's authors found a tabular foundation model (TabPFN-3.5) to handle best: the text columns
+get as many components as bring the input into this range (``tabarena.pipeline.TileText.window``)."""
 TILE_NOTE = (
     "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, "
     "which read the whole row, then a PCA per column on the train rows."
@@ -118,31 +118,20 @@ ENTRANTS = (
         version="2",
         note="TabM split into stages with agent-written candidate modules per stage; the line that is tuned.",
     ),
-    # TILE as the text step, on the tasks with a text column: a foundation model with the window of widths
-    # TILE states for it, and a tree model and two neural networks with 30 components per text column
+    # TILE as the text step, on the tasks with a text column: one foundation model first, with the window of
+    # widths TILE states for one, to see whether the step helps at all before other methods run with it
     Entrant(
-        "TabPFN-3.5@2026-12-21",
+        "Causilo-1.5@2026-12-21b",
         version="1",
         validation=None,
-        parent="TabPFN-3.5@2026-12-17",
+        parent="Causilo-1.5@2026-12-17",
         pipeline=tile_features(TILE_WINDOW),
         scope="text",
         note=f"{TILE_NOTE} The components per column follow the window of {TILE_WINDOW[0]} to {TILE_WINDOW[1]} inputs.",
     ),
-    *(
-        Entrant(
-            f"{method}@2026-12-21b",
-            version="3",
-            parent=f"{method}@2026-12-18",
-            pipeline=tile_features(),
-            scope="text",
-            note=TILE_NOTE,
-        )
-        for method in ("CatBoost", "RealMLP", "TabM")
-    ),
     # the group of each row as a column, for a model that reads group keys
     Entrant(
-        "TabPFN-3.5@2026-12-21b",
+        "TabPFN-3.5@2026-12-21",
         version="1",
         validation=None,
         parent="TabPFN-3.5@2026-12-17",
@@ -239,7 +228,7 @@ RUNS = (
             "Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped "
             "tasks whose rows have labels of their own?"
         ),
-        entrants=("TabPFN-3.5@2026-12-21b",),
+        entrants=("TabPFN-3.5@2026-12-21",),
         probes=GROUP_KEY_PROBES,
     ),
 )
