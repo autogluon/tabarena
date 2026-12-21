@@ -2,8 +2,9 @@
 
 The prices are a snapshot: the spot price in USD per hour of each machine type, as the mean over every zone that
 offers it in SkyPilot's catalog of Google Cloud (``~/.sky/catalogs/v8/gcp/vms.csv``, column ``SpotPrice``) of
-2026-12-17. A price of the GPU machine includes its GPU. The on-demand mean of the same catalog is kept next to
-it for reference. A cost is the seconds of a record times the price of its machine; it is a rough comparison
+2026-12-18. The catalog prices a GPU machine and its GPU in two rows (the machine type, and the accelerator by
+zone); the price of the GPU machine here is their sum per zone, so it includes its GPU, as ``sky gpus list``
+shows it. The on-demand mean of the same catalog is kept next to it for reference. A cost is the seconds of a record times the price of its machine; it is a rough comparison
 of the methods, not what a run was billed.
 
 A record names no machine type, so its machine is read from the CPUs and GPUs it states (:func:`machine_of`).
@@ -15,7 +16,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SNAPSHOT = "2026-12-17"
+SNAPSHOT = "2026-12-18"
 """The date of the catalog the prices are from."""
 SOURCE = "SkyPilot catalog of Google Cloud (~/.sky/catalogs/v8/gcp/vms.csv), mean SpotPrice over every zone"
 """Where the prices are from."""
@@ -38,9 +39,10 @@ class MachinePrice:
 PRICES: dict[str, MachinePrice] = {
     price.machine: price
     for price in (
-        MachinePrice("t2d-standard-16", 0.361, 0.813, zones=118, regions=39),
-        MachinePrice("t2d-standard-32", 0.723, 1.625, zones=118, regions=39),
-        MachinePrice("g4-standard-48", 1.614, 3.887, zones=47, regions=23),  # 1 RTX PRO 6000
+        MachinePrice("t2d-standard-16", 0.364, 0.813, zones=118, regions=39),
+        MachinePrice("t2d-standard-32", 0.728, 1.625, zones=118, regions=39),
+        # the machine (1.613, on demand 3.898) plus its RTX PRO 6000 (0.563, on demand 1.254)
+        MachinePrice("g4-standard-48", 2.176, 5.152, zones=48, regions=24),
     )
 }
 """The machines of the run, by type."""
