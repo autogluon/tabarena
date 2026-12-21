@@ -7,6 +7,8 @@ from autogluon.core.constants import REGRESSION
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import ladder
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -18,6 +20,38 @@ def _released_weights() -> tuple[str, str]:
     if __version__ != "2.0.1":
         raise ImportError("LightPFN-2 requires lightpfn==2.0.1. Install tabarena[lightpfn_2].")
     return pretrained_spec()["repo_id"], validate_pretrained_pin()
+
+
+#: The wrapper's own hyperparameter, not the library's: a cached fit moves its encoded contexts to host memory.
+HOST_CONTEXTS = "host_contexts"
+
+
+def offload_contexts(model) -> int:
+    """Move the encoded training contexts of a fitted estimator to host memory, with those of its class hierarchies.
+
+    Statistics that members share stay shared. Prediction then streams each member's context to the device the
+    estimator was fitted on, as it does after the library's own offload when that device runs short.
+
+    Returns:
+        The number of estimators whose contexts moved.
+    """
+    import torch
+
+    engine = getattr(model, "regressor_", model)
+    estimators = [engine, *(engine._hier_estimators() if hasattr(engine, "_hier_estimators") else ())]
+    moved = 0
+    for estimator in estimators:
+        members = getattr(estimator, "members_", None) or []
+        if not members:
+            continue
+        shared = {
+            id(tensor) for member in members for tensor in member[-1].stats.values() if isinstance(tensor, torch.Tensor)
+        }
+        estimator._offload_contexts(0, shared_ids=shared or None)
+        # The memo maps each moved tensor to its copy; it would keep the device tensors alive.
+        estimator._host_memo = {}
+        moved += 1
+    return moved
 
 
 def _context_storage(value, *, tensors: bool):
@@ -45,6 +79,14 @@ class LightPFN2Model(AbstractTorchModel):
     The library prepares a training context with frozen weights and exposes no validation or fit time
     limit, so the wrapper has no use for ``X_val``, ``y_val`` or ``time_limit``. The benchmark config
     encodes contexts at out-of-fold prediction for fold models and at fit for the refit model.
+
+    A cached fit keeps the encoded contexts where the library leaves them, mostly on the GPU, and they load back
+    there with the model. Above 10 classes the classifier fits 3 class hierarchies whose nodes hold contexts of
+    their own (about 7 times the bytes per training row at 11 classes), which can fill the card when the model
+    loads for prediction. ``host_contexts=True`` moves every context to host memory at the end of the fit
+    (:func:`offload_contexts`), and prediction streams them to the GPU one estimator at a time; the predictions
+    are the same. A fit runs without it; it is the first fallback step, the second also caps the context at the
+    library's flat 200,000 rows (``fallbacks``).
     """
 
     #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``). It repeats the pin of
@@ -94,6 +136,13 @@ class LightPFN2Model(AbstractTorchModel):
         disabled_by=("model",),
     )
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the least
+    #: reduction first: the contexts in host memory (no reduction), then also at most 200,000 context rows, the
+    #: library's flat size that its automatic size raises to up to 500,000 rows on a large card.
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        {HOST_CONTEXTS: True},
+        {"max_context": 200_000},
+    )
     # The dummy fit builds the shared networks and their fp16 view; the Triton kernels compile in `warmup`.
     warmup_dummy_fit_kwargs: ClassVar[dict] = {"n_rows": 25_000}
 
@@ -147,6 +196,7 @@ class LightPFN2Model(AbstractTorchModel):
 
     def _set_default_params(self):
         self._set_default_param_value("n_estimators", 8)
+        self._set_default_param_value(HOST_CONTEXTS, False)
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         import torch
@@ -158,6 +208,7 @@ class LightPFN2Model(AbstractTorchModel):
         if getattr(self, "_fit_num_gpus_requested", None) == 0:
             num_gpus = 0
         params = self._get_model_params()
+        host_contexts = bool(params.pop(HOST_CONTEXTS, False))
         if all(params.get(name) is None for name in ("model", "checkpoint", "repo_id", "revision")):
             # Pass the package pin explicitly so its environment-based checkpoint override is bypassed.
             params.update(repo_id=repo_id, revision=revision)
@@ -195,6 +246,8 @@ class LightPFN2Model(AbstractTorchModel):
                 # The refit classifier keeps a training table for its auxiliary binary members.
                 self.model._tabarena_decomp_data = _context_storage((decomp["X"], decomp["y"]), tensors=True)
                 decomp["X"] = decomp["y"] = None
+            if host_contexts and offload_contexts(self.model) and torch.cuda.is_available():
+                torch.cuda.empty_cache()
         finally:
             torch.random.set_rng_state(previous_rng)
             torch.set_num_threads(previous_threads)

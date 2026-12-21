@@ -10,6 +10,7 @@ import yaml
 from tabarena.run import code_sha, lock_hash, record_failure, run_item
 from tabarena.run.arrays import TEST_FILE
 from tabarena.run.item import RECORD_FILE
+from tabarena.run.recorder import STALE_S
 from tabflow import RunStore
 from tabflow.store import base_key
 from tabflow.triage import failures, is_decided, read_worklist, rerun_batch, triage, untriaged
@@ -204,3 +205,38 @@ def test_a_rerun_someone_asked_for_is_no_failure_until_its_attempt_ended(flow):
     assert (asked["reason"], asked["by"]) == ("a machine with more memory", "maintainer")
     _commit(flow, killed.retry(), "hard_kill_timeout")
     assert killed.retry().key in {f.item.key for f in failures(flow.store, batch)}, "the next attempt failed for good"
+
+
+def test_a_rerun_takes_a_failed_item_that_would_run_again_in_its_own_run(flow):
+    """The workers of a run refuse the fixed code, so an item waiting for its next attempt there runs in the rerun."""
+    batch, raised, killed = _run(flow)
+    lost = next(item for item in batch.items if item.fold == 2)
+    worklists = flow.tmp / "triage"
+    triage(flow.store, worklists, batch)
+    assert lost.key not in {f.item.key for f in failures(flow.store, batch)}
+    signature = flow.store.record(lost).failure.signature
+    decided = {"class": "infra", "rerun": "affected", "decided_by": "maintainer", "status": "fixed_in_version_1"}
+    path = worklists / "ForkToy" / "0.yaml"
+    path.write_text(yaml.safe_dump([*yaml.safe_load(path.read_text()), {"signature": signature, **decided}]))
+
+    rerun = rerun_batch(flow.store, worklists, batch)
+
+    assert lost.key in {f.item.key for f in failures(flow.store, batch, with_pending=True)}
+    assert [item.key for item in rerun.items] == [lost.retry().key]
+
+
+def test_an_entry_of_lost_machines_shows_where_in_the_fit_each_attempt_lost_its_machine(flow):
+    item = flow.item()
+    batch = flow.batch(item)
+    attempt = item
+    for fit_s in (351.0, 900.0, 362.0):
+        flow.store.claim(attempt, "gone")
+        flow.store.beat(attempt, "gone", {"open": [{"phase": "fit", "elapsed_s": fit_s}], "item": attempt.to_dict()})
+        flow.storage.time += STALE_S + 1
+        flow.store.fail_stale(attempt, "lost")
+        attempt = attempt.retry()
+
+    (entry,) = triage(flow.store, flow.tmp / "triage", batch)["ForkToy", "0"]
+
+    assert entry["exit_cause"] == "infra"
+    assert entry["lost_at"] == [f"{item.key.rsplit('/', 1)[0]}: a0 step 0 351 s, a1 step 0 900 s, a2 step 0 362 s"]

@@ -20,6 +20,8 @@ from tabarena.store import layout
 from tabarena.store.pack import KINDS_KEY, ROW, prefix_of
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from tabarena.certify.certificate import Certificate
     from tabarena.run.arrays import CoreArrays
 
@@ -66,7 +68,8 @@ def mismatches(record: RunRecord, held: CoreArrays, reference: SplitReference) -
     if data.test_sample is not None:  # a study's item: the rows its sample draws, with the seed of the record
         if not record.item.study:
             out.append(
-                "test_sample: a record of the board states a sample of the test side; the board predicts every row."
+                "test_sample: a record of the leaderboard states a sample of the test side; "
+                "the leaderboard predicts every row."
             )
         try:
             drawn = sampled_rows(data.test_sample, reference.test_index(), seed=record.seeds.data)
@@ -122,10 +125,10 @@ class ResultStore:
             arena: The arena whose results are read.
             cache: Where files of a remote store are kept. The default is ``store/`` in the TabArena cache.
             study: A study of the arena, by name. The store then reads the results of the study and nothing of
-                the board; without one it reads the board and nothing of a study.
+                the leaderboard; without one it reads the leaderboard and nothing of a study.
             **options: Passed to the file system of a URL (an endpoint, credentials).
         """
-        self.board, self.study = arena, study
+        self.leaderboard, self.study = arena, study
         self.arena = layout.study_arena(arena, study)
         self._made = (root, options)
         self._bucket = root if hasattr(root, "fetch") else None
@@ -192,22 +195,22 @@ class ResultStore:
         return self.live(method) if upload is None else layout.UploadRef(self.arena, method, upload)
 
     def of_study(self, name: str) -> ResultStore:
-        """A store of one study of this arena on the same root and cache; an empty name gives the board."""
+        """A store of one study of this arena on the same root and cache; an empty name gives the leaderboard."""
         root, options = self._made
-        return ResultStore(root, self.board, cache=self.cache, study=name, **options)
+        return ResultStore(root, self.leaderboard, cache=self.cache, study=name, **options)
 
     def manifest(self, ref: layout.UploadRef) -> dict[str, Any]:
         """The manifest of an upload: its files with their sha256 and size.
 
         Raises:
-            VerificationError: The upload holds the results of a study and is kept with those of the board, or
+            VerificationError: The upload holds the results of a study and is kept with those of the leaderboard, or
                 the other way round.
         """
         if ref not in self._manifests:
             manifest = json.loads(self._fetch(ref.key(layout.MANIFEST_FILE)).read_text())
             held = manifest.get("study") or ""
             if held != self.study:
-                whose = {name: f"the study {name}" if name else "the board" for name in (held, self.study)}
+                whose = {name: f"the study {name}" if name else "the leaderboard" for name in (held, self.study)}
                 raise VerificationError(
                     f"{ref.prefix} holds results of {whose[held]} and is kept with those of {whose[self.study]}."
                 )
@@ -288,7 +291,7 @@ class ResultStore:
             dataset: The dataset's name.
             repeat: The repeat of the outer split.
             fold: The fold of the outer split.
-            seed_replicate: 0 on the board.
+            seed_replicate: 0 on the leaderboard.
             attempt: An attempt; the one that governs (the last) when ``None``.
             upload: An upload id; the live upload when ``None``.
             fit_key: The dataset build of the record. An upload that holds two builds of the dataset has a
@@ -377,6 +380,27 @@ class ResultStore:
             raise KeyError(f"the record of {item.dataset} names no release, so it has no reference file.")
         key = layout.reference_key(release, item.dataset, item.fit_key, item.repeat, item.fold)
         return SplitReference.read(self._fetch(key))
+
+    def missing_references(self, splits: Iterable[tuple[str, str, str, int, int]]) -> list[str]:
+        """The keys of the reference files this store does not hold; no file is fetched.
+
+        Args:
+            splits: Splits as ``(release, dataset, fit_key, repeat, fold)``.
+        """
+        missing = []
+        for split in sorted(set(splits)):
+            key = layout.reference_key(*split)
+            if self.local:
+                held = (Path(self.root) / key).is_file()
+            elif (self.cache / key).is_file():
+                held = True
+            elif self._bucket is not None:
+                held = self._bucket.head(key) is not None
+            else:
+                held = self.fs.exists(f"{self.root.rstrip('/')}/{key}")
+            if not held:
+                missing.append(key)
+        return missing
 
     def rescored(
         self, method: str, dataset: str, fit_key: str, score_fp: str, *, upload: str | None = None

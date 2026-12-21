@@ -77,7 +77,9 @@ class SmilesDescriptors(FeatureStep):
                 )
             elif block == "ecfp4":
                 morgan = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=self.ecfp_size)
-                counts = np.array([morgan.GetCountFingerprintAsNumPy(m) for m in molecules]).reshape(len(molecules), -1)
+                counts = np.array([morgan.GetCountFingerprintAsNumPy(m) for m in molecules]).reshape(
+                    len(molecules), self.ecfp_size
+                )
                 rows = pd.DataFrame(counts, index=index, columns=[f"ecfp4_{i}" for i in range(self.ecfp_size)])
             else:
                 raise ValueError(f"Unknown SMILES block {block!r}; known: rdkit2d, maccs, ecfp4.")

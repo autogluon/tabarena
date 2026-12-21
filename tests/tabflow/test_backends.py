@@ -17,7 +17,14 @@ from tabflow import (
     Launch,
     submit,
 )
-from tabflow.backends import card_problem, commands, render_skypilot, render_slurm, run_local_workers
+from tabflow.backends import (
+    SKY_NAME_LIMIT,
+    card_problem,
+    commands,
+    render_skypilot,
+    render_slurm,
+    run_local_workers,
+)
 
 
 def _launch(**changes) -> Launch:
@@ -123,6 +130,23 @@ def test_a_skypilot_launch_is_one_task_file_for_every_job():
     )
 
 
+def test_a_launch_passes_the_modules_of_methods_outside_the_registry_on_to_its_machines(monkeypatch):
+    monkeypatch.delenv("TABARENA_METHOD_MODULES", raising=False)
+    assert _launch().env == ()
+    assert _launch().run_command().startswith("/venv/bin/python -P -m tabflow work ")
+
+    monkeypatch.setenv("TABARENA_METHOD_MODULES", "private_methods,more_methods")
+    worker, certify = _launch(backend="skypilot"), _launch(command="tabflow certify --method X")
+    assert worker.env == (("TABARENA_METHOD_MODULES", "private_methods,more_methods"),)
+    run = yaml.safe_load(render_skypilot(worker))["run"]
+    assert run.startswith(
+        "env TABARENA_METHOD_MODULES=private_methods,more_methods /venv/bin/python -P -m tabflow work"
+    )
+    assert (
+        certify.run_command() == "env TABARENA_METHOD_MODULES=private_methods,more_methods tabflow certify --method X"
+    )
+
+
 def test_commands_and_what_a_launch_leaves_in_the_store(flow, tmp_path):
     slurm, sky = _launch(backend="slurm", workers=3), _launch(backend="skypilot", workers=3)
 
@@ -210,3 +234,12 @@ def test_a_card_needs_kernels_of_its_generation_in_the_installed_torch(monkeypat
     # fork an item any more, as a worker cannot
     asks = "from tabflow.backends import torch_kernels as k; f = k(); assert f is None or (f[0] and all(a >= 30 for a in f[1] or ())), f"
     subprocess.run([sys.executable, "-P", "-c", asks], check=True)  # noqa: S603
+
+
+def test_a_skypilot_launch_name_leaves_room_for_the_job_id_in_the_cluster_name():
+    name = Launch(store="gs://b/r", mirror=None, backend="skypilot").name
+    assert len(f"{name}-12345678-a2c58dae") <= 35, "GCP's limit, past which SkyPilot cuts the job id away"
+    assert len(name) <= SKY_NAME_LIMIT
+    with pytest.raises(ValueError, match="share machines"):
+        _launch(backend="skypilot", name="tabflow-20261217-105109")
+    assert _launch(backend="slurm", name="tabflow-20261217-105109").name == "tabflow-20261217-105109"

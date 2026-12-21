@@ -81,10 +81,12 @@ class TabPFNThinkingSystemModel(PriorLabsAPISystemModel):
         cap = None if timeout_s is None else _timeout_cap(self.effort, f"{version.value}_default")
         if cap is not None:
             timeout_s = min(timeout_s, cap)
+        # Under the grouping context none a row may read no other row, and the prediction frame has no group column.
+        grouped = validation_metadata.grouping_context != "none"
         split_columns = {
-            "group_col": validation_metadata.group_on,
+            "group_col": validation_metadata.group_on if grouped else None,
             "time_col": validation_metadata.time_on,
-            "group_time_col": validation_metadata.group_time_on,
+            "group_time_col": validation_metadata.group_time_on if grouped else None,
         }
         self._task_inputs = {
             "thinking_effort": self.effort,

@@ -7,12 +7,14 @@ evaluation repository. ``python -m tabarena.store`` runs pack, upload, verify an
 Results are read for a release: :func:`for_release` holds the dataset build and the scorer of every
 record against it, and :func:`rescore_upload` scores an upload again under a release's scorer.
 :func:`folder_bucket` makes a folder stand for the bucket, so a run goes through the same upload and is
-read by the same store before anything is written to R2.
+read by the same store before anything is written to R2. :func:`hub_bucket` makes a storage bucket on the Hugging
+Face Hub stand for it, for results that are shared before they are final.
 """
 
 from __future__ import annotations
 
 from tabarena.store.folder import FolderClient, folder_bucket
+from tabarena.store.hub import HubBucket, hub_bucket
 from tabarena.store.layout import UploadRef
 from tabarena.store.pack import PackError, pack, read_manifest, write_references
 from tabarena.store.r2 import (
@@ -43,6 +45,7 @@ from tabarena.store.source import (
     SplitSide,
     charged_seconds,
     for_release,
+    record_times,
     repository_of,
     sides_of,
 )
@@ -50,6 +53,7 @@ from tabarena.store.source import (
 __all__ = [
     "Bucket",
     "FolderClient",
+    "HubBucket",
     "KeyExistsError",
     "NeedsRefitError",
     "PackError",
@@ -66,11 +70,13 @@ __all__ = [
     "final_prediction",
     "folder_bucket",
     "for_release",
+    "hub_bucket",
     "lock_rules",
     "mismatches",
     "pack",
     "put_if_absent",
     "read_manifest",
+    "record_times",
     "repository_of",
     "rescore",
     "rescore_upload",

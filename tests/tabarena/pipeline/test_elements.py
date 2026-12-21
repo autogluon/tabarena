@@ -29,13 +29,13 @@ from .toy import toy_train
 def test_a_reference_rebuilds_its_element():
     splitter = DefaultValidation(folds=5, temporal="forward", rare="fit_only")
     ref = ref_of(splitter)
-    assert (ref.id, ref.version) == ("default_validation", 1)
-    assert ref_of(StratifiedSubsample(max_rows=10)).version == 1  # versions count from the first release
+    assert (ref.id, ref.version) == ("default_validation", 2)
+    assert ref_of(StratifiedSubsample(max_rows=10)).version == 2  # version 2 draws within the rows of Data Foundry
     assert ref.params["folds"] == 5 and ref.params["stop_fraction"] is None
     assert from_ref(ref) == splitter
-    assert from_ref({"id": "holdout", "version": 1, "params": {"fraction": 0.25}}) == Holdout(0.25)
+    assert from_ref({"id": "holdout", "version": 2, "params": {"fraction": 0.25}}) == Holdout(0.25)
     with pytest.raises(
-        ValueError, match="No element 'holdout' at version 99 .* has version 1 of it.* plan the batch again"
+        ValueError, match="No element 'holdout' at version 99 .* has version 2 of it.* plan the batch again"
     ):
         from_ref({"id": "holdout", "version": 99, "params": {}})
     with pytest.raises(ValueError, match="No element 'no_such_element' is registered at any version"):
@@ -85,7 +85,7 @@ def test_an_element_is_a_frozen_dataclass_with_a_unique_id():
 
     with pytest.raises(ValueError, match="already"):
 
-        @element("holdout", version=1)
+        @element("holdout", version=2)
         @dataclass(frozen=True)
         class Other:
             fraction: float = 0.1
@@ -99,7 +99,7 @@ def test_elements_nest_in_references():
         sizes: tuple = (1, 2)
 
     ref = ref_of(Outer(Holdout(0.5)))
-    assert ref.params == {"inner": {"id": "holdout", "version": 1, "params": {"fraction": 0.5}}, "sizes": [1, 2]}
+    assert ref.params == {"inner": {"id": "holdout", "version": 2, "params": {"fraction": 0.5}}, "sizes": [1, 2]}
     assert from_ref(ref) == Outer(Holdout(0.5))
 
 
@@ -144,21 +144,17 @@ def test_stratified_positions():
 
 def test_samplers():
     train = toy_train(1000, problem="multiclass")
-    rows = SimpleNamespace(
-        y=train.y, sampling_unit=None, info=train.info, default_rows=np.arange(0, 1000, 2), __len__=None
-    )
 
     class Index(SimpleNamespace):
         def __len__(self) -> int:
             return len(self.y)
 
-    rows = Index(**{k: v for k, v in vars(rows).items() if k != "__len__"})
+    rows = Index(y=train.y, sampling_unit=None, info=train.info, default_rows=np.arange(0, 1000, 2))
     budget = SimpleNamespace(train=300, test=None)
     assert np.array_equal(ContainerSample()(rows, budget=budget, seed=1, ctx=None), np.arange(0, 1000, 2))
     assert len(StratifiedSubsample(max_rows=400)(rows, budget=budget, seed=1, ctx=None)) == 300
     # a bound on the cells gives a wide task fewer rows: the rows times the feature columns the task ships
-    columns = list(train.X.columns)
-    rows.info = SimpleNamespace(problem_type=train.info.problem_type, features=columns)
+    columns = list(rows.info.features)
     wide = StratifiedSubsample(max_rows=400, max_cells=120 * len(columns))
     assert len(wide(rows, budget=None, seed=1, ctx=None)) == 120
     assert len(StratifiedSubsample(max_rows=400, max_cells=10**9)(rows, budget=None, seed=1, ctx=None)) == 400
@@ -166,7 +162,17 @@ def test_samplers():
     # the cells bound leaves a wide task min_rows rows, and never more than the rows bound allows
     assert len(StratifiedSubsample(max_rows=400, max_cells=1, min_rows=50)(rows, budget=None, seed=1, ctx=None)) == 50
     assert len(StratifiedSubsample(max_rows=40, max_cells=1, min_rows=50)(rows, budget=None, seed=1, ctx=None)) == 40
+    # the rows are drawn within the draw of Data Foundry, and a bound that draw is within leaves it as it is
+    for bound in (40, 200, 499):
+        assert np.isin(
+            StratifiedSubsample(max_rows=bound)(rows, budget=None, seed=1, ctx=None), rows.default_rows
+        ).all()
+    for bound in (500, 5000):
+        assert np.array_equal(
+            StratifiedSubsample(max_rows=bound)(rows, budget=None, seed=3, ctx=None), rows.default_rows
+        )
     # the sampling unit is kept whole while two units or more fit; rows of one unit could not be validated by unit
+    rows.default_rows = np.arange(1000)
     rows.sampling_unit = pd.Series(np.arange(1000) // 150, index=train.y.index)
     unit = rows.sampling_unit.to_numpy()
     for bound, whole in ((400, True), (160, False), (80, False)):
@@ -187,6 +193,7 @@ def test_samplers():
     assert len(StratifiedSubsample(max_rows=200)(rows, budget=None, seed=1, ctx=None)) == 200
     assert len(StratifiedSubsample(max_rows=5000)(rows, budget=None, seed=1, ctx=None)) == 1000
     assert not ContainerSample.seeded and StratifiedSubsample.seeded
+    assert StratifiedSubsample.within_draw and not getattr(ContainerSample, "within_draw", False)
 
 
 def test_a_sampler_bound_for_tasks_above_a_number_of_classes():
@@ -224,5 +231,6 @@ def test_a_sampler_bound_for_tasks_above_a_number_of_classes():
         for seed in (1, 2):
             assert np.array_equal(wide(twelve, budget=None, seed=seed, ctx=None), twelve.default_rows)
     assert len(dataclasses.replace(rule, max_rows=599)(twelve, budget=None, seed=1, ctx=None)) == 599
-    # without the number the sampler draws its own rows up to the bound, as it does on every task
-    assert len(StratifiedSubsample(max_rows=5000)(twelve, budget=None, seed=1, ctx=None)) == 1200
+    # without the number the sampler draws within the draw of the container, as it does on every task
+    assert len(StratifiedSubsample(max_rows=5000)(twelve, budget=None, seed=1, ctx=None)) == 600
+    assert len(StratifiedSubsample(max_rows=300)(twelve, budget=None, seed=1, ctx=None)) == 300

@@ -43,6 +43,15 @@ class ExternalSystemModel(AbstractExecModel):
     optimises it sets ``self.fit_metric_used = "task"``, and the record of the run then says so.
     ``task_scorer`` is ``None`` on the legacy arenas.
 
+    The system validates as it chooses. For that, a run of the TabArena-v0.2 path also sets
+    ``self.task_info`` (the task's ``TaskInfo`` from ``data_foundry.task``, with every column role in
+    ``task_info.column_roles``) and ``self.fit_roles`` (the role columns of the fit rows as stored, by
+    name and indexed like ``X``: groups, a time, also one that dates the label and is therefore in no
+    test row, units, entities, weights) for the length of the fit. A system that would rather validate on
+    the run's own inner folds sets ``uses_run_folds = True``: it then gets ``self.fold_of``, a fold
+    number per row of ``X``, on a task with groups, a time or entities (``None`` elsewhere). All three are
+    ``None`` on the legacy arenas.
+
     Your system is handed the raw data and does its own preprocessing and label handling; TabArena
     fixes the data splits and scoring, so results stay comparable to the leaderboard. Add ``__init__``
     arguments for your system's settings (forward ``**kwargs`` to ``super().__init__``) and a
@@ -73,6 +82,7 @@ class ExternalSystemModel(AbstractExecModel):
     preprocess_label = False
     can_get_oof = False
     can_get_error_val = False
+    uses_run_folds = False
 
     # Declarative warm-up defaults (see the class docstring and ``AbstractExecModel.warmup_fn``).
     warmup_modules: ClassVar[tuple[str, ...]] = ()

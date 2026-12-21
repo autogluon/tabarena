@@ -94,7 +94,7 @@ def test_an_item_runs_and_its_record_states_what_happened(tmp_path, problem):
     train = split.train()
     assert record.item.model_dump() == {
         "method": "ToySystem", "method_version": "", "config": 0, "dataset": "toy", "fit_key": task.fit_key,
-        "repeat": 0, "fold": 1, "seed_replicate": 0, "attempt": 0, "study": "",
+        "repeat": 0, "fold": 1, "seed_replicate": 0, "attempt": 0, "study": "", "fallback": 0,
     }  # fmt: skip
     assert record.seeds == Seeds.derive(task.seed, 0, 1, 0)
     assert record.pipeline == ToySystem.settings.pipeline.refs()
@@ -183,6 +183,21 @@ def test_access_order(tmp_path, monkeypatch):
     assert run_item(toy_item(task), env=toy_env(tmp_path)).status == "ok"
     assert calls == ["warmup", "train_index", "train", "fit", "test", "score"]
     assert ToySystem.warmed_for == [task.info.problem_type]  # the warm-up is told which kind of task follows
+
+
+def test_the_memory_arrow_freed_is_released_after_each_read(tmp_path, monkeypatch):
+    task = toy_task(tmp_path)
+    calls: list[str] = ToySystem.calls
+    real = item_module.open_split
+
+    def spied(item, env=None):
+        opened, split = real(item, env)
+        return opened, SpySplit(split, calls)
+
+    monkeypatch.setattr(item_module, "open_split", spied)
+    monkeypatch.setattr(item_module, "release_read_memory", lambda: calls.append("release"))
+    assert run_item(toy_item(task), env=toy_env(tmp_path)).status == "ok"
+    assert calls == ["warmup", "train_index", "train", "release", "fit", "test", "release", "score"]
 
 
 def test_a_method_that_raises_leaves_a_failure_record(tmp_path):
@@ -528,7 +543,7 @@ def test_a_launch_looks_for_the_group_context_behind_the_type_step(tmp_path):
     columns, fresh = DEFAULT_FEATURES.first_reads(task.info)["group_context"]
     assert columns and not fresh, "the type step reads every column of the group context before it"
     batch = WorkBatch(items=(toy_item(task, method="DefaultSteps"),), release="none", lock_hash="", code_sha="")
-    assert features_lacking(batch, mirror) == ["group_context@1 for toy (1 split)"]
+    assert features_lacking(batch, mirror) == ["group_context@3 for toy (1 split)"]
     required = {"mirror": mirror, "feature_cache_mode": "require"}
     record = run_item(batch.items[0], env=RunEnv(out=tmp_path / "before", **required))
     assert record.status == "failed" and record.failure.stage == "features"
@@ -541,7 +556,7 @@ def test_a_launch_looks_for_the_group_context_behind_the_type_step(tmp_path):
 
 
 def test_a_launch_asks_for_the_entry_of_the_rows_the_sampler_draws(tmp_path):
-    """An entry of the rows the container gives is no entry for a method whose sampler draws other rows."""
+    """A sampler that draws within the container's rows reads its entry; one that draws its own rows needs its own."""
     settings = dataclasses.replace(
         ToySystem.settings,
         name="DefaultStepsRows",
@@ -557,21 +572,25 @@ def test_a_launch_asks_for_the_entry_of_the_rows_the_sampler_draws(tmp_path):
     fewer = toy_item(task, method="DefaultStepsRows", study=sampled)
     batches = [WorkBatch(items=(item,), release="none", lock_hash="", code_sha="") for item in (whole, fewer)]
     assert len(build_features(batches[0], mirror)) == 1
-    lacking = ["group_context@1 for toy (1 split, rows of stratified_subsample@1)"]
-    assert [features_lacking(batch, mirror) for batch in batches] == [[], lacking]
-    required = {"mirror": mirror, "feature_cache_mode": "require"}
-    record = run_item(fewer, env=RunEnv(out=tmp_path / "before", **required))
-    assert record.status == "failed" and record.failure.stage == "features", "what the launch refuses fails here"
-    assert len(build_features(batches[1], mirror)) == 1
+    # a row cap draws within the rows of the container: the feature steps are fitted on those, as for every
+    # method, and the entry built for them is the one the capped fit reads
     assert [features_lacking(batch, mirror) for batch in batches] == [[], []]
-    record = run_item(fewer, env=RunEnv(out=tmp_path / "after", **required))
+    assert build_features(batches[1], mirror) == [], "the capped fit has no entry of its own to build"
+    required = {"mirror": mirror, "feature_cache_mode": "require"}
+    record = run_item(fewer, env=RunEnv(out=tmp_path / "fewer", **required))
     assert record.status == "ok", record.failure
     assert record.timing.feature_cache["group_context"] == "hit"
-    assert record.data.n_fit_rows < run_item(whole, env=RunEnv(out=tmp_path / "whole", **required)).data.n_fit_rows
+    full = run_item(whole, env=RunEnv(out=tmp_path / "whole", **required))
+    assert full.status == "ok" and full.timing.feature_cache["group_context"] == "hit", full.failure
+    assert record.data.n_fit_rows <= 60 < full.data.n_fit_rows
+    assert SAMPLE_BOUND in record.method.size_rules_fired
+    # a sampler that draws rows of its own asks for their entry, and what the launch refuses fails on the machine;
     # a split hands a fit its rows in ascending position: rows in another order name the same entry
     backwards = toy_item(task, method="DefaultStepsRows", study={"sampler": dataclasses.asdict(ref_of(Backwards()))})
     batch = WorkBatch(items=(backwards,), release="none", lock_hash="", code_sha="")
-    assert features_lacking(batch, mirror) == ["group_context@1 for toy (1 split, rows of test_sampler_backwards@1)"]
+    assert features_lacking(batch, mirror) == ["group_context@3 for toy (1 split, rows of test_sampler_backwards@1)"]
+    record = run_item(backwards, env=RunEnv(out=tmp_path / "before", **required))
+    assert record.status == "failed" and record.failure.stage == "features"
     assert len(build_features(batch, mirror)) == 1 and features_lacking(batch, mirror) == []
     record = run_item(backwards, env=RunEnv(out=tmp_path / "backwards", **required))
     assert record.status == "ok" and record.timing.feature_cache["group_context"] == "hit", record.failure
@@ -580,7 +599,7 @@ def test_a_launch_asks_for_the_entry_of_the_rows_the_sampler_draws(tmp_path):
     alone = toy_item(task, method="DefaultStepsRows", study=rule)
     batch = WorkBatch(items=(alone,), release="none", lock_hash="", code_sha="")
     assert features_lacking(batch, mirror) == []
-    assert features_lacking(batch, tmp_path / "nobody_built") == ["group_context@1 for toy (1 split)"]
+    assert features_lacking(batch, tmp_path / "nobody_built") == ["group_context@3 for toy (1 split)"]
     # a sampler that raises is named with its method and task
     failing = toy_item(task, method="DefaultStepsRows", study={"sampler": dataclasses.asdict(ref_of(FailingSampler()))})
     batch = WorkBatch(items=(failing,), release="none", lock_hash="", code_sha="")
@@ -607,10 +626,19 @@ def test_a_split_step_whose_columns_are_all_taken_away_gets_a_note_from_the_buil
     both = WorkBatch(items=(*batch.items, *alive.items), release="none", lock_hash="", code_sha="")
     assert features_lacking(both, mirror) == ["test_split_c@1 for toy (1 split)"]
     # and of this sampler: other rows can have what these lack
+    drawn = {"sampler": dataclasses.asdict(ref_of(Backwards()))}
+    other_rows = WorkBatch(
+        items=(toy_item(task, method="DeadToy", study=drawn),), release="none", lock_hash="", code_sha=""
+    )
+    assert features_lacking(other_rows, mirror) == [
+        "test_split_c@1 for toy (1 split, rows of test_sampler_backwards@1)"
+    ]
+    # a row cap draws within the rows of the container, which its feature steps are fitted on: the note is its too
     sampled = {"sampler": dataclasses.asdict(ref_of(StratifiedSubsample(max_rows=60)))}
-    other_rows = toy_item(task, method="DeadToy", study=sampled)
-    fewer = WorkBatch(items=(other_rows,), release="none", lock_hash="", code_sha="")
-    assert features_lacking(fewer, mirror) == ["test_split_c@1 for toy (1 split, rows of stratified_subsample@1)"]
+    fewer = WorkBatch(
+        items=(toy_item(task, method="DeadToy", study=sampled),), release="none", lock_hash="", code_sha=""
+    )
+    assert features_lacking(fewer, mirror) == []
     # and of this data seed: a sampler draws other rows for another one
     reseeded = WorkBatch(
         items=(dataclasses.replace(batch.items[0], seed_replicate=1),), release="none", lock_hash="", code_sha=""
@@ -655,7 +683,7 @@ def test_a_split_on_which_the_type_step_drops_the_columns_of_the_group_context_g
     items = tuple(toy_item(task, method="DefaultStepsConstant", fold=fold) for fold in (0, 1))
     batch = WorkBatch(items=items, release="none", lock_hash="", code_sha="")
     assert features_lacking(batch, mirror) == [
-        "group_context@1 for toy (2 splits)",
+        "group_context@3 for toy (2 splits)",
         "text_tfidf@1 for toy (2 splits)",
     ]
     written = build_features(batch, mirror)
@@ -701,7 +729,7 @@ def test_the_entries_built_for_a_batch_are_the_ones_its_items_and_a_later_run_re
     prepare(batch, mirror, env=RunEnv(out=out))
     said = []
     written = build_features(batch, mirror, say=said.append)
-    # one entry for the sample both configs fit on, one for the rows of the item of another split, without the study
+    # one entry for the rows of the container both capped configs draw within, one for the item of another split
     assert len(written) == 2 and len(said) == 2 and "split steps" in said[0]
     fits = []
     monkeypatch.setattr(_SlowDouble, "fit", lambda self, X, info, y=None: fits.append(len(X)))
@@ -753,9 +781,9 @@ def test_the_entries_of_a_sampled_test_side_hold_its_rows_and_are_entries_of_the
     register_method(MethodEntry(name="CachedToy", cls=_CachedToy, configs=({},)), replace=True)
     task = toy_task(tmp_path, n=600)
     sample = SampledTest(max_rows=40)
-    board = toy_item(task, method="CachedToy")
+    leaderboard = toy_item(task, method="CachedToy")
     study = toy_item(task, method="CachedToy", study_name="small", test_sample=sample.to_dict())
-    batches = [WorkBatch(items=(item,), release="none", lock_hash="", code_sha="") for item in (board, study)]
+    batches = [WorkBatch(items=(item,), release="none", lock_hash="", code_sha="") for item in (leaderboard, study)]
     mirror, out = tmp_path / "mirror", tmp_path / "out"
     prepare(batches[0], mirror, env=RunEnv(out=out))
 
@@ -775,7 +803,7 @@ def test_the_entries_of_a_sampled_test_side_hold_its_rows_and_are_entries_of_the
     lacking = [features_lacking(batch, mirror) for batch in batches]
     assert len(lacking[0]) == 1 and "slow" in lacking[0][0] and lacking[1] == []
     aside.rename(mirror / "features" / written[0])
-    for item in (board, study):
+    for item in (leaderboard, study):
         record = run_item(
             item, env=RunEnv(out=out, mirror=mirror, scratch=tmp_path / "scratch", feature_cache_mode="require")
         )
@@ -1006,7 +1034,7 @@ def test_an_item_is_explained_in_words_before_it_runs(tmp_path):
     lines = text.splitlines()
     assert lines[0] == "ToySystem c0 on toy r0 f1 (system)"
     assert "  budget: fit 3,600 s, predict 1,800 s, setup 900 s" in lines
-    assert any(line.startswith("  validation: default_validation@1 {'folds': 8,") for line in lines)
+    assert any(line.startswith("  validation: default_validation@2 {'folds': 8,") for line in lines)
     # 400 train rows, of which seven of eight folds are one fit
     assert lines[-1] == "  largest single fit: 350 rows x 3 features; limits broken: none"
     unlimited = explain_item(toy_item(task, budget=Budget(fit_s=60.0, predict_s=None)))

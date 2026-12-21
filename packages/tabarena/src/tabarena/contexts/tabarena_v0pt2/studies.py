@@ -1,8 +1,8 @@
-"""Studies: the results of a plan that departs from the arena, read next to those of the board.
+"""Studies: the results of a plan that departs from the arena, read next to those of the leaderboard.
 
 A study is a plan with other settings of a method, another budget policy or other seeds. Its results are stored
 under its name (:func:`tabarena.store.layout.study_arena`) and are in no leaderboard. The functions here put the
-entries of a study next to the board entries of the same methods. :data:`STUDY_PLANS` are the studies the arena
+entries of a study next to the leaderboard entries of the same methods. :data:`STUDY_PLANS` are the studies the arena
 names: what each changes and the tasks it runs on, so a plan needs the name alone. One of them, ``smoke``, is the
 end-to-end check of the benchmark itself: every task of a release on a small sample of its train rows and of its
 test rows and under a short budget, so that every item of every method finishes, on the default machine.
@@ -35,7 +35,7 @@ SMOKE_CELLS = 1_000_000
 SMOKE_MIN_ROWS = 1_000
 """The rows the cells bound of the ``smoke`` study leaves a side, however wide the task is."""
 STUDY_COLUMNS = (*COLUMNS, "study", "seed_replicate")
-"""The columns of :func:`study_entries`: the entry columns, the study (empty on the board), the seed replicate."""
+"""The columns of :func:`study_entries`: the entry columns, the study (empty on the leaderboard), the seed replicate."""
 ENTRY = ["method", "base_method", "dataset"]
 SPLIT = ["repeat", "outer_fold"]
 
@@ -75,8 +75,8 @@ class StudyPlan:
     configs: int | None = None
     """The configs per method when a plan names no count; the arena's count when ``None``."""
     test_sample: SampledTest | None = None
-    """The test rows an item predicts and scores; the whole test side when ``None``, as on the board. A study
-    that reads its results against the board keeps the whole side."""
+    """The test rows an item predicts and scores; the whole test side when ``None``, as on the leaderboard. A study
+    that reads its results against the leaderboard keeps the whole side."""
 
 
 STUDY_PLANS: dict[str, StudyPlan] = {
@@ -118,23 +118,24 @@ STUDY_PLANS: dict[str, StudyPlan] = {
                 system_multiple=1.0,
                 large_above_cells=None,
             ),
-            subset="pilot",
+            subset="lite",
             configs=1,
             test_sample=SampledTest(max_rows=SMOKE_ROWS, max_cells=SMOKE_CELLS, min_rows=SMOKE_MIN_ROWS),
         ),
     )
 }
-"""The three ablations of the default validation on temporal tasks, each read against the board with
-:func:`against_board`, and ``smoke``, the check of the run path: the first split of every task, the default
+"""The three ablations of the default validation on temporal tasks, each read against the leaderboard with
+:func:`against_leaderboard`, and ``smoke``, the check of the run path: the first split of every task, the default
 config, at most :data:`SMOKE_ROWS` train rows and :data:`SMOKE_CELLS` train cells (and :data:`SMOKE_MIN_ROWS`
 rows of a task that wide), three inner folds, and 30 minutes for a fit and for the fit of a system. The sample
 is drawn with the seed every method shares on a split, so every method of a smoke run fits the same rows, and a
-method's own sampler is replaced. The cells bound is there for the wide tasks: a method that cannot stop early
+method's own sampler is replaced. It is drawn within the rows Data Foundry drew, which the feature steps are fitted
+on as on the leaderboard. The cells bound is there for the wide tasks: a method that cannot stop early
 pays for every column of its rows, and a text step multiplies the columns. The 30 minutes cover the slow case
 of a small sample, the 25 inner fits (5 folds, 5 repeats) of a small train side. The test side is sampled
 with the same bounds (:class:`~tabarena.run.SampledTest`), without a label, by the same seed, so every method
 predicts the same rows and a prediction costs little on every task: its limit is the 30 minutes of a fit, and
-every task runs on the default machine tier. The run therefore says nothing about the limits of the board:
+every task runs on the default machine tier. The run therefore says nothing about the limits of the leaderboard:
 whether a method predicts the whole test side of a large task in time and in memory shows in a pilot under the
 arena's budget. The limits are set so that no item of a registry method fails; a smoke run with a failed item
 has found something to fix, in the method, the run path or the study.
@@ -152,20 +153,21 @@ def study_entries(
     seed_replicates: Sequence[int] = (0,),
     workers: int = 1,
 ) -> pd.DataFrame:
-    """The entries of some methods under a study, and their board entries (:meth:`TabArenaV0pt2Context.study`).
+    """The entries of some methods under a study, and their leaderboard entries (:meth:`TabArenaV0pt2Context.study`).
 
     Raises:
-        ValueError: The study scored other test rows of a split than the board, or its methods than each other
-            (a study with a sample of the test side). Its errors are no difference to the board's:
+        ValueError: The study scored other test rows of a split than the leaderboard, or its methods than each other
+            (a study with a sample of the test side). Its errors are no difference to the leaderboard's:
             :meth:`TabArenaV0pt2Context.of_study` reads such a study as a leaderboard of its own.
     """
     from tabarena.contexts.tabarena_v0pt2.evaluation import first_apart, scored_other_rows
 
     datasets = set(context.cells(subset).dataset)
-    apart = scored_other_rows(store.of_study(name), methods, datasets=datasets, board=store.of_study(""))
+    apart = scored_other_rows(store.of_study(name), methods, datasets=datasets, leaderboard=store.of_study(""))
     if apart:
         raise ValueError(
-            f"The study {name} is not read next to the board, the two scored other test rows:\n  " + first_apart(apart)
+            f"The study {name} is not read next to the leaderboard, the two scored other test rows:\n  "
+            + first_apart(apart)
         )
     sides = ((store.of_study(""), "", (0,)), (store.of_study(name), name, tuple(seed_replicates)))
     frames = []
@@ -189,34 +191,34 @@ def _errors(entries: pd.DataFrame, by: str | pd.Series) -> pd.DataFrame:
     return done.pivot_table(index=[*ENTRY, *SPLIT], columns=by, values="metric_error", aggfunc="mean")
 
 
-def against_board(entries: pd.DataFrame) -> pd.DataFrame:
-    """Per entry and dataset: the error on the board and under the study, on the splits both have.
+def against_leaderboard(entries: pd.DataFrame) -> pd.DataFrame:
+    """Per entry and dataset: the error on the leaderboard and under the study, on the splits both have.
 
     Args:
         entries: :func:`study_entries` of one study.
 
     Returns:
-        ``method`` (the entry), ``base_method``, ``dataset``, ``n_splits``, ``error_board``, ``error_study`` and
+        ``method`` (the entry), ``base_method``, ``dataset``, ``n_splits``, ``error_leaderboard``, ``error_study`` and
         ``difference``. The errors are means over the splits with a finished entry on both sides, and the
-        study's also over its seed replicates. ``difference`` is the study's error minus the board's: below
+        study's also over its seed replicates. ``difference`` is the study's error minus the leaderboard's: below
         zero, the study has the lower error. An entry without such a split has no row.
     """
-    columns = [*ENTRY, "n_splits", "error_board", "error_study", "difference"]
-    per_split = _errors(entries, entries.study.eq("").map({True: "board", False: "study"}).rename("side"))
-    if not {"board", "study"} <= set(per_split.columns):
+    columns = [*ENTRY, "n_splits", "error_leaderboard", "error_study", "difference"]
+    per_split = _errors(entries, entries.study.eq("").map({True: "leaderboard", False: "study"}).rename("side"))
+    if not {"leaderboard", "study"} <= set(per_split.columns):
         return pd.DataFrame(columns=columns)
-    both = per_split.dropna(subset=["board", "study"])
+    both = per_split.dropna(subset=["leaderboard", "study"])
     out = both.groupby(level=ENTRY).agg(
-        n_splits=("board", "size"), error_board=("board", "mean"), error_study=("study", "mean")
+        n_splits=("leaderboard", "size"), error_leaderboard=("leaderboard", "mean"), error_study=("study", "mean")
     )
-    out["difference"] = out.error_study - out.error_board
+    out["difference"] = out.error_study - out.error_leaderboard
     return out.reset_index()[columns]
 
 
 def seed_spread(entries: pd.DataFrame) -> pd.DataFrame:
     """Per entry and dataset: how far the error moves with the seed.
 
-    The rows of the board are seed replicate 0 and count as one replicate next to those of the study, so the
+    The rows of the leaderboard are seed replicate 0 and count as one replicate next to those of the study, so the
     table is for a study that changes the seeds and nothing else.
 
     Args:

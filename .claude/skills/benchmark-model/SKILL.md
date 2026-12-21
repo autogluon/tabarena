@@ -218,6 +218,10 @@ duplicate of themselves, and a `FAIL` names the kind of cause. A library with a 
 wrapped in its inductive one; one without an inductive mode stops the run until its authors add one
 (autogluon/tabarena#720). A pin bump that claims a fix gets the same tool and the full review again:
 LimiX `977c3de` fixed its preprocessing and still failed three probes through paths outside the diff.
+On a TabArena-v0.2 run the same rule holds per group: certify's `respects_groups` gate (part of the
+fast tier) fails a method whose predictions move with rows of other groups, with later rows under
+`past_rows`, with the row order or with the group names (add-model's `references/model_patterns.md`,
+item 6, the paragraph on grouped tasks).
 
 For a checkpoint whose training data is not purely synthetic, or one that replaces a checkpoint
 with a `leakage_evidence` entry, run `python -P -m tabarena.tools.audit_contamination --model <Method>`
@@ -457,6 +461,7 @@ and classify:
 | `LocalEntryNotFoundError`, `PretrainedWeightsUnavailableError`, `WeightsUnavailableError` | the job ran with `offline_weights` and a checkpoint was not in the shared cache | re-run `setup` (its head-node prefetch fills the cache) or set `offline_weights=False` on the plan for that run |
 | `##### item FAILED` lines with `##### bundle summary: ok=N failed=M` | one item of the bundle failed; the array task continues with its siblings and exits non-zero at the end | count the `results.pkl` files, not the task state: a `FAILED` task may have completed most of its items, and only the failed ones are missing |
 | a pool stuck below its size with workers in `STARTING` after their setup log ends `SUCCEEDED`, the controller log (`sky jobs pool logs --controller --no-follow --tail 300 <pool>`) repeating `Found 2 node(s) with the same cluster name tag`, `sky_progress.sh --pool <pool>` printing `DUPLICATE VM` | two workers share one GCP cluster name because the pool name is too long (Step 5); the prober fails on every pass and promotes no worker | do not delete one of the VMs, it may belong to the other worker; cancel the launch's worker jobs, take the pool down, re-run `setup` with a pool name of at most 22 characters and launch again (finished items stay cached) |
+| a tabflow worker job ending with exit code 4 and `already runs on this machine` in `sky jobs logs <id>`; before the guard, two heartbeat owners with the same `host` name and boot id at once | two managed jobs of one launch got the same cluster on GCP: SkyPilot cuts `<launch name>-<job id>` to 35 characters and a 2-character hash, so a launch name longer than 17 characters loses the job id (the same cause as the pool row above). The second worker shares the first one's memory, so an out-of-memory failure next to it is no evidence against the method. The second worker takes no items, waits until the first has ended, and ends | nothing for the job itself. Keep tabflow's default launch names (`tf-MMDD-HHMMSS`; `Launch` refuses a longer SkyPilot name), and rerun an out-of-memory failure that ran next to another worker before changing the method |
 | an item running far past a finished sibling's time, `#RECOVERIES > 0` for its job in `sky jobs queue --all`, `resuming own claim` in `sky jobs logs <id>` | the worker was replaced (a spot preemption, or a pool re-apply, see Step 5) and the item restarted from scratch; not a stall | nothing, apart from noting the restart in the log entry; compare the fit times of finished siblings before calling an item stuck |
 | `OSError: [Errno 28] No space left on device` in `save_child` / `save_pkl`, or a Ray `OutOfMemoryError` with one runner holding most of the node's RAM, on small tables too | the fitted model saves far larger than its cache: on an AutoGluon that pickled tensors, slices of one batched tensor each wrote the whole storage (FTFM, ftfm_21102026: 8x, 34 GB for a 22k-row table); with `model_tensors.pt`, a slice that keeps a much larger tensor alive. AutoGluon saves and sizes the model, so disk and RAM fill together | cancel the launch; on one VM, run a failed item and sample `df`, the item scratch (`du`) and the runner's RSS; compare the refit model's `model.pkl` and `model_tensors.pt` with the expected cache size (`python -P -m tabarena.tools.audit_pickle --model <Method>` in the run venv). Fix in the wrapper (copy such a slice into its own storage after `fit`, see add-model's "Context caches: only in the refit model"), rerun the failed tables on that VM, then relaunch the full run under a new `benchmark_name` |
 | `(raylet) Task run_bash_command_with_log_and_return_pid failed due to oom. There are infinite oom retries remaining` in `sky jobs logs <id>`, the node near 95% of its RAM, only on the largest tables, the item restarting from scratch every few minutes | the wrapper keeps a fitted state that grows with the training rows (a context or KV cache) inside `model.pkl`, and AutoGluon's pickled-size estimate and save copy it (Seldon on GiveMeSomeCredit, #701) | cancel the launch: the retries never end. Confirm with `python -P -m tabarena.tools.audit_pickle --model <Method>` in the run venv, make the state reach AutoGluon's `model_tensors.pt` (an AutoGluon that writes it, the state held as torch tensors), and rerun every item of the model, not only the failed ones: the copy also inflated the training time of every item that passed |
@@ -477,8 +482,114 @@ leaderboard with imputed cells for the new model is not a result to report: it i
 that still have to run. This holds for test and smoke runs without exception (no method is imputed
 there), and for a real run until the maintainer decides otherwise for a named item. The first
 smoke run of TabArena-v0.2 is the example of what not to do: 39 failed items were closed in the
-triage as `unfixable` by Claude, and two foundation models stood on top of a board with a third of
+triage as `unfixable` by Claude, and two foundation models stood on top of a leaderboard with a third of
 their cells imputed. Every one of those failures had a fix:
+
+A fix belongs to the method, not to the run. It goes into the model's wrapper, its config or the settings
+its class states (`pipeline_elements`, a `MethodSettings` limit), is frozen as a version of the method
+(`python -P -m tabarena.method.history freeze <Method> --note ...`, with `--code-change` for a wrapper fix),
+recertified, and the items rerun from the triage (`status: fixed_in_version_N`, `rerun: affected`). A cap
+that the plan sets for single items (a study element or a limit on the failed items only) is no fix: the
+result would describe how the run was set up and not what the method is, and the next run of the method
+fails the same way. On a timeout or out of memory, reduce the compute so the model still gives its best,
+and take the least reduction that fits, measured on the failed shape.
+
+### Fallback steps
+
+Every item first runs the model as it is, on all its rows and columns. A reduction is a fallback step the
+model class states (`fallbacks`, a tuple of config changes, least reduction first): an attempt that failed
+on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in the workers and in a triage
+rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
+cell cap, a context size), so it leaves every table below that shape as it was.
+
+The steps write down what a practitioner does by hand when a model does not fit a table: try the same model
+with less and less compute until it fits, and change as little as possible on the way. A model that fits every
+table needs no steps, and a model with many steps is one that is hard to run, which is worth knowing. The
+benchmark states the steps once per model, instead of letting each run improvise, for three reasons: every
+dataset gets the same ladder (so a step is a property of the model and not of the datasets that failed), the
+record shows how far down a result went, and the next run of the model takes the same path. Write the steps
+with `ladder(...)` from `tabarena.models._fallbacks`, one argument per step stating only what it adds to the
+step before (`ladder(SEQUENTIAL_FOLDS, {CAPS: {"max_depth": 7}}, row_cap(250_000, 500_000_000))`), and put
+the measurement behind each step in the comment above `fallbacks`. A model whose later step drops a reduction
+of an earlier one (Kumo-Tabular fits without its KV cache first, then with a smaller cached context) states
+its steps whole.
+
+Order the steps so every config keeps as much of the data as it can, from the least reduction to the most:
+
+1. Fix the memory estimate, not the folds. AutoGluon's parallel fold strategy fits as many folds at once as
+   the estimates of the model and the data leave room for in host memory (and in GPU memory, for a model that
+   estimates it), down to one at a time. An item that runs out of memory with folds in parallel therefore means
+   the estimate is too low: fix it in the wrapper (`_estimate_memory_usage`, `estimate_gpu_memory_usage`),
+   measured against the record's peak memory. A GPU model without a GPU estimate gets every fold on one card,
+   so give it `_estimate_gpu_memory_usage_static` (AutoGluon's own where AutoGluon has the model, as TabM and
+   RealMLP reuse it). The run sets `ag.max_gpu_memory_usage_ratio = None` for every model, so the estimate only
+   spreads the folds and never skips a fit: a real out-of-memory error goes to the fallback steps.
+   Fitting the folds one after the other (`SEQUENTIAL_FOLDS`, the
+   config key `set.parallel_folds: False`) is a last resort for a new model: add it as a step only when the
+   estimate cannot be made right (the library's memory depends on something AutoGluon does not see, a bug in
+   the library, or a wrapper that overrides the fold strategy), and say which in the comment. The models of the
+   first trial of TabArena-v0.2 carry it as their first step from before this rule; their estimates get fixed
+   when one of them fails again.
+2. Cap the hyperparameters that make a config expensive (`CapsMixin`, the config keys `caps` and `floors`):
+   `{"caps": {"max_depth": 7}}` lowers a depth above 7 to 7 and leaves a smaller one as it is, `floors` raises
+   a value below the bound. A config that leaves the hyperparameter out is compared against the library's
+   default (`cap_defaults`, or `_cap_default` where it depends on the task). A string value is left alone
+   unless the class reads it as a number (`_cap_value`: EBM reads `interactions="3x"` as 3 pairs per feature).
+   Configs that ran within the limits keep their values, so the step changes only the expensive configs and
+   every config still fits on all rows.
+3. Cap the columns (`MAX_COLS`, AutoGluon's `ag.keep_top_features`), engaged only on tables wider than the cap.
+4. Subsample the rows (`row_cap(max_rows, max_cells)`), the last step. A table too large for the host at any
+   setting (numerai_v5_2_1m, 1M rows x 2,377 columns) is subsampled; the method has to become more efficient
+   to fit it whole. Data Foundry's draw for the row budget stays the first reduction either way. A model that
+   subsamples per estimator itself (Kumo-Tabular draws a context per member) keeps its own subsampling in its
+   steps, with a smaller fixed size per step, since members that read different rows use more of the data. A
+   model that fits a context per fit (Causilo) takes `SUBSAMPLE_CELLS`, AutoGluon's `ag.subsample_cells`, drawn
+   in each fold's fit (whole groups when the bag has them, else each class's share). Every other model gets
+   `row_cap`, one sample before the inner folds that keeps whole groups and the newest rows of a temporal task.
+
+A cap is a fallback step only, never a change to the search space or to the first attempt: it engages after
+an attempt failed, and the failed configs show which hyperparameter to cap. Take the cap from a quick
+estimate, not an exhaustive sweep: napkin math on what grows with the hyperparameter (the histograms of
+XGBoost grow with the nodes of a level, the split search of a forest with the features a split looks at) or
+a proxy fit on a synthetic table of the failed shape, and write the estimate in the comment above
+`fallbacks`. In the first trial of TabArena-v0.2 XGBoost caps `max_depth` at 7 (a proxy of 300,000 x 400 rows
+took 1.1 GB above the data at depth 10 and none at depth 7), RandomForest caps `max_features` at 0.5 and
+ExtraTrees at 0.25 (the configs past the time limit looked at 0.88 to 0.95 and 0.5 to 0.75 of the features),
+and EBM caps `interactions` at 500 pairs (its fold models held 42.8 GB at about 3,900 pairs and 20 classes).
+A failure after the fit, while the fitted models are held, needs a cap on what the model keeps, not on the data.
+
+How a run takes the steps. Every item runs until it passes; the leaderboard's config states this as
+`run_until_pass = True`, and the policy lives here, not in the config:
+
+- An attempt that runs out of memory or time runs again at the model's next step while the model has one
+  (`tabflow.worker.falls_back`); the steps do not count against the attempts.
+- A failure the method had no part in (`infra`, `preempted`) runs again up to `MAX_ATTEMPTS` (3) attempts in
+  all (`tabflow work --max-attempts`).
+- Anything else, and a failure past the last step, goes to triage (`tabflow triage`): fix it as a new step or
+  a wrapper fix, which is a new method version, and run the item again (`tabflow rerun`). A test run ends
+  with no imputed cell.
+- A step that changes only parallelism (`SEQUENTIAL_FOLDS`) does not make a fit faster, and the workers do not
+  skip it after a timeout. A triage rerun of a timeout can start at the next step that reduces compute; a
+  model that times out gets no such step as its next one.
+
+A limit is one rule for every dataset, never a change for the datasets that failed. Before the rerun of a
+new step is planned, list the items that passed without it and lie above the shape where the step engages
+(the shapes of the failed and the passed items, against the step's caps). Each such item either runs again
+with the step, or the step is made general enough that it does not change them, and the maintainer decides
+which, case by case. Report that list with the fix; leave the decision to the maintainer.
+Which reduction suits which failure:
+
+- out of memory at predict: predict the test rows in batches, or fix the wrapper's own batch estimate.
+  Neither touches the train rows, so the model is unchanged; prefer it to a subsample.
+- out of memory or time in fit on many rows: subsample the rows (the model's own cap as a fallback step, or
+  the benchmark's sampler below), engaged only above the shape that failed. A fallback step sets the sampler
+  with `row_cap(max_rows, max_cells)` from `tabarena.models._fallbacks` (its `pipe.sampler` key).
+- out of memory on many columns: a column cap in that model only (`MAX_COLS` from the same module is
+  AutoGluon's `ag.keep_top_features`, which keeps the columns of highest F-score on the fit's train rows). No model states `max_features` (or
+  `max_cells`) unless it failed without one. A limit only skips tasks, and the limits taken over from
+  stock AutoGluon or from earlier declarations were not measured for this benchmark.
+- a crash on a dtype (`pandas.NA` in scikit-learn, `uint32` in torch): a general rule in the feature steps
+  (`Types` hands numeric columns on in NumPy dtypes), never a cast for one dataset.
 
 | Failure | Fix |
 |---|---|
@@ -486,7 +597,8 @@ their cells imputed. Every one of those failures had a fix:
 | out of GPU or host memory | less memory per fit (folds in sequence, a smaller batch or context) or the sampler above. A really large task runs on the larger card for every method: the plan puts the tasks above its size bound on the large machine tier before the run (`BudgetPolicy.large_above_cells`, R-FAIL-7), never around the items that failed, and `tabflow launch --machine large --gpus 1 --accelerator RTXPRO6000` starts the workers for them |
 | out of host memory on a task whose data is small (`oom_host`, the record ending with what the item's processes held) | reproduce it on a node of the run's machine type and image, never only on the login node. The heap of a process can grow while the method uses little, and whether it does depends on the allocator of the image (glibc 2.35 on the run machines of the pilot, a newer one on the login node). `mallinfo2` read inside the process tells the memory in use from the free heap. The pilot's case (`pilot9-20261209`): AutoGluon's fastai model kept one small tensor per training batch, each fold process grew to 15 GB in ten minutes on the run machines and stayed flat in four local runs, and the fix was in the model |
 | a crash outside the method (Ray, the node, a network read) | `tabflow rerun --store <run> --cause exception --reason ... --by ...`, then workers for it |
-| an item that lost its preemptible machine in every attempt (`preempted`) | `tabflow rerun --store <run> --cause preempted --reason ... --by ...`, then `tabflow launch --on-demand --all-items`: a machine that is not preempted takes the item whether it was planned for a preemptible machine or not (on its machine tier, `--machine`). A plan keeps long items off preemptible machines from the start (`tabflow plan --on-demand-above-s`) |
+| an item that lost its machine at the same point of its fit in several attempts (`preempted` or `infra`; the triage entry's `lost_at` shows fit times close to each other on different machines) | check whether running out of host memory explains it before an attempt takes a fallback step; the run records such losses as lost machines and leaves the call to triage. Two checks: (1) `sky jobs logs --controller <id>`: "health probe failed" on a VM that was still up is a frozen machine, a preempted or STOPPED cluster is a real preemption; (2) an estimate of the memory: the peak in the last heartbeat, the peaks of the item's other splits and of its dataset on the same machine tier, and what the step it ran holds (bag folds fitted in parallel hold a copy of the data each). When the estimate comes near the machine's memory, decide the entry as `too_much_memory` with that evidence and plan the item at its next fallback step by hand (a batch with `fallback` one higher, as a recorded `oom_host` would get). When it does not, it is a preemption: the row below. Never move a frozen item to an on-demand machine: it freezes there too. `alfa_battle_2_0_task_2` with Linear (trial1-20261214) lost six machines at 350 to 470 s with 48 GB in the last heartbeat; the controller log said health probe failed, and another split of the dataset passed once in two attempts at a 48 GB peak |
+| an item that lost its preemptible machine in every attempt (`preempted`), at different points of its fit | `tabflow rerun --store <run> --cause preempted --reason ... --by ...`, then `tabflow launch --on-demand --all-items`: a machine that is not preempted takes the item whether it was planned for a preemptible machine or not (on its machine tier, `--machine`). A plan keeps long items off preemptible machines from the start (`tabflow plan --on-demand-above-s`) |
 | an output that cannot be scored (an overflow after the inverse of a target transform) | a general rule in the pipeline, then a rerun; never a special case for one dataset. The overflow became R-SCORE-8: value predictions are held to a range around the train targets on every task whose target ships transformed |
 
 `unfixable` in a triage worklist is the maintainer's decision, made after these were tried, and
@@ -532,6 +644,14 @@ split and method), the `tuning-impact-elo*` bar plots,
 `winrate_matrix.*` plus `winrate_explorer.html`, the four `pareto_front_*` figures (Elo and
 improvability against train and inference time; the new model carries a boxed label in each) and the
 two `pareto_front_explorer*.html` pages. The log ends with `Position of this run's methods`.
+
+A TabArena-v0.2 run is evaluated from a result store: `tabarena.store.pack` per method, `upload` into
+R2 or into a folder (`folder_bucket`), then `TabArenaV0pt2Context.evaluate`. The tuned and ensembled
+entries of a method with more than one config score against the reference file of each split (its
+labels and role columns), so the store has to hold them. `upload` writes the ones of the splits it
+uploads, and the evaluation stops before it computes anything when one is missing, naming the first.
+For results uploaded with `references=False`, write them with
+`tabarena.store.write_references(<release>, <folder>)` into the folder store first.
 
 Report to the maintainer, in this order:
 

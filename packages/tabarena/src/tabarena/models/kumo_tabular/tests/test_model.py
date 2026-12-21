@@ -12,6 +12,32 @@ def test_no_index_when_the_context_fits():
     assert context_subsample_index(n_rows=100, num_estimators=4, max_context_size=None, seed=0) is None
 
 
+def test_the_fallback_steps_halve_the_members_then_cap_the_columns_then_the_context():
+    from tabarena.method.settings import class_settings, fallback_config
+    from tabarena.models._fallbacks import MAX_COLS
+    from tabarena.models.kumo_tabular.model import (
+        KumoTabularMediumModel,
+        KumoTabularModel,
+        KumoTabularSmallModel,
+    )
+
+    for cls, members in ((KumoTabularModel, 8), (KumoTabularMediumModel, 4), (KumoTabularSmallModel, 4)):
+        settings = class_settings(cls)
+        assert fallback_config(settings, {"cache_context": False}, 0) == {"cache_context": False}
+        first = 1 if cls is KumoTabularModel else 2  # the medium and small models first fit without the cache
+        if first == 2:
+            assert fallback_config(settings, {}, 1)["cache_context"] is False
+        steps = [fallback_config(settings, {}, level) for level in range(first, first + 4)]
+        shapes = [(s["num_estimators"], s.get(MAX_COLS), s.get("max_context_size")) for s in steps]
+        assert shapes == [
+            (members, None, None),
+            (members, 1_000, None),
+            (members, 1_000, 100_000),
+            (members, 500, 50_000),
+        ]
+        assert all("cache_context" not in step for step in steps)  # the cached steps keep the KV cache
+
+
 def test_members_use_every_row_about_equally_often():
     index = context_subsample_index(n_rows=250, num_estimators=4, max_context_size=100, seed=0)
 
@@ -184,3 +210,57 @@ def test_unsigned_columns_become_signed_and_pickle():
     for column in ("u8", "u32"):
         tensor = torch.from_numpy(out[column].to_numpy())
         assert torch.equal(pickle.loads(pickle.dumps(tensor)), tensor)
+
+
+def test_a_smaller_context_is_drawn_per_member_in_both_paths(tmp_path):
+    pytest.importorskip("sdm")
+    import numpy as np
+    import pandas as pd
+
+    from tabarena.models.kumo_tabular import model as kumo
+
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.normal(size=(300, 5)), columns=[f"f{i}" for i in range(5)])
+    y = pd.Series((X["f0"] > 0).astype(int))
+    predictions = {}
+    for cache_context in (True, False):
+        model = kumo.KumoTabularSmallModel(
+            path=str(tmp_path / str(cache_context)),
+            name="m",
+            problem_type="binary",
+            eval_metric="log_loss",
+            hyperparameters={
+                "num_estimators": 2,
+                "max_context_size": 150,
+                "ag.keep_top_features": 3,
+                "cache_context": cache_context,
+            },
+        )
+        model.fit(X=X.iloc[:250], y=y.iloc[:250], num_gpus=0)
+        assert model._context_subsampled and len(model._kept_features) == 3  # the cached path too
+        model.save()
+        predictions[cache_context] = kumo.KumoTabularSmallModel.load(model.path).predict_proba(X.iloc[250:])
+
+    assert np.isfinite(predictions[True]).all()
+    np.testing.assert_allclose(predictions[True], predictions[False], atol=1e-5)
+
+
+def test_a_native_fit_reads_the_shared_context(tmp_path):
+    pytest.importorskip("sdm")
+    import numpy as np
+    import pandas as pd
+
+    from tabarena.models.kumo_tabular.model import KumoTabularSmallModel
+
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.normal(size=(250, 5)), columns=[f"f{i}" for i in range(5)])
+    y = pd.Series((X["f0"] > 0).astype(int))
+    model = KumoTabularSmallModel(
+        path=str(tmp_path),
+        name="m",
+        problem_type="binary",
+        eval_metric="log_loss",
+        hyperparameters={"num_estimators": 2},
+    )
+    model.fit(X=X, y=y, num_gpus=0)
+    assert model._get_model_params()["max_context_size"] == 200_000 and not model._context_subsampled

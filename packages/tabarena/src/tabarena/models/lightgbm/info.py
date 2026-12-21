@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from autogluon.tabular.models import LGBModel
-
 from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.lightgbm.hpo import gen_lightgbm
+from tabarena.models.lightgbm.model import LGBModel
 
 lightgbm_descriptor = ModelDescriptor(
     display_name="LightGBM",

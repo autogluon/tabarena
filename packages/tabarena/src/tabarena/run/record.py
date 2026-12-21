@@ -69,7 +69,9 @@ class ItemKey(_Model):
     seed_replicate: int = 0
     attempt: int = 0
     study: str = ""
-    """The study the item ran under, by name; empty for an item of the board."""
+    """The study the item ran under, by name; empty for an item of the leaderboard."""
+    fallback: int = 0
+    """The fallback step of the method the attempt ran; 0 for the method as it is."""
 
 
 class MethodRef(_Model):

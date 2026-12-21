@@ -95,6 +95,28 @@ def test_types_makes_booleans_and_drops_constant_and_copied_columns():
     assert out.X["pair"].dtype == "int8" and (out.X["pair"] == (X["pair"] == "yes")).all()
 
 
+def test_types_hands_numeric_columns_on_in_numpy_dtypes():
+    n = 6
+    X = pd.DataFrame(
+        {
+            "count": pd.array([1, 5, None, 3, 2, 8], dtype="Int64"),
+            "length": pd.array([4, 9, 2, 7, 1, 3], dtype="Int64"),
+            "unsigned": np.array([3, 1, 4, 1, 5, 9], dtype="uint32"),
+            "huge": np.array([2**64 - 1, 0, 1, 2, 3, 4], dtype="uint64"),
+            "share": pd.array([0.5, None, 0.25, 1.0, 0.0, 0.75], dtype="Float32"),
+            "num": np.arange(n, dtype="float32"),
+        }
+    )
+    out = FeatureSteps((("types", Types()),)).fit_transform(toy_data(X))[1].X
+    assert out["count"].dtype == "float64" and np.isnan(out["count"].iloc[2])
+    assert out["count"].drop(index=out.index[2]).tolist() == [1, 5, 3, 2, 8]
+    assert out["length"].dtype == "int64" and out["length"].tolist() == [4, 9, 2, 7, 1, 3]
+    assert out["unsigned"].dtype == "int64" and out["unsigned"].tolist() == [3, 1, 4, 1, 5, 9]
+    assert out["huge"].dtype == "float64"  # out of the range of int64
+    assert out["share"].dtype == "float64" and np.isnan(out["share"].iloc[1])
+    assert out["num"].dtype == "float32"  # a NumPy dtype is kept
+
+
 def test_text_step_equals_skrub_string_encoder_on_cleaned_text():
     skrub = pytest.importorskip("skrub")
     X = pd.DataFrame({"note": _text(400), "tiny": pd.Series(["aa", "ab", None, "ba"] * 100, dtype="string")})
@@ -178,7 +200,10 @@ def test_datetime_step_equals_skrub_datetime_encoder():
             warnings.simplefilter("ignore")  # skrub's own deprecation warnings
             expected = encoder.fit_transform(X[col].iloc[:150])
             expected_test = encoder.transform(X[col].iloc[150:])
-        assert list(out.X[expected.columns].columns) == [c for c in out.X.columns if c.startswith(f"{col}_")]
+        ours = [c for c in out.X.columns if c.startswith(f"{col}_")]
+        # skrub 0.10 also drops the hour of a zoned column of dates; the step keeps it, as its version 1 states
+        assert [c for c in ours if c in expected.columns] == list(expected.columns)
+        assert set(ours) - set(expected.columns) <= {f"{col}_hour_circular_0", f"{col}_hour_circular_1"}
         assert np.allclose(out.X[expected.columns], expected, equal_nan=True, rtol=1e-6, atol=1e-6)
         assert np.allclose(test[expected.columns], expected_test, equal_nan=True, rtol=1e-6, atol=1e-6)
 
@@ -280,9 +305,13 @@ def test_group_context_aggregates_all_rows_of_a_group_and_no_other_group():
     by = train.X.assign(g=train.groups, t=time).sort_values("t", kind="stable").groupby("g")
     assert np.allclose(out.X["a_mean"], by["a"].transform("mean").reindex(out.X.index), equal_nan=True)
     assert np.allclose(out.X["b_std"], by["b"].transform("std").reindex(out.X.index), equal_nan=True)
-    assert np.allclose(out.X["a_last"], by["a"].transform("last").reindex(out.X.index), equal_nan=True)
+    # the last value is the newest one, and among rows of one time the largest
+    frame = train.X.assign(g=train.groups, t=time, c_text=train.X["c"].astype("string"))
+    newest_a = frame.sort_values(["t", "a"], kind="stable").groupby("g")["a"].transform("last")
+    newest_c = frame.sort_values(["t", "c_text"], kind="stable").groupby("g")["c_text"].transform("last")
+    assert np.allclose(out.X["a_last"], newest_a.reindex(out.X.index), equal_nan=True)
     assert (out.X["c_nunique"] == by["c"].transform("nunique").reindex(out.X.index)).all()
-    assert (out.X["c_last"].astype(str) == by["c"].transform("last").reindex(out.X.index).astype(str)).all()
+    assert (out.X["c_last"].astype(str) == newest_c.reindex(out.X.index).astype(str)).all()
     # the rows of one group give the same output without the other groups
     rows = np.flatnonzero(train.groups.to_numpy() < 10)
     alone = fitted.transform(as_test(rows_of(train, rows))).X
@@ -544,3 +573,35 @@ def test_prefetch_names_its_patterns_to_a_hub_repository(tmp_path, monkeypatch):
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", missing)
     assert cache.prefetch(patterns) == []  # a repository that does not exist holds no entry
+
+
+def test_smiles_step_encodes_rows_without_a_molecule_to_missing_values():
+    """A cache entry that misses only the rows without a SMILES string asks the step for them alone."""
+    pytest.importorskip("rdkit")
+    step = SmilesDescriptors()
+    out = step.transform(pd.DataFrame({"mol": pd.Series([None, "not a molecule"], dtype="string")}))
+    assert out.shape == (2, 217 + 166 + 1024) and out.isna().all().all()
+
+
+@pytest.mark.parametrize("past", [True, False])
+def test_no_group_aggregate_moves_with_the_order_of_rows_that_share_a_time(past):
+    from tabarena.pipeline.elements.features import NUMERIC_AGGREGATES, OTHER_AGGREGATES, TIME_KEY, UNIT_KEY, _aggregate
+
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(
+        {
+            UNIT_KEY: rng.integers(0, 5, 200),
+            TIME_KEY: rng.integers(0, 10, 200),  # about four rows of a unit share each time
+            "a": rng.normal(size=200),
+            "c": pd.Categorical(rng.choice(list("xyz"), 200)),
+        }
+    )
+    shuffled = X.iloc[rng.permutation(len(X))]
+    for col, aggregates in (("a", NUMERIC_AGGREGATES), ("c", OTHER_AGGREGATES)):
+        for aggregate in aggregates:
+            one = _aggregate(X, col, aggregate, past=past)
+            two = _aggregate(shuffled, col, aggregate, past=past).reindex(X.index)
+            if pd.api.types.is_numeric_dtype(one):
+                np.testing.assert_allclose(one.astype(float), two.astype(float), err_msg=f"{col} {aggregate}")
+            else:
+                assert one.astype(str).equals(two.astype(str)), f"{col} {aggregate}"

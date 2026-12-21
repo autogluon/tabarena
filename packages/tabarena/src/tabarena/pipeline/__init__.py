@@ -21,6 +21,7 @@ from tabarena.pipeline.elements.sampler import (
     ContainerSample,
     RowSampler,
     StratifiedSubsample,
+    feature_rows,
     stratified_positions,
 )
 from tabarena.pipeline.elements.special import SmilesDescriptors, SpectrumBasic
@@ -119,6 +120,7 @@ __all__ = [
     "default_splits",
     "departures",
     "element",
+    "feature_rows",
     "forward_windows",
     "from_ref",
     "group_kfold",

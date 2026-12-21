@@ -6,6 +6,11 @@ both into the run store, which every worker can reach anyway. The environment go
 history, so each folder of it with an editable install carries the identity :func:`tabarena.run.code_shas`
 gives it on the launcher. :meth:`Shipped.setup` is the shell that turns the files back into a venv and a
 mirror on a new machine, so a worker there computes the lock hash and the code sha the batch was planned with.
+
+Every new machine reads the whole of ``shipped/`` (about 120 GB with the mirror of a full run). Read across
+continents, each machine pays for that transfer. :func:`ship` therefore copies ``shipped/`` into a store per
+continent (``replicas``), bucket to bucket, and a machine reads the copy on its own continent once that copy is
+complete for this ship; otherwise it reads the run store as before.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
@@ -61,6 +66,22 @@ SYSTEM_LIBRARIES = {"libgomp.so.1": "libgomp1"}
 """Shared libraries that a pinned wheel loads and does not bring, with the Debian package of each. LightGBM
 loads the OpenMP runtime of the system, and the image of a cloud machine has none."""
 _TORCH_BUILD = re.compile(r"==[^+\s]+\+(cpu|cu\d+)$")
+REPLICA_MARKER = "replica.json"
+"""Below the shipped files of a copy: the token of the ship it is complete for, written after every other file."""
+CONTINENTS = {
+    "us": "us",
+    "northamerica": "us",
+    "southamerica": "us",
+    "europe": "eu",
+    "me": "eu",
+    "africa": "eu",
+    "asia": "asia",
+    "australia": "asia",
+}
+"""The continent of a GCP region by the first part of its name (``us-south1``, ``europe-north1``), as a machine
+finds the copy of the shipped files to read."""
+ZONE_URL = "http://metadata.google.internal/computeMetadata/v1/instance/zone"
+"""Where a GCP machine reads its zone (``projects/<number>/zones/us-south1-b``)."""
 
 
 class ShipError(RuntimeError):
@@ -194,6 +215,10 @@ class Shipped:
     """Whether the run mirror was shipped."""
     code: dict[str, str]
     """The identity of each folder with an editable install, by its path below the folder of the checkouts."""
+    replicas: dict[str, str] = field(default_factory=dict)
+    """The copies of the shipped files: per continent (a value of :data:`CONTINENTS`), the store that holds them."""
+    token: str = ""
+    """What the marker of a complete copy says (:data:`REPLICA_MARKER`): the digest of this ship's files."""
 
     def setup(self, store: str) -> str:
         """The shell that builds the venv, and the mirror when one was shipped, below :data:`REMOTE_ROOT`.
@@ -201,11 +226,19 @@ class Shipped:
         A machine that has built this manifest before keeps its venv, which a job that starts again after a
         preemption relies on. Two setups at once on one machine run one after the other: a scheduler that
         submits a job a second time to a machine that is up starts the second while the first builds, and the
-        second waits for the lock and finds the venv built. The mirror is copied again each time: copying skips
-        nothing it would need, and a link in it is swapped in one step, so a reader finds it at any moment. A read
+        second waits for the lock and finds the venv built. The mirror is synced each time, and the sync leaves
+        a file alone that the machine holds already: a worker of the machine may be reading it. A copy over it
+        would not do: ``gcloud storage cp`` removes the file before it writes it again, and a reader in between
+        finds no file (a 5 GB dataset is gone for half a minute). A link in the mirror is swapped in one step, so
+        a reader finds it at any moment. A read
         from the store and a call of the package manager are tried again when they fail: a new machine runs its
         own package updates for its first minutes and holds the lock meanwhile, and an object that a later
         launch writes again cannot be read for a moment.
+
+        With ``replicas`` the machine reads the shipped files from the copy on its continent, which it takes from
+        its zone (``TABFLOW_CONTINENT`` names the continent in place of the zone), when that copy's marker states
+        the token of this ship. Without a copy on its continent, or with an incomplete or older one, it reads
+        the run store.
 
         Args:
             store: The run store as the machine reaches it: ``gs://bucket/prefix`` or a folder.
@@ -215,21 +248,28 @@ class Shipped:
         """
         store = store.rstrip("/")
         if store.startswith("gs://"):
-            one, tree = 'gcloud storage cp "$STORE/$1" "$2"', 'gcloud storage cp -r "$STORE/$1/*" "$2"'
+            # rsync compares the size and the modification time, which it sets to the object's on a file it writes
+            one, tree = 'gcloud storage cp "$SRC/$1" "$2"', 'gcloud storage rsync -r "$SRC/$1" "$2"'
         elif "://" not in store:
-            one, tree = 'cp "$STORE/$1" "$2"', 'cp -r "$STORE/$1/." "$2"'
+            # rsync writes a file it changes under another name and renames it; cp would empty it first
+            one = 'cp "$SRC/$1" "$2"'
+            tree = (
+                'if command -v rsync >/dev/null 2>&1; then rsync -a "$SRC/$1/" "$2/"; else cp -r "$SRC/$1/." "$2"; fi'
+            )
         else:
             raise ShipError(f"A new machine can read a run store on gs:// or in a folder, and {store!r} is neither.")
         lines = [
             "set -euo pipefail",
             'export PATH="$HOME/.local/bin:$PATH"',
             f"STORE={shlex.quote(store)}",
+            'SRC="$STORE"',
             f'ROOT="{REMOTE_ROOT}"',
             f"fetch() {{ {one}; }}",
             f"fetch_tree() {{ {tree}; }}",
             f'again() {{ local n=0; until "$@"; do n=$((n + 1)); [ $n -lt {SETUP_TRIES} ] || return 1; '
             "echo \"try $n of '$*' failed, waiting\"; sleep $((10 * n)); done; }",
             'mkdir -p "$ROOT"',
+            *self._replica_lines(store),
             'exec 9>"$ROOT/setup.lock"',
             # Without flock, or on a file system that has no locks, the setup goes on without the lock. Behind
             # a setup that holds the lock for longer than a setup can take, it ends: going on would remove the
@@ -312,6 +352,105 @@ class Shipped:
             ]
         lines.append("exec 9>&-")  # the lock ends with the setup, not with the shell that runs the worker after it
         return "\n".join(lines) + "\n"
+
+    def _replica_lines(self, store: str) -> list[str]:
+        """The shell that points ``SRC`` at the copy on the machine's continent when that copy is complete."""
+        replicas = {continent: url.rstrip("/") for continent, url in sorted(self.replicas.items())}
+        if not replicas:
+            return []
+        for url in replicas.values():
+            if not url.startswith("gs://") and "://" in url:
+                raise ShipError(f"A new machine can read a copy on gs:// or in a folder, and {url!r} is neither.")
+        regions = " ".join(f"{prefix}) continent={continent} ;;" for prefix, continent in CONTINENTS.items())
+        cases = " ".join(f"{continent}) REPLICA={shlex.quote(url)} ;;" for continent, url in replicas.items())
+        return [
+            'continent="${TABFLOW_CONTINENT:-}"',
+            'if [ -z "$continent" ]; then',
+            f'    zone=$(curl -sf -m 5 -H "Metadata-Flavor: Google" {ZONE_URL} 2>/dev/null || true)',
+            '    region="${zone##*/}"',
+            f'    case "${{region%%-*}}" in {regions} *) continent="" ;; esac',
+            "fi",
+            f'REPLICA=""; case "$continent" in {cases} *) ;; esac',
+            'if [ -n "$REPLICA" ] && [ "$REPLICA" != "$STORE" ]; then',
+            '    SRC="$REPLICA"',
+            f'    marker=""; fetch {shlex.quote(f"{SHIPPED}/{REPLICA_MARKER}")} "$ROOT/replica.$$" >/dev/null 2>&1 \\',
+            '        && marker=$(cat "$ROOT/replica.$$"); rm -f "$ROOT/replica.$$"',
+            f'    if [ "$marker" = {shlex.quote(self.token)} ]; then',
+            '        echo "reading the shipped files from $REPLICA, the copy on $continent"',
+            "    else",
+            '        echo "the copy on $continent ($REPLICA) is not complete for this ship: reading $STORE"',
+            '        SRC="$STORE"',
+            "    fi",
+            "fi",
+        ]
+
+
+def replica_url(store: str, root: str) -> str:
+    """The copy of ``store`` below ``root``: the path of the store below its bucket or folder, appended to ``root``.
+
+    ``gs://cache-eu/me/run`` has its copy below ``gs://cache-us`` at ``gs://cache-us/me/run``. A folder store
+    keeps its whole path below a folder root.
+    """
+    parsed = urlparse(str(store))
+    path = parsed.path if parsed.scheme else os.path.abspath(store)
+    return f"{root.rstrip('/')}/{path.strip('/')}"
+
+
+def parse_replicas(specs: Sequence[str]) -> dict[str, str]:
+    """``continent=root`` pairs (``us=gs://cache-us``) by continent.
+
+    Raises:
+        ShipError: A pair without ``=`` or a continent that is no value of :data:`CONTINENTS`.
+    """
+    roots = {}
+    for spec in specs:
+        continent, sep, root = spec.partition("=")
+        if not sep or not root:
+            raise ShipError(f"A copy is named as continent=root, such as us=gs://bucket, and {spec!r} is not.")
+        if continent not in set(CONTINENTS.values()):
+            raise ShipError(f"{continent!r} is no continent of a copy: one of {sorted(set(CONTINENTS.values()))}.")
+        roots[continent] = root
+    return roots
+
+
+def _sync_tree(source: str, target: str) -> None:
+    """Copy the files of ``source`` that ``target`` lacks or holds with other content; bucket to bucket in GCS.
+
+    Nothing is removed from ``target``: a machine may be reading the files of an earlier ship there.
+    """
+    if source.startswith("gs://") and target.startswith("gs://"):
+        subprocess.run(["gcloud", "storage", "rsync", "-r", source, target], check=True)  # noqa: S603, S607
+    elif "://" not in source and "://" not in target:
+        shutil.copytree(source, target, dirs_exist_ok=True, symlinks=True)
+    else:
+        raise ShipError(f"The shipped files are copied bucket to bucket or folder to folder, not {source} to {target}.")
+
+
+def replicate(store: str, token: str, roots: Mapping[str, str]) -> dict[str, str]:
+    """Copy the shipped files of ``store`` into the store below each root, with the marker of ``token`` last.
+
+    A machine reads a copy only when its marker states the token of the ship that wrote its setup, so a copy
+    that is being written, or that holds an earlier ship, is not read.
+
+    Args:
+        store: The run store that :func:`ship` wrote into.
+        token: :attr:`Shipped.token` of that ship.
+        roots: Per continent, the root of its copy (:func:`replica_url`).
+
+    Returns:
+        Per continent, the store that holds the copy.
+    """
+    from tabflow.storage import open_storage
+
+    replicas = {}
+    for continent, root in roots.items():
+        target = replica_url(store, root)
+        if target.rstrip("/") == store.rstrip("/"):
+            continue
+        _sync_tree(f"{store.rstrip('/')}/{SHIPPED}", f"{target}/{SHIPPED}")
+        open_storage(target).write(f"{SHIPPED}/{REPLICA_MARKER}", token.encode())
+        replicas[continent] = target
+    return replicas
 
 
 def _write_changed(storage: Storage, key: str, data: bytes) -> None:
@@ -437,4 +576,11 @@ def ship(
                 storage.put(path, key)
         _write_changed(storage, f"{SHIPPED}/{MIRROR_LINKS}", json.dumps(links, indent=1, sort_keys=True).encode())
         _write_changed(storage, f"{SHIPPED}/{MIRROR_FILES}", json.dumps(now, indent=1, sort_keys=True).encode())
-    return Shipped(manifest=f"{base}/env.json", mirror=mirror is not None, code=code)
+    # the token of the ship that a complete copy states: the manifest, and the files and links of the mirror
+    digest = hashlib.sha256(f"{base}/env.json".encode())
+    keys = [f"{base}/env.json"] + (
+        [f"{SHIPPED}/{MIRROR_LINKS}", f"{SHIPPED}/{MIRROR_FILES}"] if mirror is not None else []
+    )
+    for key in keys:
+        digest.update(storage.read(key) or b"")
+    return Shipped(manifest=f"{base}/env.json", mirror=mirror is not None, code=code, token=digest.hexdigest()[:16])

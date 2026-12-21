@@ -598,7 +598,7 @@ These pieces pick up the new model automatically once Step 3 lands — do not ed
 
 ## Step 5b: Freeze the settings history
 
-A method's settings are kept per version in `packages/tabarena/src/tabarena/method/frozen/<Model>.json`: the pipeline elements, the limits, the weights and the default config. A new model gets its first entry:
+A method's settings are kept per version in the model folder's `frozen.json` (`models/<key>/frozen.json`, one file for every method the folder registers, by name): the pipeline elements, the limits, the weights and the default config. A new model gets its first entry:
 
 ```bash
 python -P -m tabarena.method.history freeze <Model> --note "First version."

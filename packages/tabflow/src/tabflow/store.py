@@ -18,12 +18,15 @@ the item's process lives, so a heartbeat that stopped without a record means the
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import json
 import re
+import socket
 import tempfile
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -64,6 +67,21 @@ class ItemState:
     """The attempt from which the attempts that follow by themselves are counted: the attempt the item was
     planned as (a rerun of a run is planned as the attempt after its last one), or the one after the latest
     attempt that a person asked to run again."""
+    planned_fallback: int = 0
+    """The fallback step the item was planned at. The steps the attempts took since are not retries."""
+
+
+@functools.cache
+def host() -> dict[str, str]:
+    """The machine a worker runs on: its host name and the id of its boot, which a heartbeat states.
+
+    Two workers whose heartbeats state the same host and boot shared one machine, and with it its memory.
+    """
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        boot = ""
+    return {"name": socket.gethostname(), "boot_id": boot}
 
 
 def base_key(item: WorkItem) -> str:
@@ -149,12 +167,12 @@ class RunStore:
 
     def claim(self, item: WorkItem, owner: str) -> bool:
         """Take an attempt that nobody has: ``True`` for the one worker that created its heartbeat."""
-        beat = {"time": self.now(), "owner": owner, "open": [], "claimed": True, "item": item.to_dict()}
+        beat = {"time": self.now(), "owner": owner, "host": host(), "open": [], "claimed": True, "item": item.to_dict()}
         return self.storage.create(self.key(item, HEARTBEAT_FILE), json.dumps(beat).encode())
 
     def beat(self, item: WorkItem, owner: str, child: dict[str, Any] | None = None) -> None:
         """Renew the heartbeat of a running attempt, with what the item's process last said about itself."""
-        beat = {**(child or {"open": [], "item": item.to_dict()}), "owner": owner}
+        beat = {**(child or {"open": [], "item": item.to_dict()}), "owner": owner, "host": host()}
         beat["child_time"], beat["time"] = beat.get("time"), self.now()
         self.storage.write(self.key(item, HEARTBEAT_FILE), json.dumps(beat, default=str).encode())
 
@@ -187,6 +205,9 @@ class RunStore:
     def fail_stale(self, item: WorkItem, message: str, *, cause: str = "infra") -> None:
         """Write the failure record of an attempt whose heartbeat stopped; a record that exists by then is kept.
 
+        The record states the fallback step the heartbeat states: a scan knows the step of an attempt only from
+        its record, so a record at the planned step would start the next attempt from the first step again.
+
         Args:
             item: The attempt.
             message: What is known about the end of the attempt.
@@ -195,6 +216,9 @@ class RunStore:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / item.method / item.key
             self.storage.get(self.key(item, HEARTBEAT_FILE), folder / HEARTBEAT_FILE)
+            with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError):
+                beat = json.loads((folder / HEARTBEAT_FILE).read_text())
+                item = replace(item, fallback=int(beat["item"].get("fallback", item.fallback)))
             record_failure(item, cause, -1, message, store=tmp)
             # the attempt may have uploaded its test predictions before its machine went away
             self.storage.write(self.key(item, FAILED_FILE), b"")
@@ -249,16 +273,18 @@ class RunStore:
         return states
 
     def _state(self, planned: WorkItem, attempt: int | None, files: dict[str, set[str]], *, since: int) -> ItemState:
+        counted = {"since": since, "planned_fallback": planned.fallback}
         if attempt is None:
-            return ItemState(planned, "missing", since=since)
+            return ItemState(planned, "missing", **counted)
         item = planned if attempt == planned.attempt else WorkItem.from_dict({**planned.to_dict(), "attempt": attempt})
         names = files[item.key]
         if RECORD_FILE in names and TEST_FILE in names and FAILED_FILE not in names:
-            return ItemState(item, "done", since=since)
+            return ItemState(item, "done", **counted)
         if RECORD_FILE in names:
             record = self.record(item)
             if record is not None and record.failure is not None:
                 failure = record.failure
                 asked = RERUN_FILE in names
-                return ItemState(item, "failed", failure.exit_cause, failure.signature, rerun=asked, since=since)
-        return ItemState(item, self.status(item), since=since)
+                item = replace(item, fallback=record.item.fallback)  # the step the attempt ran
+                return ItemState(item, "failed", failure.exit_cause, failure.signature, rerun=asked, **counted)
+        return ItemState(item, self.status(item), **counted)

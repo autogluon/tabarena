@@ -8,6 +8,7 @@
   stage: predict
   exception: "builtins.MemoryError: ..."
   items: [dataset/r0_f0/c0/a0, ...]
+  lost_at: ["dataset/r0_f0/c0: a0 step 0 352 s, a1 step 0 350 s"]  # fit time of each lost attempt
   class: too_much_memory          # from here on: written by people, kept by every `tabflow triage`
   evidence: "peak 61 GB of 64 GB at predict on tasks above 800k rows"
   fix: "predict in chunks sized from ctx.memory_gb"
@@ -30,7 +31,7 @@ import yaml
 
 from tabarena.run import WorkBatch, WorkItem, code_sha, lock_hash
 from tabflow.store import base_key
-from tabflow.worker import MAX_ATTEMPTS, runs_again
+from tabflow.worker import MAX_ATTEMPTS, next_try, runs_again
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -74,16 +75,66 @@ class Failure:
         return self.record.item.method_version or "0"
 
 
-def failures(store: RunStore, batch: WorkBatch | None = None, *, max_attempts: int = MAX_ATTEMPTS) -> list[Failure]:
-    """The planned items of a run that failed for good, with their records."""
+def failures(
+    store: RunStore,
+    batch: WorkBatch | None = None,
+    *,
+    max_attempts: int = MAX_ATTEMPTS,
+    with_pending: bool = False,
+) -> list[Failure]:
+    """The planned items of a run that failed for good, with their records.
+
+    Args:
+        store: The run store.
+        batch: The run's batch; read from the store when ``None``.
+        max_attempts: The attempts an item with a retried cause has.
+        with_pending: Also the failed items that run again in their own run (a retried cause, a fallback step
+            or a rerun someone asked for). A rerun store needs them: the workers of the run refuse code other
+            than the one it was planned with, so after a fix those items run only in the rerun.
+    """
     found = []
     for state in store.scan((batch or store.batch()).items):
-        if state.status != "failed" or runs_again(state, max_attempts):
+        if state.status != "failed" or (not with_pending and runs_again(state, max_attempts)):
             continue
         record = store.record(state.item)
         if record is not None and record.failure is not None:
             found.append(Failure(state.item, record))
     return found
+
+
+def fit_seconds(phases: Iterable[dict[str, Any]] | None) -> float | None:
+    """How many seconds into its fit a heartbeat's open phases are; ``None`` outside the fit."""
+    for phase in phases or []:
+        if phase.get("phase") == "fit":
+            return float(phase.get("elapsed_s") or 0.0)
+    return None
+
+
+def lost_at(store: RunStore, found: Iterable[Failure]) -> list[str]:
+    """Where in its fit each lost attempt of an entry's example items lost its machine, by item; empty for failures
+    the items recorded themselves.
+
+    Losses of one item at the same point of the fit on several machines suggest a host that ran out of memory:
+    it froze and its scheduler took it for a lost machine. Whether the item then takes its next fallback step is
+    decided in triage, from these times, the memory the item and its other splits used, and the machine's
+    memory; the run itself keeps recording such losses as lost machines.
+    """
+    lost = []
+    for failure in sorted(found, key=lambda f: f.item.key)[:EXAMPLES]:
+        times = []
+        for attempt in range(failure.item.attempt + 1):
+            record = failure.record if attempt == failure.item.attempt else None
+            record = record or store.record(dataclasses.replace(failure.item, attempt=attempt))
+            if record is None or record.failure is None:
+                continue
+            if (record.failure.exception or {}).get("raised_by") != "launcher":
+                continue
+            fit = fit_seconds((record.failure.budget_use or {}).get("open"))
+            if fit is not None:
+                times.append(f"a{attempt} step {record.item.fallback} {fit:.0f} s")
+        if times:
+            lost.append(f"{failure.item.key.rsplit('/', 1)[0]}: {', '.join(times)}")
+    return lost
 
 
 def _path(folder: Path, method: str, version: str) -> Path:
@@ -134,6 +185,8 @@ def triage(store: RunStore, folder: str | Path, batch: WorkBatch | None = None) 
                     items=sorted(f.item.key for f in found)[:EXAMPLES],
                     datasets=len({f.item.task.name for f in found}),
                 )
+                if lost := lost_at(store, found):
+                    entry["lost_at"] = lost
             else:
                 entry.update({k: old[k] for k in ("exit_cause", "stage", "exception", "raised_by") if k in old})
             entry.update({name: old.get(name, default) for name, default in DECIDED.items()})
@@ -179,7 +232,9 @@ def rerun_batch(
     attempt after its latest one in ``store`` and in the ``earlier`` reruns of that run, so the item folders of
     the run and of its reruns pack into one upload (``tabarena.store pack --items <run> --items <rerun>``), in
     which the last attempt governs. An item of an ``affected`` entry that an earlier rerun finished is not
-    planned again: its failure is fixed and its record is there.
+    planned again: its failure is fixed and its record is there. A failed item that would run again in ``store``
+    (a fallback step, a retried cause) counts too, as the attempt that follows: plan a rerun once the workers
+    of the run are gone, since they refuse the fixed code.
 
     Args:
         store: The run whose failures were triaged.
@@ -210,7 +265,7 @@ def rerun_batch(
         )
     today = None if replanned is None else {(item.method, base_key(item)): item for item in replanned.items}
     methods, keys = set(), set()
-    for failure in failures(store, batch):
+    for failure in failures(store, batch, with_pending=True):
         entry = _decision(Path(folder), failure)
         if not (is_decided(entry) and str(entry["status"]).startswith("fixed_in_version_")):
             continue
@@ -234,7 +289,7 @@ def rerun_batch(
         at = (state.item.method, base_key(state.item))
         if at[0] not in methods and (at not in keys or at in finished):
             continue
-        item = state.item.retry() if state.status != "missing" else state.item
+        item = next_try(state) if state.status != "missing" else state.item
         if today is not None:
             if at not in today:
                 raise ValueError(f"The plan to rerun from lacks {at[0]} on {at[1]}: plan the items of the run again.")

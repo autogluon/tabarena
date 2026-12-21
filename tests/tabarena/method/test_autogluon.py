@@ -176,6 +176,31 @@ def test_without_validation_one_model_is_fitted_on_all_rows_with_the_seed_of_the
     assert logs(varied)[0]["seed"] == seeds.refit
 
 
+def test_the_refit_hyperparameters_of_a_config_reach_the_model_fitted_on_all_rows(tmp_path):
+    """A config that sets a hyperparameter for the refit only (a context cache) gets it on the model that predicts test."""
+    task = toy_task(tmp_path, n=900)
+    config = {"mark": "folds", "ag.refit_hyperparameters": {"mark": "final"}}
+    _, _, seeds, _, _ = fit_method(
+        SpyModel, task, {**config, "log": str(tmp_path / "refit")}, study={"final": Refit()}, seed_per_child=True
+    )
+    fits = logs(tmp_path / "refit")
+    assert [fit["mark"] for fit in fits] == ["folds"] * 8 + ["final"]
+    assert fits[-1]["seed"] == seeds.refit, "the refit keeps its seed next to the config's own hyperparameters"
+
+    fit_method(SpyModel, task, {**config, "log": str(tmp_path / "single")}, study={"validation": NoValidation()})
+    (single,) = logs(tmp_path / "single")
+    assert single["mark"] == "final", "a fit without validation is the model fitted on all rows"
+
+
+def test_a_model_reads_the_predict_limit_of_its_item_in_its_fit(tmp_path):
+    task = toy_task(tmp_path, n=900)
+    study = {"validation": NoValidation()}
+    fit_method(SpyModel, task, {"log": str(tmp_path / "limit")}, study=study, predict_s=14_400.0)
+    fit_method(SpyModel, task, {"log": str(tmp_path / "none")}, study=study)
+    assert logs(tmp_path / "limit")[0]["predict_limit_s"] == 14_400.0
+    assert logs(tmp_path / "none")[0]["predict_limit_s"] is None
+
+
 def test_the_refit_has_a_seed_of_its_own_only_when_the_children_vary_theirs(tmp_path):
     """A method with one seed keeps it for the model that predicts test, so its folds validated that randomness."""
     task = toy_task(tmp_path, n=900)
@@ -364,6 +389,13 @@ def test_the_limit_is_held_against_the_largest_single_fit(tmp_path):
         fit_method(LimitedSpyModel, task, {"log": str(tmp_path / "log2")}, study={"final": Refit()})
     with pytest.raises(ValueError, match=r"max_rows: 600 > 550"):
         fit_method(LimitedSpyModel, task, {"log": str(tmp_path / "log3")}, study={"validation": NoValidation()})
+
+
+def test_no_fit_is_skipped_on_its_gpu_memory_estimate(tmp_path):
+    fit_method(SpyModel, toy_task(tmp_path, n=900), {"log": str(tmp_path / "log")}, study={"final": Refit()})
+    fits = logs(tmp_path / "log")
+    assert fits
+    assert {fit["gpu_ratio"] for fit in fits} == {None}
 
 
 # ------------------------------------------------------------------------------------------- the task scorer

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import io
 import json
@@ -9,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,7 @@ from tabflow.cli import main
 from tabflow.ship import (
     MIRROR_FILES,
     MIRROR_LINKS,
+    REPLICA_MARKER,
     SETUP_LOCK_HELD,
     SETUP_LOCK_S,
     SHIPPED,
@@ -28,6 +31,9 @@ from tabflow.ship import (
     Shipped,
     pack,
     parse_freeze,
+    parse_replicas,
+    replica_url,
+    replicate,
     ship,
 )
 from tabflow.storage import FolderStorage
@@ -181,13 +187,34 @@ def test_a_new_machine_builds_what_was_shipped(tmp_path, monkeypatch):
     assert link.read_bytes() == b"weights"  # the links are made again over the ones that are there
 
 
+def test_a_second_setup_on_a_machine_leaves_the_mirror_files_it_holds_in_place(tmp_path):
+    """A worker of the machine may be reading them while a job that starts there runs its setup."""
+    store = tmp_path / "store"
+    (store / SHIPPED / "mirror" / "data").mkdir(parents=True)
+    (store / SHIPPED / "mirror" / "data" / "blob").write_bytes(b"rows")
+    (store / SHIPPED / MIRROR_LINKS).write_text("{}")
+    lines = Shipped(manifest="", mirror=True, code={}).setup(str(store)).splitlines()
+    tree = next(line for line in lines if line.startswith("fetch_tree()"))
+    mirror = "\n".join(lines[lines.index('mkdir -p "$ROOT/mirror"') :])
+    script = f'set -euo pipefail\nSTORE="$1"\nSRC="$1"\nROOT="$2"\nfetch() {{ cp "$SRC/$1" "$2"; }}\nagain() {{ "$@"; }}\n{tree}\n{mirror}'
+    run = ["bash", "-c", script, "setup", str(store), str(tmp_path / "root")]
+
+    assert subprocess.run(run, capture_output=True, text=True, check=False).returncode == 0  # noqa: S603
+    blob = tmp_path / "root" / "mirror" / "data" / "blob"
+    before = blob.stat().st_ctime_ns
+    time.sleep(0.01)
+    assert subprocess.run(run, capture_output=True, text=True, check=False).returncode == 0  # noqa: S603
+    assert blob.stat().st_ctime_ns == before and blob.read_bytes() == b"rows"  # not written again
+
+
 def test_the_setup_reads_a_bucket_or_a_folder_and_refuses_what_a_machine_cannot_read():
     sent = Shipped(manifest=f"{SHIPPED}/env/abc/env.json", mirror=True, code={})
 
     bucket = sent.setup("gs://bucket/run 1/")
 
     assert "STORE='gs://bucket/run 1'" in bucket.splitlines()
-    assert 'fetch() { gcloud storage cp "$STORE/$1" "$2"; }' in bucket.splitlines()
+    assert 'fetch() { gcloud storage cp "$SRC/$1" "$2"; }' in bucket.splitlines()
+    assert 'fetch_tree() { gcloud storage rsync -r "$SRC/$1" "$2"; }' in bucket.splitlines()  # cp removes first
     assert subprocess.run(["bash", "-n"], input=bucket, text=True, check=False).returncode == 0  # noqa: S607
     assert "mirror" not in Shipped(manifest=sent.manifest, mirror=False, code={}).setup("/data/run")
     with pytest.raises(ShipError, match="neither"):
@@ -423,3 +450,91 @@ def test_a_setup_goes_on_without_locks_and_ends_behind_a_lock_that_stays_held(tm
     assert says in done.stdout
     assert seen[0] == f"flock -w {SETUP_LOCK_S} -E {SETUP_LOCK_HELD} 9"
     assert any(line.startswith("venv ") for line in seen) == (ends == 0), "behind a held lock nothing is built"
+
+
+def _machine(tmp_path: Path, zone: str | None = None) -> dict[str, str]:
+    """The environment of a new machine: uv and sudo stand in, and curl answers the zone of the machine."""
+    home, tools = tmp_path / "home", tmp_path / "tools"
+    home.mkdir(exist_ok=True)
+    tools.mkdir(exist_ok=True)
+    curl = "#!/bin/bash\nexit 7\n" if zone is None else f"#!/bin/bash\necho projects/1/zones/{zone}\n"
+    for name, text in (("uv", UV), ("sudo", SUDO), ("curl", curl)):
+        (tools / name).write_text(text)
+        (tools / name).chmod(0o755)
+    calls = str(tmp_path / "uv_calls")
+    return {**os.environ, "HOME": str(home), "UV_CALLS": calls, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+
+
+def _shipped_run(tmp_path: Path) -> tuple[Path, Shipped]:
+    checkout = _checkout(tmp_path / "repo")
+    mirror = tmp_path / "mirror"
+    (mirror / "tasks").mkdir(parents=True)
+    (mirror / "tasks" / "data.parquet").write_bytes(b"rows")
+    store = tmp_path / "eu" / "me" / "run"
+    sent = ship(FolderStorage(store), frozen=_frozen(checkout), mirror=mirror, python_version="3.12", libraries={})
+    return store, sent
+
+
+def test_a_copy_is_named_by_the_path_of_the_store_below_its_root():
+    assert replica_url("gs://cache-eu/me/run 1/", "gs://cache-us/") == "gs://cache-us/me/run 1"
+    assert replica_url("/data/me/run", "/copies") == "/copies/data/me/run"
+    assert parse_replicas(["us=gs://cache-us", "asia=gs://cache-asia"]) == {
+        "us": "gs://cache-us",
+        "asia": "gs://cache-asia",
+    }
+    with pytest.raises(ShipError, match="continent=root"):
+        parse_replicas(["gs://cache-us"])
+    with pytest.raises(ShipError, match="no continent"):
+        parse_replicas(["mars=gs://cache-mars"])
+
+
+def test_a_machine_reads_the_complete_copy_on_its_continent_and_the_run_store_elsewhere(tmp_path):
+    store, sent = _shipped_run(tmp_path)
+    replicas = replicate(str(store), sent.token, {"us": str(tmp_path / "us")})
+    copy = tmp_path / "us" / str(store).strip("/")
+    assert replicas == {"us": str(copy)}
+    assert (copy / SHIPPED / REPLICA_MARKER).read_text() == sent.token
+    script = dataclasses.replace(sent, replicas=replicas).setup(str(store))
+    # the run store's copy of the mirror says another thing, so the file a machine gets tells where it read
+    (store / SHIPPED / "mirror" / "tasks" / "data.parquet").write_bytes(b"from the run store")
+
+    def build(zone: str | None, **extra: str) -> tuple[str, bytes]:
+        root = tmp_path / "home" / "tabflow_run"
+        shutil.rmtree(root, ignore_errors=True)
+        env = {**_machine(tmp_path, zone), **extra}
+        built = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False)  # noqa: S603, S607
+        assert built.returncode == 0, built.stderr[-2000:]
+        return built.stdout, (root / "mirror" / "tasks" / "data.parquet").read_bytes()
+
+    out, data = build("us-south1-b")
+    assert data == b"rows" and "the copy on us" in out
+    assert build("northamerica-northeast1-a")[1] == b"rows"
+    assert build("europe-west2-c")[1] == b"from the run store"  # no copy on eu
+    assert build("asia-east1-a")[1] == b"from the run store"
+    assert build(None)[1] == b"from the run store"  # no metadata server: no continent
+    assert build(None, TABFLOW_CONTINENT="us")[1] == b"rows"
+
+    (copy / SHIPPED / REPLICA_MARKER).write_text("an earlier ship")  # a copy being written, or of an earlier ship
+    out, data = build("us-south1-b")
+    assert data == b"from the run store" and "not complete for this ship" in out
+
+
+def test_a_copy_keeps_the_files_of_an_earlier_ship_and_a_new_ship_has_a_new_token(tmp_path):
+    """A machine of the earlier ship may be reading them."""
+    store, sent = _shipped_run(tmp_path)
+    replicate(str(store), sent.token, {"us": str(tmp_path / "us")})
+    copy = tmp_path / "us" / str(store).strip("/")
+    (copy / SHIPPED / "mirror" / "kept.bin").write_bytes(b"held")
+    (tmp_path / "mirror" / "tasks" / "data.parquet").write_bytes(b"new rows")
+
+    again = ship(FolderStorage(store), frozen=_frozen(tmp_path / "repo"), mirror=tmp_path / "mirror", libraries={})
+    replicate(str(store), again.token, {"us": str(tmp_path / "us")})
+
+    assert again.token != sent.token
+    assert (copy / SHIPPED / REPLICA_MARKER).read_text() == again.token
+    assert (copy / SHIPPED / "mirror" / "tasks" / "data.parquet").read_bytes() == b"new rows"
+    assert (copy / SHIPPED / "mirror" / "kept.bin").read_bytes() == b"held"
+    with pytest.raises(ShipError, match="neither"):
+        dataclasses.replace(sent, replicas={"us": "s3://bucket"}).setup(str(store))
+    bucket = dataclasses.replace(sent, replicas={"us": "gs://cache-us/me/run"}).setup("gs://cache-eu/me/run")
+    assert subprocess.run(["bash", "-n"], input=bucket, text=True, check=False).returncode == 0  # noqa: S607
