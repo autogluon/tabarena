@@ -27,12 +27,25 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
-from tabarena.pipeline import Holdout, Temperature, Threshold
+from tabarena.pipeline import DEFAULT_FEATURES, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 """A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
 on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
 CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
+TILE_WINDOW = (200, 800)
+"""The input widths TILE's authors found TabPFN-3.5 to handle best: its text columns get as many components as
+bring its input into this range (``tabarena.pipeline.TileText.window``)."""
+TILE_NOTE = (
+    "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, "
+    "which read the whole row, then a PCA per column on the train rows."
+)
+
+
+def tile_features(window: tuple[int, int] | None = None) -> dict:
+    """The default feature steps with TILE as the text step, 30 components per text column or a window of widths."""
+    return {"features": DEFAULT_FEATURES.swap("text", TileText(window=window))}
+
 
 FIRST_RUN = (
     # one fit on all sampled rows
@@ -105,6 +118,28 @@ ENTRANTS = (
         version="2",
         note="TabM split into stages with agent-written candidate modules per stage; the line that is tuned.",
     ),
+    # TILE as the text step, on the tasks with a text column: a foundation model with the window of widths
+    # TILE states for it, and a tree model and two neural networks with 30 components per text column
+    Entrant(
+        "TabPFN-3.5@2026-12-21",
+        version="1",
+        validation=None,
+        parent="TabPFN-3.5@2026-12-17",
+        pipeline=tile_features(TILE_WINDOW),
+        scope="text",
+        note=f"{TILE_NOTE} The components per column follow the window of {TILE_WINDOW[0]} to {TILE_WINDOW[1]} inputs.",
+    ),
+    *(
+        Entrant(
+            f"{method}@2026-12-21b",
+            version="3",
+            parent=f"{method}@2026-12-18",
+            pipeline=tile_features(),
+            scope="text",
+            note=TILE_NOTE,
+        )
+        for method in ("CatBoost", "RealMLP", "TabM")
+    ),
 )
 
 CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
@@ -140,7 +175,9 @@ RUNS = (
             "Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the "
             "methods that validate?"
         ),
-        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.pipeline and entrant.method != "Causilo-1.5"),
+        entrants=tuple(
+            entrant.id for entrant in ENTRANTS if entrant.scope == "calibration" and entrant.method != "Causilo-1.5"
+        ),
         probes=PROBES,
     ),
     Run(
@@ -166,6 +203,16 @@ RUNS = (
         entrants=("TabM-A@2026-12-21",),
         subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
         configs=5,
+    ),
+    Run(
+        "text-tile",
+        kind="study",
+        question=(
+            "Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the "
+            "test error against TF-IDF as the text step?"
+        ),
+        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
+        probes=PROBES,
     ),
 )
 

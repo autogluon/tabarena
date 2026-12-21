@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from tabarena.contexts.tabarena_v0pt2.ledger.model import LedgerError
+from tabarena.pipeline import DEFAULT_FEATURES, FeatureSteps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -536,7 +537,17 @@ def changes(ledger, entrant: Entrant, config: type[RunConfig]) -> str:
 
     mine, theirs = (held.as_method().resolved(config.validation).overrides() for held in (entrant, parent))
     for name in sorted(set(mine) | set(theirs)):
-        if mine.get(name, "as the method") != theirs.get(name, "as the method"):
+        if mine.get(name, "as the method") == theirs.get(name, "as the method"):
+            continue
+        if name == "features" and isinstance(mine.get(name), FeatureSteps):
+            before = dict(theirs.get(name, DEFAULT_FEATURES).steps)
+            after = dict(mine[name].steps)
+            said += [
+                f"features.{step}: {after.get(step)!r}"
+                for step in after | before
+                if after.get(step) != before.get(step)
+            ]
+        else:
             said.append(f"{name}: {mine.get(name, 'as the method')!r}")
     if entrant.scope is not None:
         said.append(f"on the scope {entrant.scope}")
