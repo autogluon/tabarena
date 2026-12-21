@@ -17,7 +17,7 @@ from sklearn.linear_model import LogisticRegression, Ridge
 
 from tabarena.method import FitContext, settings_of
 from tabarena.method.autogluon import AutoGluonMethod, predict_limit_s
-from tabarena.pipeline import FeatureStep, element
+from tabarena.pipeline import GROUP_KEY, FeatureStep, element
 from tabarena.run import Seeds
 
 
@@ -83,6 +83,27 @@ class LimitedSpyModel(SpyModel):
 
     def _get_default_auxiliary_params(self) -> dict:
         return {**super()._get_default_auxiliary_params(), "max_rows": 550}
+
+
+class GroupKeySpy(SpyModel):
+    """The spy as a model that reads the group of a row.
+
+    It writes the group keys of every frame it is given into the folder ``keys`` of its log, one JSON file per
+    fit and per prediction, and fits its linear model without them.
+    """
+
+    ag_key = "SPY_GROUP_KEY"
+    ag_name = "SpyGroupKey"
+    uses_group_key = True
+
+    def _preprocess(self, X: pd.DataFrame, is_train: bool = False, **kwargs) -> pd.DataFrame:
+        X = super()._preprocess(X, is_train=is_train, **kwargs)
+        if GROUP_KEY in X.columns:
+            folder = Path(self._get_model_params()["log"]) / "keys"
+            folder.mkdir(parents=True, exist_ok=True)
+            seen = {"fit": bool(is_train), "rows": X.index.tolist(), "keys": X[GROUP_KEY].tolist(), "at": time.time()}
+            (folder / f"{uuid.uuid4().hex}.json").write_text(json.dumps(seen))
+        return X.drop(columns=[GROUP_KEY], errors="ignore")
 
 
 def logs(folder: Path) -> list[dict]:

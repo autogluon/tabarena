@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from tabarena.contexts.tabarena_v0pt2.ledger.model import LedgerError
-from tabarena.pipeline import DEFAULT_FEATURES, FeatureSteps
+from tabarena.pipeline import FeatureSteps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -500,6 +500,13 @@ class Reader:
         return view
 
 
+def _steps_apart(mine: FeatureSteps, theirs: FeatureSteps) -> str:
+    """The feature steps ``mine`` has and ``theirs`` has not, or has with other parameters, and those it lacks."""
+    held, kept = dict(theirs.steps), dict(mine.steps)
+    apart = [f"with {name} {step!r}" for name, step in mine.steps if held.get(name) != step]
+    return ", ".join([*apart, *(f"without {name}" for name in held if name not in kept)])
+
+
 def changes(ledger, entrant: Entrant, config: type[RunConfig]) -> str:
     """What an entrant changes against its parent, from the two entries: version, validation, elements, scope."""
     if entrant.parent is None:
@@ -513,18 +520,13 @@ def changes(ledger, entrant: Entrant, config: type[RunConfig]) -> str:
 
     mine, theirs = (held.as_method().resolved(config.validation).overrides() for held in (entrant, parent))
     for name in sorted(set(mine) | set(theirs)):
-        if mine.get(name, "as the method") == theirs.get(name, "as the method"):
+        ours, held = mine.get(name, "as the method"), theirs.get(name, "as the method")
+        if ours == held:
             continue
-        if name == "features" and isinstance(mine.get(name), FeatureSteps):
-            before = dict(theirs.get(name, DEFAULT_FEATURES).steps)
-            after = dict(mine[name].steps)
-            said += [
-                f"features.{step}: {after.get(step)!r}"
-                for step in after | before
-                if after.get(step) != before.get(step)
-            ]
+        if isinstance(ours, FeatureSteps):  # the steps that differ, in place of every step of the pipeline
+            said.append(f"{name}: {_steps_apart(ours, held if isinstance(held, FeatureSteps) else config.features)}")
         else:
-            said.append(f"{name}: {mine.get(name, 'as the method')!r}")
+            said.append(f"{name}: {ours!r}")
     if entrant.scope is not None:
         said.append(f"on the scope {entrant.scope}")
     return "; ".join(said)

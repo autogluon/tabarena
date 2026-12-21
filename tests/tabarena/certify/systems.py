@@ -34,6 +34,7 @@ from tabarena.method import (
 )
 from tabarena.pipeline import SYSTEM_PIPELINE, KFold, NoValidation, StratifiedSubsample
 from tabarena.pipeline.element import element
+from tabarena.pipeline.elements.features import GROUP_KEY
 from tabarena.pipeline.elements.validation import Fold, InnerSplits
 
 IMPORT_PID = os.getpid()
@@ -80,6 +81,8 @@ CONFIGS = {
     "calls_out": {"call": True},
     "group_mates": {"group_mates": True},
     "group_names": {"group_names": True},
+    "group_key": {"group_key": True},
+    "group_key_joint": {"group_key": True, "joint": True},
 }
 """The configs of every toy system by name; :func:`config` gives a name's position."""
 
@@ -155,12 +158,15 @@ class ToyFitted:
     answers: pd.Series | None = None
     ballast: np.ndarray | None = None
     fit_report: FitReport = field(default_factory=FitReport)
+    key_codes: dict | None = None
 
     def prepare_predict(self) -> None:
         return
 
     def predict(self, test: TestData) -> Predictions:
         X, info = test.X, self.info
+        if self.key_codes is not None and GROUP_KEY in X.columns:  # a group the fit did not see has no code
+            X = X.assign(**{GROUP_KEY: X[GROUP_KEY].map(self.key_codes).fillna(-1.0).astype(float)})
         kind = "value" if info.problem_type == "regression" else "proba"
         if self.flags.get("call"):
             _call()
@@ -241,6 +247,10 @@ class CertifyToy(SystemMethod):
             raise ValueError(f"{len(train)} rows are above the limit of {limit}")
         X = train.X[["num_a"]] if flags.get("names") and "num_a" in train.X.columns else train.X
         train_X = X
+        key_codes = None
+        if flags.get("group_key") and GROUP_KEY in X.columns:  # the key as a category, coded in the order of its value
+            key_codes = {key: float(code) for code, key in enumerate(sorted(X[GROUP_KEY].unique()))}
+            train_X = X.assign(**{GROUP_KEY: X[GROUP_KEY].map(key_codes)})
         uses = self.settings.uses_sample_weight and not flags.get("ignore_weights")
         weight = train.sample_weight if uses else None
         kind = "value" if info.problem_type == "regression" else "proba"
@@ -284,6 +294,7 @@ class CertifyToy(SystemMethod):
             answers=answers,
             ballast=np.zeros((len(train), 200)) if flags.get("ballast") else None,
             fit_report=FitReport(model_type=type(self).__name__, n_children=len(models), repeats_done=splits.repeats),
+            key_codes=key_codes,
         )
 
 

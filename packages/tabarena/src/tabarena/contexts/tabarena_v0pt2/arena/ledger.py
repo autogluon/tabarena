@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
-from tabarena.pipeline import DEFAULT_FEATURES, Holdout, Temperature, Threshold, TileText
+from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 """A temperature for a metric that reads probabilities and a threshold for one that reads labels. Each is fitted
@@ -119,6 +119,20 @@ ENTRANTS = (
             "components as bring the input to 200 to 800 columns."
         ),
     ),
+    # the group of each row as a column, for a model that reads group keys
+    Entrant(
+        "TabPFN-3.5@2026-12-21",
+        version="1",
+        validation=None,
+        parent="TabPFN-3.5@2026-12-17",
+        pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())},
+        scope="grouped-per-sample",
+        note=(
+            "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of "
+            "the group's name, so it says which rows belong together and nothing a name says, and a group the fit "
+            "did not see has a value the fit did not see. Certified with the step (ledger certify)."
+        ),
+    ),
 )
 
 CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
@@ -193,6 +207,25 @@ RUNS = (
             "test error against TF-IDF as the text step?"
         ),
         entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
+    ),
+    Run(
+        "group-key",
+        kind="model",
+        question=(
+            "Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped "
+            "tasks whose rows have labels of their own?"
+        ),
+        entrants=("TabPFN-3.5@2026-12-21",),
+        answer=Answer(
+            "2026-12-21",
+            "No clear gain: the line of TabPFN-3.5 stays as it is and the entrant stays a candidate, to revisit if "
+            "other methods or entrants read group keys to a clearly different effect. On these splits no test row's "
+            "group is in train, so the key is one the fit did not see at predict time.",
+            evidence=(
+                "Complete, no failed item. Elo +3.7 against TabPFN-3.5@2026-12-17 with overlapping intervals; lower "
+                "error on 28 of the 50 datasets and higher on 22, mean change -0.4%, median -0.1%."
+            ),
+        ),
     ),
 )
 

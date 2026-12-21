@@ -14,7 +14,7 @@ from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
 from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader, changes
 from tabarena.contexts.tabarena_v0pt2.ledger.report import entrant_status, run_status, version_notes
-from tabarena.pipeline import Temperature
+from tabarena.pipeline import GroupKey, Temperature
 from tabarena.run import RunEnv, run_item
 from tabarena.store import ResultStore, pack, upload, write_references
 from tabarena.store.folder import folder_bucket
@@ -252,6 +252,13 @@ def test_the_changes_of_an_entrant_are_read_from_its_entry_and_its_parents(read)
     newer = Entrant("ToyCalibrated@2026-02-01", "2", None, parent=FIRST)
     assert changes(ledger.extended(entrants=(newer,)), newer, TabArenaV0pt2Alpha) == (
         "version 2 in place of 1; validation: NoValidation()"
+    )
+    # other feature steps are named by the steps that differ
+    steps = TabArenaV0pt2Alpha.features.without("text").plus("group_key", GroupKey())
+    first = ledger.entrant(FIRST)
+    keyed = Entrant("ToyCalibrated@2026-02-02", "1", first.validation, parent=FIRST, pipeline={"features": steps})
+    assert changes(ledger.extended(entrants=(keyed,)), keyed, TabArenaV0pt2Alpha) == (
+        "features: with group_key GroupKey(), without text"
     )
 
 

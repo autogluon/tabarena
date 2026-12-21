@@ -520,8 +520,9 @@ model's to read, a test side can hold only part of a group (which rows of the gr
 changes, the rule does not), and the order of the rows in the call changes nothing. The default
 `GroupContext` step already turns the allowed rows into features, so a model needs no group logic of
 its own. A wrapper that reads `test.groups` or `test.time` itself (a system, or a model with native
-group support) keeps to the same rule, and the group names are labels, never features: an outer split
-keeps a group on one side, so a name seen in training never comes back at test time. Watch for a
+group support) keeps to the same rule. A group name is no feature of the frames a model gets; a model
+that wants the group as a feature reads the group key of the `GroupKey` step below, a hash of the name.
+An outer split keeps a group on one side, so a name seen in training never comes back at test time. Watch for a
 statistic over the whole test set (a group mean taken over every row, a rank or quantile over the
 batch), an aggregate that reads later rows under `past_rows`, an order-dependent aggregate such as a
 "last" value without a time that orders the group (the default step had one until GroupContext v2),
@@ -531,6 +532,27 @@ checks all of this on a toy whose groups carry signal, with the steps of a run:
 --only respects_groups` on a machine with a GPU). It predicts a group, and half of it, next to
 changing rows of other groups, its own other rows under `none`, its later rows under `past_rows`, the
 same rows in another order, and the test groups renamed, and fails on a move above 0.01.
+
+A group can be a feature when a model wants it. A library that takes the group of a row as an argument
+(tabpfn's `group_col`) gets it through an entrant of the ledger, since no default pipeline holds the
+step. The entrant adds the `GroupKey` step to its feature steps
+(`DEFAULT_FEATURES.plus("group_key", GroupKey())`), which writes the column `__group_key__` on grouped
+tasks whose rows have labels of their own: a hash of the group's name, the same at fit and at predict.
+The wrapper states `uses_group_key = True` (AutoGluon then keeps the column for this class and drops it
+for every other), finds the feature of special type `S_GROUP_KEY` in `_fit` and hands its name to the
+library, as `TabPFN35Model._group_col` does. A pipeline with the step fails for a class that does not
+read the key. Keep to the key alone: a library mode that computes over the rows of one predict call
+(tabpfn's `APPEND_GROUP_AGGREGATES` and `POOL_GROUP_PREDICTIONS`) reads rows the grouping context `none`
+withholds, and `GroupContext` already makes the aggregates where the context allows them. Since an outer
+split keeps a group on one side, every test row names a group the fit did not see, so the key tells the
+model which training rows belong together and nothing about a test row. The method's own certificate is
+made without the step, so certify the entrant with its pipeline:
+`python -P -m tabarena.contexts.tabarena_v0pt2.ledger certify <Entrant> --only respects_groups` (it runs
+`tabarena.certify` with `pipeline=` the entrant's elements and keeps the certificate apart from the
+method's own). Every part of `respects_groups` is a gate there except `fit_group_names` (a fit with the
+names permuted), which is recorded only: another name hashes to another key, so a model that reads the
+key moves with it, and the key says nothing a name says. `ledger status` names an entrant whose pipeline
+replaces feature steps and that has no such certificate.
 
 Temporal tasks and validation (TabArena-v0.2). The run hands a model its rows in a seeded random order,
 named by ids that carry no order (`tabarena/run/row_ids.py`), so neither the index nor the row order tells

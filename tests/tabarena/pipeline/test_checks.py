@@ -17,6 +17,7 @@ from tabarena.pipeline import (
     ContainerSample,
     DefaultValidation,
     FeatureStep,
+    GroupKey,
     Holdout,
     InnerSplits,
     KFold,
@@ -344,6 +345,15 @@ def _feature_cases():
         dataclasses.replace(grouped, time=time),
         dataclasses.replace(past, time=time2),
     ]
+
+
+def test_the_group_key_step_passes_the_suite():
+    """A step that reads no feature column and writes one: checked on the cases with groups, skipped on the rest."""
+    cases = _feature_cases()
+    assert [bool(GroupKey().adds(case.info)) for case in cases] == [False, False, False, True, True]
+    check_feature_step(GroupKey(), cases)
+    with pytest.raises(AssertionError, match="consumes or adds"):
+        check_feature_step(GroupKey(), cases[:3])
 
 
 def test_default_feature_steps_pass_the_suite():

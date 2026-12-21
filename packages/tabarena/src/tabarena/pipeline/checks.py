@@ -146,7 +146,9 @@ def check_feature_step(step: FeatureStep, cases: Iterable[TrainData]) -> None:
         named = step.consumes(train.info)
         assert set(named) <= set(train.X.columns), "a step names only columns its task has"
         columns = [c for c in named if c in train.X.columns]
-        if not columns or step.scope == "fold":
+        added = step.adds(train.info)
+        assert not set(added) & set(train.X.columns), "a step adds only columns its task does not have"
+        if (not columns and not added) or step.scope == "fold":
             continue
         ran = True
         X, n, info = _view(step, train.X[columns], train), len(train.X), train.info
@@ -160,6 +162,7 @@ def check_feature_step(step: FeatureStep, cases: Iterable[TrainData]) -> None:
         state = fit(X)
         out = transform(X, state)
         assert out.index.equals(X.index), "the output is on the index of the input"
+        assert set(added) <= set(out.columns), "a step writes the columns it says it adds"
         assert not {UNIT_KEY, TIME_KEY} & set(train.X.columns), "a task column has a reserved name"
         _seeded(lambda X=X, fit=fit, transform=transform: transform(X, fit(X)), "the step")
         half, shared = np.arange(n // 2), np.arange(n // 4, n // 2)
@@ -193,7 +196,7 @@ def check_feature_step(step: FeatureStep, cases: Iterable[TrainData]) -> None:
             second = encoder.encode(train.X.iloc[shared][read], columns)
             near = (np.allclose(first[c][shared], second[c], rtol=1e-2, atol=1e-2) for c in columns)
             assert all(near), "a row encoder gives a row the same output whatever other rows it is given with"
-    assert ran, "no case has a column the step consumes"
+    assert ran, "no case has a column the step consumes or adds"
 
 
 def check_weighting(weighting: Weighting, cases: Iterable[TrainData]) -> None:

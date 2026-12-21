@@ -310,3 +310,35 @@ def test_a_prediction_reads_only_the_rows_its_grouping_context_allows(tmp_path):
     names = check(tmp_path / "d", "respects_groups", fault="group_names")
     assert names.status == "fail"
     assert "group_names" in names.note
+
+
+GROUP_KEY_PIPELINE = {
+    "features": {
+        "id": "feature_steps",
+        "version": 1,
+        "params": {"steps": [["group_key", {"id": "group_key", "version": 1, "params": {}}]]},
+    }
+}
+"""Feature steps that hand the model the group of each row (``GroupKey``), as an item stores them."""
+
+
+def test_a_model_handed_the_group_key_may_read_it_and_no_other_group(tmp_path, monkeypatch):
+    def groups_check(folder, fault):
+        probe = Probe("CertifyToy", tmp_path / folder, config=config(fault), pipeline=GROUP_KEY_PIPELINE)
+        return run_check(BY_NAME["respects_groups"], Session(probe))
+
+    # the key as a category: a fit on other names moves, a test row of a group the fit did not see does not
+    keyed = groups_check("a", "group_key")
+    assert keyed.status == "pass", keyed.note
+    assert keyed.detail["none"]["fit_group_names"]["distance"] > 0.01
+    assert "no gate" in keyed.detail["group_key"]
+
+    monkeypatch.setattr("tabarena.certify.checks.hands_group_key", lambda settings: False)
+    assert "none/fit_group_names" in groups_check("b", "group_key").note, "without the step it is a gate"
+    monkeypatch.undo()
+
+    # the hash read as a number moves with the names of the test groups, and rows of other groups stay withheld
+    assert "none/group_names" in groups_check("c", "honest").note
+    joint = groups_check("d", "group_key_joint")
+    assert joint.status == "fail"
+    assert "none/other_groups" in joint.note and "fit_group_names" not in joint.note

@@ -9,6 +9,9 @@ or the one fit without validation. The task metric reaches a fit as a scorer tha
 
 Labels are handed to AutoGluon as codes in the order of the task's classes, so the columns of every
 probability array map back to that order whatever classes a fit happened to see.
+
+A pipeline with the ``GroupKey`` step hands the group of each row as a column. It reaches AutoGluon as a feature
+of the special type ``S_GROUP_KEY``, which only a model class that reads group keys (``uses_group_key``) keeps.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from tabarena.method.settings import MethodSettings, settings_of
 from tabarena.metrics.task_scorer import fast_scorer
 from tabarena.pipeline.autogluon import KeepRowsLearner, as_generator
 from tabarena.pipeline.element import from_ref, ref_of
+from tabarena.pipeline.elements.features import GROUP_KEY
 from tabarena.pipeline.elements.validation import check_inner_splits
 from tabarena.pipeline.post import ValueBounds
 
@@ -306,6 +310,21 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+def reads_group_key(model_cls: type) -> bool:
+    """Whether a model class reads the group of a row, and the installed AutoGluon hands it to such a class alone."""
+    from autogluon.core.models import AbstractModel
+
+    return hasattr(AbstractModel, "uses_group_key") and bool(getattr(model_cls, "uses_group_key", False))
+
+
+def group_key_metadata(features: pd.DataFrame) -> Any:
+    """The feature metadata AutoGluon infers for ``features``, with :data:`GROUP_KEY` named as the group key."""
+    from autogluon.common.features.feature_metadata import FeatureMetadata
+    from autogluon.common.features.types import S_GROUP_KEY
+
+    return FeatureMetadata.from_df(features).add_special_types({GROUP_KEY: [S_GROUP_KEY]})
+
+
 def takes_stop_rows() -> bool:
     """Whether the installed AutoGluon lets a split of ``custom_splits`` name the rows its child stops early on."""
     from autogluon.core.models.ensemble import fold_fitting_strategy
@@ -438,6 +457,13 @@ class AutoGluonMethod:
                     "array per split; the installed one does not."
                 )
         self._check_limits(train, splits, refit)
+        if GROUP_KEY in train.X.columns and not reads_group_key(self.model_cls):
+            raise ValueError(
+                f"The pipeline hands the group of each row (the GroupKey step), which {self.model_cls.__name__} does "
+                "not read: a model class states `uses_group_key = True` and takes the column from its features, on "
+                "an AutoGluon that keeps a group key from every other model. Without that the fit would be the "
+                "method's own, at the cost of a second run."
+            )
 
         kept = train.without(None if splits is None else splits.dropped)
         frame, present = _frame(kept)
@@ -601,10 +627,22 @@ class _Work:
             args["memory_limit"] = self.ctx.memory_gb
         return args
 
+    def _group_key(self, train_data: pd.DataFrame) -> dict:
+        """The feature metadata of a call whose rows carry their group: it names the column as the group key."""
+        if GROUP_KEY not in train_data.columns:
+            return {}
+        return {"feature_metadata": group_key_metadata(train_data.drop(columns=[LABEL, WEIGHT], errors="ignore"))}
+
     def single_args(self) -> dict:
         """One fit on all rows, without validation."""
         hp = self._hyperparameters(seed=self.final_seed, all_rows=True)
-        return dict(train_data=self.frame, hyperparameters=hp, num_bag_folds=0, validation_mode="none")
+        return dict(
+            train_data=self.frame,
+            hyperparameters=hp,
+            num_bag_folds=0,
+            validation_mode="none",
+            **self._group_key(self.frame),
+        )
 
     def holdout_args(self, splits: InnerSplits, refit: bool) -> dict:
         """One fit with the validation rows of the one fold held out."""
@@ -614,6 +652,7 @@ class _Work:
             tuning_data=self.frame.iloc[val_rows],
             hyperparameters=self._hyperparameters(seed=self.ctx.seeds.model, refit=refit),
             num_bag_folds=0,
+            **self._group_key(self.frame),
         )
 
     def bag_args(self, r: int, splits: InnerSplits, refit: bool) -> dict:
@@ -638,6 +677,7 @@ class _Work:
             num_bag_folds=k,
             num_bag_sets=1,
             ag_args_ensemble=ensemble,
+            **self._group_key(self.frame),
         )
 
     def _fit(self, tag: str, **args: Any) -> tuple[TabularPredictor, str]:

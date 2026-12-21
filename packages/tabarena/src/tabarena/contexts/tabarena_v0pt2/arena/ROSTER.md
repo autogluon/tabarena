@@ -56,7 +56,8 @@ of its own on the datasets of the scope, and its parent's on the others.
 | TabPack | TabPack@2026-12-21 | 3 (2026-12-18) | candidate | TabPack@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
 | Causilo-1.5 | Causilo-1.5@2026-12-21 | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); validation: Holdout(fraction=0.2); on the scope calibration | A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold. |
 | TabM-A | TabM-A@2026-12-21 | 2 (2026-12-21) | candidate |  | every dataset |  | TabM split into stages with agent-written candidate modules per stage; the line that is tuned. |
-| Causilo-1.5 | Causilo-1.5@2026-12-21b | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | text | features.text: TileText(cells=TileCells(llm='llama-3.1-8b'), n_components=30, window=(200, 800)); on the scope text | TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many components as bring the input to 200 to 800 columns. |
+| Causilo-1.5 | Causilo-1.5@2026-12-21b | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | text | features: with text TileText(cells=TileCells(llm='llama-3.1-8b'), n_components=30, window=(200, 800)); on the scope text | TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many components as bring the input to 200 to 800 columns. |
+| TabPFN-3.5 | TabPFN-3.5@2026-12-21 | 1 (2026-12-17) | candidate | TabPFN-3.5@2026-12-17 | grouped-per-sample | features: with group_key GroupKey(); on the scope grouped-per-sample | The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of the group's name, so it says which rows belong together and nothing a name says, and a group the fit did not see has a value the fit did not see. Certified with the step (ledger certify). |
 
 ## Core roster
 
@@ -79,6 +80,7 @@ follows from it; a run without one is open.
 | tabm-a-default | model | core | 1 | TabM-A@2026-12-21 | the methods' own keys | Where does the default config of TabM-A stand on the core subset, next to TabM's? | open |  |
 | tabm-a-tuning | model | lite | 5 | TabM-A@2026-12-21 | the methods' own keys | What do the tuned configs of TabM-A add over its default config and over TabM's? | open |  |
 | text-tile | study | core | 1 | Causilo-1.5@2026-12-21b | text-tile | Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the test error against TF-IDF as the text step? | open |  |
+| group-key | model | core | 1 | TabPFN-3.5@2026-12-21 | group-key | Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped tasks whose rows have labels of their own? | No clear gain: the line of TabPFN-3.5 stays as it is and the entrant stays a candidate, to revisit if other methods or entrants read group keys to a clearly different effect. On these splits no test row's group is in train, so the key is one the fit did not see at predict time. (2026-12-21, maintainers) |  |
 
 ## Scopes
 
@@ -91,6 +93,7 @@ The parts of the datasets an entrant can differ from its parent on.
 | datetime | tasks with a date or time column |
 | temporal | tasks whose rows a time orders |
 | grouped | tasks whose rows come in groups |
+| grouped-per-sample | tasks whose rows come in groups and have labels of their own, so a row is what is predicted |
 | classification | binary and multiclass tasks |
 | regression | regression tasks |
 | calibration | classification tasks whose metric reads probabilities as values, or labels |
@@ -112,7 +115,7 @@ Every version of a method of the ledger, with the entrant that runs it.
 | Kumo-Tabular | 2 | 2026-12-18 | Kumo-Tabular@2026-12-18 | The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns. |
 | Kumo-Tabular-Medium | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | Kumo-Tabular-Medium | 2 | 2026-12-18 | Kumo-Tabular-Medium@2026-12-18 | The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns. |
-| TabPFN-3.5 | 1 | 2026-12-17 | TabPFN-3.5@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| TabPFN-3.5 | 1 | 2026-12-17 | TabPFN-3.5@2026-12-21 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | Seldon | 1 | 2026-12-17 | Seldon@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | LimiX-2-1016 | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | LimiX-2-1016 | 2 | 2026-12-18 | LimiX-2-1016@2026-12-18 | The fallback steps draw the training rows with the pipeline's sampler, which keeps whole groups and the newest rows (at most 20,000 rows and 2M cells, at least 5,000 rows; then 10,000 rows and 1M cells, at least 2,500), keep 200 then 100 columns and 16 then 8 members, and score the query rows in parts of 100,000 rows. Fits are no longer sized from a model of the predict time. Column cap: AutoGluon's ag.keep_top_features, same columns. |

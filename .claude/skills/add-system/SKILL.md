@@ -187,7 +187,7 @@ A system receives the group and time columns of a grouped task (`test.groups`, `
 task's grouping context in `test.info.grouping_context`. It may read the rows of a row's own group
 only as that context allows (`none`: no other row; `all_rows`: the group's rows in the same call;
 `past_rows`: the group's rows up to the row's time), never rows of other groups, never the order of the
-rows in the call, and never the group names as a feature. Under `none` the frames a registered system
+rows in the call, and never the group names as a feature (a model may read the group as a hashed key through the `GroupKey` step of an entrant; add-model's `references/model_patterns.md`). Under `none` the frames a registered system
 gets have no group columns at all. Certify's fast tier checks this with the `respects_groups` gate
 (add-model's `references/model_patterns.md`, item 6, the paragraph on grouped tasks).
 

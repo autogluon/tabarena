@@ -24,6 +24,7 @@ from tabarena.pipeline import (
     FeatureStep,
     FeatureSteps,
     GroupContext,
+    GroupKey,
     SmilesDescriptors,
     SpectrumBasic,
     TfidfText,
@@ -33,7 +34,7 @@ from tabarena.pipeline import (
     element,
     ref_of,
 )
-from tabarena.pipeline.elements.features import clean_text
+from tabarena.pipeline.elements.features import GROUP_KEY, clean_text, group_key_codes
 from tabarena.pipeline.feature_cache import SECONDS_KEY
 from tests.tabarena.pipeline.toy import as_test, rows_of, toy_data
 
@@ -324,6 +325,41 @@ def test_group_context_aggregates_all_rows_of_a_group_and_no_other_group():
     )
     none = dataclasses.replace(train, info=dataclasses.replace(train.info, grouping_context="none"))
     assert steps.fit_transform(none)[1].X.equals(train.X) and steps.fit(none).steps == []
+
+
+def test_the_group_key_names_the_group_of_each_row_with_one_value_at_fit_and_at_predict():
+    train, _ = _grouped(context="none")
+    train = dataclasses.replace(train, groups=train.groups.map(lambda g: f"site {g}"))
+    steps = DEFAULT_FEATURES.plus("group_key", GroupKey())
+    assert steps.names[-1] == "group_key" and steps.width(train.info) == DEFAULT_FEATURES.width(train.info) + 1
+    fitted, out = steps.fit_transform(train)
+    plain = DEFAULT_FEATURES.fit_transform(train)[1].X
+    assert list(out.X.columns) == [*plain.columns, GROUP_KEY], "the key joins the columns at their end"
+    assert out.X.drop(columns=GROUP_KEY).equals(plain)
+    key = out.X[GROUP_KEY]
+    assert key.dtype == np.int64 and key.nunique() == train.groups.nunique()
+    assert key.groupby(train.groups.to_numpy()).nunique().eq(1).all(), "one value per group"
+    assert np.array_equal(key, group_key_codes(train.groups)), "a hash of the name, whatever rows come with it"
+    # later rows: a group of the fit has its value of the fit, and another group a value the fit did not see
+    rows = np.flatnonzero(train.groups.isin(["site 3", "site 4"]).to_numpy())
+    later = as_test(rows_of(train, rows))
+    later = dataclasses.replace(later, groups=later.groups.replace({"site 4": "a site of no fit row"}))
+    made = fitted.transform(later).X[GROUP_KEY]
+    known = (later.groups == "site 3").to_numpy()
+    assert made[known].equals(key.iloc[rows][known]) and not set(made[~known]) & set(key)
+    # one row alone gets the value it has among all rows
+    alone = fitted.transform(as_test(rows_of(train, rows[:1]))).X[GROUP_KEY]
+    assert alone.iloc[0] == key.iloc[rows[0]]
+
+
+def test_the_group_key_is_written_only_where_the_rows_of_a_group_have_labels_of_their_own():
+    per_group = toy_data(_frame(), groups=pd.Series(np.arange(300) % 30, name="group"), group_labels="per_group")
+    for other in (toy_data(_frame()), per_group):
+        steps = DEFAULT_FEATURES.plus("group_key", GroupKey())
+        fitted, out = steps.fit_transform(other)
+        assert "group_key" not in fitted.seconds and GROUP_KEY not in out.X.columns
+        assert out.X.equals(DEFAULT_FEATURES.fit_transform(other)[1].X)
+        assert steps.width(other.info) == DEFAULT_FEATURES.width(other.info)
 
 
 def test_group_context_past_rows_reads_no_later_row():

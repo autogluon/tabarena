@@ -110,6 +110,10 @@ class TabPFN35Model(AbstractTorchModel):
     class_settings_per_subclass = True
     #: Knobs that make the warm-up's dummy fit cheap without touching the network.
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
+    #: The model reads the group of a row when a run hands one (a feature of AutoGluon's special type
+    #: ``S_GROUP_KEY``, which TabArena's ``GroupKey`` step writes) and passes it to tabpfn as ``group_col``.
+    #: Without such a feature the fit is the same as before.
+    uses_group_key = True
 
     _categorical_indices: list[int] | None = None
     """The indices of the categorical features, detected during training preprocessing."""
@@ -128,6 +132,28 @@ class TabPFN35Model(AbstractTorchModel):
         from tabpfn import TabPFNClassifier, TabPFNRegressor
 
         return TabPFNClassifier if self.problem_type in ["binary", "multiclass"] else TabPFNRegressor
+
+    def _group_col(self, X: pd.DataFrame) -> str | None:
+        """The column of ``X`` that names each row's group, for tabpfn's ``group_col``; ``None`` without one.
+
+        tabpfn replaces the column by one categorical feature: the code of the group among the training groups,
+        and a missing value for a group the fit did not see. A row's prediction then depends on the training
+        rows and on the row alone. tabpfn's two modes on top of it (``APPEND_GROUP_AGGREGATES`` and
+        ``POOL_GROUP_PREDICTIONS`` of its ``inference_config``) compute over the rows of one predict call, so
+        they stay off unless a config sets them.
+        """
+        import inspect
+
+        from autogluon.common.features.types import S_GROUP_KEY
+
+        keys = [c for c in self._feature_metadata.get_features(required_special_types=[S_GROUP_KEY]) if c in X]
+        if not keys:
+            return None
+        if len(keys) > 1:
+            raise ValueError(f"One column names the group of a row, got {keys}.")
+        if "group_col" not in inspect.signature(self._get_model_class().__init__).parameters:
+            raise RuntimeError("Passing the group of a row to tabpfn (`group_col`) needs tabpfn>=10.0.0.")
+        return keys[0]
 
     def _resolve_model_path(self, checkpoint_per_problem_type: dict[str, str] | None) -> str:
         """The checkpoint path for this task: the ``problem_type`` key of the override, then its
@@ -165,6 +191,9 @@ class TabPFN35Model(AbstractTorchModel):
             "categorical_features_indices": self._categorical_indices,
             self.seed_name: self.fixed_random_state,
         }
+        group_col = self._group_col(X)
+        if group_col is not None:
+            default_hps["group_col"] = group_col
         hps = {**default_hps, **hps}  # the config wins over the defaults
 
         self.model = self._get_model_class()(**hps).fit(X=X, y=y)

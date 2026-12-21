@@ -37,6 +37,8 @@ UNIT_KEY = "__unit__"
 """Extra column a step with ``reads_unit_rows`` receives: the key of each row's unit (its group)."""
 TIME_KEY = "__time__"
 """Extra column a step with ``reads_unit_rows`` receives: the order of the rows inside a unit, or all missing."""
+GROUP_KEY = "__group_key__"
+"""The column :class:`GroupKey` writes: the group of each row, for a method that reads group keys."""
 
 
 CELL_CHUNK = 16_384
@@ -116,9 +118,17 @@ class FeatureStep:
         """The feature columns the step reads and replaces."""
         raise NotImplementedError
 
+    def adds(self, info: TaskInfo) -> list[str]:
+        """The columns the step writes on a task without reading a feature column: none, for most steps.
+
+        A step that names some runs on a task where it consumes nothing, and its output joins the columns at
+        their end.
+        """
+        return []
+
     def width(self, info: TaskInfo) -> int:
         """The most columns that replace the consumed ones on a task, read from what the task declares."""
-        return len(self.consumes(info))
+        return len(self.consumes(info)) + len(self.adds(info))
 
     def encoder(self) -> RowEncoder | None:
         """The row encoder whose output the step reads next to its columns; ``None`` for a step without one.
@@ -206,6 +216,10 @@ class FeatureSteps:
         self[name]
         return FeatureSteps(tuple((n, s) for n, s in self.steps if n != name))
 
+    def plus(self, name: str, step: FeatureStep) -> FeatureSteps:
+        """The same steps and one more under ``name``, after them."""
+        return FeatureSteps((*self.steps, (name, step)))
+
     def fold_steps(self) -> tuple[FeatureStep, ...]:
         """The steps a method fits on the fit side of each inner fold."""
         return tuple(step for _, step in self.steps if step.scope == "fold")
@@ -264,7 +278,7 @@ class FeatureSteps:
             if step.scope == "fold":
                 continue
             columns = [c for c in step.consumes(info) if c in X.columns]
-            if not columns:
+            if not columns and not step.adds(info):
                 continue
             upstream = sorted({made_by[c] for c in columns if c in made_by})
             start = time.perf_counter()
@@ -376,7 +390,7 @@ def _apply(one: _FittedStep, X: pd.DataFrame, data: Any) -> pd.DataFrame:
     clash = sorted(set(out.columns) & set(rest.columns))
     if clash or not out.columns.is_unique:
         raise ValueError(f"Feature step {one.name!r} writes columns that exist already: {clash[:5]}.")
-    at = min(X.columns.get_loc(c) for c in one.columns)
+    at = min((X.columns.get_loc(c) for c in one.columns), default=X.shape[1])
     return pd.concat([rest.iloc[:, :at], out, rest.iloc[:, at:]], axis=1)
 
 
@@ -696,6 +710,48 @@ class GroupContext(FeatureStep):
     def transform(self, X: pd.DataFrame, state: dict) -> pd.DataFrame:
         made = {f"{col}_{agg}": _aggregate(X, col, agg, past=state["past"]) for col, agg in state["selected"]}
         return pd.concat([X.drop(columns=[UNIT_KEY, TIME_KEY]), pd.DataFrame(made, index=X.index)], axis=1)
+
+
+@element("group_key", version=1)
+@dataclass(frozen=True)
+class GroupKey(FeatureStep):
+    """The group of each row as the column :data:`GROUP_KEY`, for a method that reads group keys.
+
+    A group can be a feature when a model wants it. A pipeline that adds the step hands the group to a method
+    that states it reads group keys (an AutoGluon model class with ``uses_group_key``), at fit and at predict;
+    every other model never sees the column. No default pipeline holds the step, so a method gets it as an
+    entrant of its own, and that entrant's certificate is made with the step (``respects_groups`` with the
+    pipeline that hands the key). The step writes its column on a task with groups whose rows have labels of
+    their own (``group_labels == "per_sample"``). On every other task it does nothing: without groups there is
+    no key, and where a group has one label the group is what is predicted.
+
+    The column holds a 64-bit hash of the group's name. Rows of one group share a value, a group has the same
+    value at fit and at predict, and a group the fit did not see has a value the fit did not see. The names
+    themselves stay with the task, so a method reads which rows belong together and nothing a name says. The
+    value of a row depends on its own group alone, whatever rows come with it.
+    """
+
+    scope: ClassVar[Scope] = "row"
+    reads_unit_rows: ClassVar[bool] = True
+
+    def consumes(self, info: TaskInfo) -> list[str]:
+        return []
+
+    def adds(self, info: TaskInfo) -> list[str]:
+        roles = info.column_roles
+        return [GROUP_KEY] if roles.group and roles.group_labels == "per_sample" else []
+
+    def transform(self, X: pd.DataFrame, state: object = None) -> pd.DataFrame:
+        return pd.DataFrame({GROUP_KEY: group_key_codes(X[UNIT_KEY])}, index=X.index)
+
+
+def group_key_codes(groups: pd.Series) -> np.ndarray:
+    """A 64-bit hash of each group name as ``int64``: equal for equal names, in any process and any frame.
+
+    Names are hashed as text, so ``7`` and ``"7"`` are one group; a missing name is the group ``<NA>``.
+    """
+    names = groups.astype("string").fillna("<NA>").to_numpy(dtype=object)
+    return pd.util.hash_array(names).view(np.int64)
 
 
 def _aggregate(X: pd.DataFrame, col: str, aggregate: str, *, past: bool) -> pd.Series:
