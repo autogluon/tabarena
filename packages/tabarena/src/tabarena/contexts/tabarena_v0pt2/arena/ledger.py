@@ -129,7 +129,11 @@ ENTRANTS = (
         scope="text",
         note=f"{TILE_NOTE} The components per column follow the window of {TILE_WINDOW[0]} to {TILE_WINDOW[1]} inputs.",
     ),
-    # the group of each row as a column, for a model that reads group keys
+    # the group of each row as a column, for a model that reads group keys. Compared on 2026-12-21 (run group-key,
+    # complete, 0 failed): Elo +3.7 against TabPFN-3.5@2026-12-17 with overlapping intervals, lower error on 28 of
+    # the 50 datasets and higher on 22, mean change -0.4%. The maintainers kept the line as it is: the gain is
+    # within noise, since no test row's group is in train on these splits, so the key is missing at predict time.
+    # It stays a candidate, to revisit if other methods or entrants use group keys to a clearly different effect.
     Entrant(
         "TabPFN-3.5@2026-12-21",
         version="1",
