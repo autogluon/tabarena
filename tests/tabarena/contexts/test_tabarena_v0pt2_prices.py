@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from tabarena.contexts.tabarena_v0pt2.prices import PRICES, SNAPSHOT, machine_of, usd_per_hour
+from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES, SNAPSHOT, machine_of, usd_per_hour
 
 
 def test_a_record_maps_to_its_machine_by_its_cpus_and_gpus():

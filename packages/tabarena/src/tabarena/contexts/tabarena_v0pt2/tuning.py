@@ -32,7 +32,7 @@ of a method read the same features. So:
   kept, and no leaderboard or page shows it.
 
 The costs (``cost_to_deploy_usd``, ``cost_infer_usd``, ``cost_end_to_end_usd``) are the same seconds, each times
-the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.prices`). A record of a
+the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.prices`). A record of a
 machine the table does not know leaves the cost missing.
 """
 
@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from tabarena.contexts.tabarena_v0pt2.prices import usd_per_hour
+from tabarena.contexts.tabarena_v0pt2.arena.prices import usd_per_hour
 from tabarena.store.source import RecordSource, repository_of, sides_of
 
 if TYPE_CHECKING:

@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
-from tabarena.contexts.tabarena_v0pt2.budget import POLICY
 from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.contexts.tabarena_v0pt2.run_config import (
@@ -44,6 +43,9 @@ MACHINES: dict[tuple[Track, str], Hardware] = {
     ("gpu", LARGE_MACHINE): RTX_PRO_6000,
 }
 """The machines a run asks for when it names none."""
+POLICY = TabArenaV0pt2Alpha.policy()
+"""The leaderboard's budget policy, from the time limits of its config: four hours a fit and four for the
+prediction, whatever the size of the task; set-up has 15 minutes, and a system gets two fit budgets."""
 
 
 @dataclass(frozen=True)

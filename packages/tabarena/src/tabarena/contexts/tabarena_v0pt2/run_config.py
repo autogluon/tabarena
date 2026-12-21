@@ -11,9 +11,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES, MachinePrice
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
-from tabarena.contexts.tabarena_v0pt2.prices import PRICES, MachinePrice
 from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, NoValidation
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, BudgetPolicy
 from tabarena.run.seeds import Seeds
@@ -293,8 +293,8 @@ class RunConfig(TimeLimits):
     worker_hours: ClassVar[float] = 24.0
     """The backend's limit on one worker's job."""
     prices: ClassVar[Mapping[str, MachinePrice]] = PRICES
-    """The spot price of each machine type, behind the cost axis of the evaluation (``prices.PRICES``). The
-    evaluation reads them from ``tabarena.contexts.tabarena_v0pt2.prices``, so a config states them and a change
+    """The spot price of each machine type, behind the cost axis of the evaluation (``arena.prices.PRICES``). The
+    evaluation reads them from ``tabarena.contexts.tabarena_v0pt2.arena.prices``, so a config states them and a change
     goes there."""
 
     # evaluation

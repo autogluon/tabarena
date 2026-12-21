@@ -25,8 +25,8 @@ rows, the other models with the config's validation.
 
 from __future__ import annotations
 
+from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
 from tabarena.contexts.tabarena_v0pt2.ledger.model import Decision, Entrant, Ledger, Run
-from tabarena.contexts.tabarena_v0pt2.ledger.scopes import SCOPES
 
 ENTRANTS = (
     # one fit on all sampled rows

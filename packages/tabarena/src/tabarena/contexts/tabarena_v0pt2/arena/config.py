@@ -25,8 +25,8 @@ that has no default (a config that leaves one unset raises an error naming it).
 from __future__ import annotations
 
 from tabarena.contexts.tabarena_v0pt2.arena.ledger import LEDGER
+from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
-from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     FEATURE_CACHE,
     RTX_PRO_6000,

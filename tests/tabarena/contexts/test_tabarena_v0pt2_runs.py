@@ -25,8 +25,8 @@ from tabarena.contexts.tabarena_v0pt2 import (
     hours,
 )
 from tabarena.contexts.tabarena_v0pt2.arena import config
+from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
-from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.method import MethodEntry, register_method
 from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, DefaultValidation, NoValidation, TfidfText
 from tabarena.run import BudgetPolicy

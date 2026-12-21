@@ -6,6 +6,8 @@ The files in this folder state the arena. Everything next to this folder is the 
 |---|---|---|
 | `config.py` | The leaderboard's config: time limits, machines, the default pipeline, the subset, the evaluation settings. | Edited by hand. |
 | `ledger.py` | The entrants (a method at one version with its pipeline), the runs under the protocol, and the decisions that put an entrant on the leaderboard. | Edited by hand; a decision is a maintainer's call. |
+| `scopes.py` | The parts of the datasets an entrant can differ from its parent on (text, SMILES, temporal, ...), each a rule over tasks. | Edited by hand. |
+| `prices.py` | The spot price of each machine type behind the cost of an entry, a dated snapshot. | Edited by hand, with a new snapshot date. |
 | `ROSTER.md` | The summary of the ledger and of the methods' histories: who is on the leaderboard, with which version, validation and configs. | Written by `python -P -m tabarena.contexts.tabarena_v0pt2.ledger write`. |
 | `core_counts.json` | The outer splits each dataset keeps in the `core` subset. | Written by `python -P -m tabarena.contexts.tabarena_v0pt2.core --store <bucket> --write`. |
 

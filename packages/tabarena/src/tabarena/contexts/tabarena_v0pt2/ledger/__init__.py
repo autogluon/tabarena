@@ -7,7 +7,7 @@ Three kinds of entries:
   validation and the other pipeline elements it replaces. It is named ``<method>@<day it was defined>``. An
   entrant made from another names it as its parent, and the entrants that share a root are a line. An entrant
   that differs from its parent on a part of the datasets states that part as its scope
-  (:mod:`~tabarena.contexts.tabarena_v0pt2.ledger.scopes`) and runs there alone.
+  (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.scopes`) and runs there alone.
 - A run is work under the protocol: entrants on a subset, with the question it answers.
 - A decision is a maintainer's call: which entrants are admitted, which one is the row of its line on the
   leaderboard, how many configs it has there, and which entrants the core split counts are computed from.
@@ -59,10 +59,8 @@ from tabarena.contexts.tabarena_v0pt2.ledger.model import (
     Scope,
     Standing,
 )
-from tabarena.contexts.tabarena_v0pt2.ledger.scopes import SCOPES
 
 __all__ = [
-    "SCOPES",
     "Decision",
     "Entrant",
     "Ledger",
