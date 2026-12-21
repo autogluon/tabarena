@@ -178,6 +178,7 @@ name that is gone.
 | R-CERT-8 | Certify runs on no schedule. `tabflow certify` runs it here or on a machine a backend starts, keeps the certificates in the run store, and `--collect` copies them to where a plan reads them. | `tabflow/cli.py::_certify` |
 | R-CERT-9 | A machine that certifies reads the datasets of a release from a mirror that is sent along: for the contamination tier every task of the release with numeric and categorical features only, or the ones `--datasets` names. | `tabflow/cli.py::_mirrored_datasets` |
 | R-CERT-10 | A probe run of a system has two minutes of fit budget, and one of a model an hour as a cap. A system searches for as long as its budget lasts, and the checks read what a run does, never how good it is. `--fit-budget` gives a system that needs longer more. | `tabarena/certify/probe.py::SYSTEM_FIT_S` |
+| R-CERT-11 | A group can be a feature when a model reads it: the `GroupKey` step hands a class with `uses_group_key` a hash of each row's group name. An entrant whose pipeline replaces feature steps is certified with that pipeline (`ledger certify <entrant>`), and the certificate is kept apart from the method's own. In `respects_groups` every part is a gate for it except `fit_group_names`, which is recorded: another name hashes to another key, and the key says nothing a name says. | `tabarena/certify/checks.py::hands_group_key` |
 
 ### Storage
 

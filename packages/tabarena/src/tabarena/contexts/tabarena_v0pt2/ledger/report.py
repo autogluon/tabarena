@@ -306,6 +306,39 @@ def version_notes(config: type[RunConfig], store: ResultStore) -> list[str]:
     return [note for entrant in config.ledger.entrants for note in reader.version_notes(entrant.id)]
 
 
+def entrant_pipeline(entrant: Entrant) -> dict[str, Any]:
+    """The pipeline elements an entrant replaces, as an item stores them: what its certificate is made with."""
+    from tabarena.run.plan import stored_study
+
+    return stored_study(entrant.pipeline) or {}
+
+
+def certificate_notes(ledger: Ledger, folder: str | Path | None = None) -> list[str]:
+    """Every entrant whose pipeline replaces feature steps and that has no certificate made with its pipeline in
+    which ``respects_groups`` passes and that holds for the installed code, one sentence each.
+
+    Feature steps decide what a model reads of a row and of its group (``GroupKey`` hands it the group), so the
+    method's own certificate does not cover them. ``ledger certify <entrant>`` makes the certificate.
+    """
+    from tabarena.certify import read_certificates
+
+    notes = []
+    for entrant in ledger.entrants:
+        if "features" not in entrant.pipeline:
+            continue
+        held = [
+            certificate
+            for certificate in read_certificates(entrant.method, folder, pipeline=entrant_pipeline(entrant))
+            if certificate.gates("fast").get("respects_groups") == "pass" and not certificate.stale()
+        ]
+        if not held:
+            notes.append(
+                f"{entrant.id} replaces feature steps and has no certificate made with its pipeline in which "
+                f"respects_groups passes: ledger certify {entrant.id} --only respects_groups."
+            )
+    return notes
+
+
 def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | None = None) -> pd.DataFrame:
     """Every run of a config's ledger against its own plan, from a result store.
 

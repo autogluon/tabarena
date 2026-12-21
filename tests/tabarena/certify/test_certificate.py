@@ -199,3 +199,15 @@ def test_the_fit_budget_of_a_run_can_be_set(tmp_path, monkeypatch, capsys):
     assert seen["fit_budget_s"] == 600.0
     main(["CertifyToy", "--out", str(tmp_path / "out")])
     assert seen["fit_budget_s"] is None
+
+
+def test_a_certificate_made_with_a_pipeline_is_kept_apart_from_the_method_s_own(honest, tmp_path):
+    certificate, out = honest
+    pipeline = {"calibration": None}  # a stage switched off, as an item stores it
+    made = certify("CertifyToy", work=tmp_path / "work", out=out, only=["validation_report"], pipeline=pipeline)
+    assert made.pipeline == pipeline and made.probe["study"]["calibration"] is None
+    assert made.inputs["pipeline"] == pipeline and made.key != certificate.key
+    assert made.stale() == []
+    assert [found.key for found in read_certificates("CertifyToy", out, pipeline=pipeline)] == [made.key]
+    assert made.key not in {found.key for found in read_certificates("CertifyToy", out)}, "not the method's own"
+    assert valid_certificate("CertifyToy", out).key == certificate.key

@@ -133,7 +133,7 @@ class Session:
         self.probe = probe
         self.release, self.release_store, self.datasets = release, release_store, datasets
         self.contamination_options = dict(contamination_options or {})
-        self.settings: MethodSettings = probe.own_settings
+        self.settings: MethodSettings = probe.settings
         stated = self.settings.problem_types
         self.problems = tuple(p for p in toys.PROBLEMS if stated is None or p in stated)
         self._tasks: dict[str, Task] = {}
@@ -933,6 +933,18 @@ def _renamed_groups(frame: pd.DataFrame, on: str) -> pd.DataFrame:
     return frame.assign(**{on: frame[on].map(moved)})
 
 
+KEY_READ = ("fit_group_names",)
+"""The parts of ``respects_groups`` a model that is handed the group key (``GroupKey``) is not failed on."""
+
+
+def hands_group_key(settings: MethodSettings) -> bool:
+    """Whether a method's feature steps hand it the group of each row (the ``GroupKey`` step)."""
+    from tabarena.pipeline import GroupKey
+
+    features = settings.pipeline.features
+    return any(isinstance(step, GroupKey) for _, step in getattr(features, "steps", ()))
+
+
 def groups(s: Session) -> Verdict:
     """A prediction reads only the rows the task's grouping context allows, whichever rows come with it.
 
@@ -945,7 +957,10 @@ def groups(s: Session) -> Verdict:
       of other groups.
     - ``group_names``: the test groups renamed, in the group key and in the group columns a system reads.
     - ``fit_group_names`` (``none``): a fit on the same rows with the group names permuted, against a second fit
-      on the original names. A model or system that takes a group name as a feature moves.
+      on the original names. A model or system that takes a group name as a feature moves. A run whose pipeline
+      hands the model the group of each row (the ``GroupKey`` step, which a fit refuses for a class that does not
+      read group keys) records it and is not failed on it: the key is a hash of the name, so a model that reads
+      it reads which rows belong together and nothing the name says, and another hash is another value.
 
     The grouped toys cover two rows at each step under ``past_rows`` and a group named by two columns.
 
@@ -957,6 +972,7 @@ def groups(s: Session) -> Verdict:
     rng = np.random.default_rng(toys.SEED)
     detail: dict[str, Any] = {"problem": problem}
     failed: list[str] = []
+    reads_key = hands_group_key(s.settings)
     for context, columns in toys.GROUP_CASES:
         frame, roles = toys.grouped_case(problem, context, columns=columns)
         case = context if columns == 1 else f"{context}_{columns}_columns"
@@ -994,9 +1010,11 @@ def groups(s: Session) -> Verdict:
         for name, pairs in gaps.items():
             gap, noise = max(p[0] for p in pairs), max(p[1] for p in pairs)
             found[name] = {"distance": gap, "order_noise": noise}
-            if moved(gap, noise, floor=GROUP_FLOOR):
+            if moved(gap, noise, floor=GROUP_FLOOR) and not (reads_key and name in KEY_READ):
                 failed.append(f"{case}/{name}")
         detail[case] = found
+    if reads_key:
+        detail["group_key"] = "the pipeline hands the model the group key: fit_group_names is recorded, no gate"
     if failed:
         return Verdict("fail", detail=detail, note=f"predictions read rows the grouping context withholds: {failed}.")
     return Verdict("pass", detail=detail)

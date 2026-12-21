@@ -717,11 +717,13 @@ class GroupContext(FeatureStep):
 class GroupKey(FeatureStep):
     """The group of each row as the column :data:`GROUP_KEY`, for a method that reads group keys.
 
-    No default pipeline holds the step: a row's group is a role of the task and no feature. A pipeline that
-    adds it hands the group to a method that states it reads group keys (an AutoGluon model class with
-    ``uses_group_key``), at fit and at predict. The step writes its column on a task with groups whose rows
-    have labels of their own (``group_labels == "per_sample"``). On every other task it does nothing: without
-    groups there is no key, and where a group has one label the group is what is predicted.
+    A group can be a feature when a model wants it. A pipeline that adds the step hands the group to a method
+    that states it reads group keys (an AutoGluon model class with ``uses_group_key``), at fit and at predict;
+    every other model never sees the column. No default pipeline holds the step, so a method gets it as an
+    entrant of its own, and that entrant's certificate is made with the step (``respects_groups`` with the
+    pipeline that hands the key). The step writes its column on a task with groups whose rows have labels of
+    their own (``group_labels == "per_sample"``). On every other task it does nothing: without groups there is
+    no key, and where a group has one label the group is what is predicted.
 
     The column holds a 64-bit hash of the group's name. Rows of one group share a value, a group has the same
     value at fit and at predict, and a group the fit did not see has a value the fit did not see. The names

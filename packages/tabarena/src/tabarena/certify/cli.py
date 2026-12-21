@@ -85,14 +85,22 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
         help="Seconds of fit budget of a run; an hour for a model and two minutes for a system when absent.",
     )
+    parser.add_argument(
+        "--pipeline",
+        type=json.loads,
+        help=(
+            "Pipeline elements every run replaces, as JSON of element name to its stored reference (as an item "
+            "stores a study): the certificate covers the method under this pipeline and is kept apart from its own."
+        ),
+    )
     parser.add_argument("--json", type=Path, help="Also write the certificate to this file.")
     parser.add_argument("--status", action="store_true", help="Print the stored certificates and run nothing.")
     return parser
 
 
-def _status(method: str, out: Path | None) -> int:
+def _status(method: str, out: Path | None, pipeline: dict | None = None) -> int:
     held = False
-    certificates = read_certificates(method, out)
+    certificates = read_certificates(method, out, pipeline=pipeline)
     if not certificates:
         print(f"{method}: no certificate.")
     for certificate in certificates:
@@ -107,8 +115,9 @@ def main(argv: list[str] | None = None) -> int:
     """Run certify from the command line."""
     args = _parser().parse_args(argv)
     if args.status:
-        return _status(args.method, args.out)
-    print(f"certify {args.method} c{args.config}, {args.tier} tier")
+        return _status(args.method, args.out, args.pipeline)
+    with_pipeline = f", with the pipeline {sorted(args.pipeline)}" if args.pipeline else ""
+    print(f"certify {args.method} c{args.config}, {args.tier} tier{with_pipeline}")
     certificate = certify(
         args.method,
         tier=args.tier,
@@ -121,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         release=args.release,
         datasets=args.datasets,
         progress=lambda result: print(_line(result), flush=True),
+        pipeline=args.pipeline,
     )
     print(summary(certificate))
     if args.json:

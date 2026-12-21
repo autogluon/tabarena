@@ -142,10 +142,9 @@ ENTRANTS = (
         pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())},
         scope="grouped-per-sample",
         note=(
-            "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: one "
-            "categorical feature that is missing for a group the fit did not see. A departure from the rule that "
-            "a group is a role and no feature, so the method's certificate, made without the step, does not cover "
-            "`respects_groups` for this entrant."
+            "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of "
+            "the group's name, so it says which rows belong together and nothing a name says, and a group the fit "
+            "did not see has a value the fit did not see. Certified with the step (ledger certify)."
         ),
     ),
 )

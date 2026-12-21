@@ -446,3 +446,28 @@ def test_the_scopes_of_the_arena_are_rules_over_a_task():
     assert "calibration" in scopes_of(task(unit="group")), "the mean over a group's rows does not keep the order"
     assert "calibration" not in scopes_of(task()), "ROC AUC over every row reads the order alone"
     assert scopes_of(task(kinds=None)) == {"classification"}, "a task that states no feature kinds"
+
+
+def test_an_entrant_that_replaces_feature_steps_needs_a_certificate_made_with_them(tmp_path, monkeypatch):
+    from tabarena.contexts.tabarena_v0pt2.ledger.report import certificate_notes, entrant_pipeline
+    from tabarena.pipeline import DEFAULT_FEATURES, GroupKey
+
+    keyed = Entrant(
+        "A@2026-03-01", "1", parent=A, pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())}
+    )
+    ledger = Ledger((*ENTRANTS, keyed))
+    (note,) = certificate_notes(ledger, tmp_path)
+    assert note.startswith("A@2026-03-01 replaces feature steps") and "ledger certify A@2026-03-01" in note
+
+    pipeline = entrant_pipeline(keyed)
+    assert [step[0] for step in pipeline["features"]["params"]["steps"]][-1] == "group_key"
+    asked = []
+
+    def certificates(method, folder, *, pipeline=None):
+        asked.append((method, pipeline))
+        gates = {"respects_groups": "pass"}
+        return [SimpleNamespace(gates=lambda tier: gates, stale=list)]
+
+    monkeypatch.setattr("tabarena.certify.read_certificates", certificates)
+    assert certificate_notes(ledger, tmp_path) == []
+    assert asked == [("A", pipeline)], "only the entrant that replaces feature steps, with its own pipeline"
