@@ -34,7 +34,7 @@ CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
 on the validated rows of a fit and kept only where it lowers the error on validated rows it was not fitted on."""
 CALIBRATED_NOTE = "A temperature and a decision threshold, fitted on the inner validation and kept where they help."
 
-ENTRANTS = (
+FIRST_RUN = (
     # one fit on all sampled rows
     Entrant("Causilo-1.5@2026-12-17", version="1", validation=None),
     Entrant("Kumo-Tabular@2026-12-18", version="2", validation=None),
@@ -59,6 +59,11 @@ ENTRANTS = (
     Entrant("TabM@2026-12-18", version="3"),
     Entrant("TabPack@2026-12-18", version="3"),
     Entrant("EBM@2026-12-18", version="3"),
+)
+"""The entrants of the first full run: the core roster."""
+
+ENTRANTS = (
+    *FIRST_RUN,
     # calibration and the decision threshold, on the tasks whose metric they can change
     *(
         Entrant(
@@ -93,9 +98,16 @@ ENTRANTS = (
         scope="calibration",
         note="A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold.",
     ),
+    # TabM with the search space of the agentic modules: a line of its own, because its default config is another
+    # pipeline than TabM's (the package's preprocessing and bf16), and the line to tune in place of TabM
+    Entrant(
+        "TabM-A@2026-12-21",
+        version="2",
+        note="TabM split into stages with agent-written candidate modules per stage; the line that is tuned.",
+    ),
 )
 
-CORE_ROSTER = tuple(entrant.id for entrant in ENTRANTS if entrant.parent is None)
+CORE_ROSTER = tuple(entrant.id for entrant in FIRST_RUN)
 """The entrants the core split counts are computed from: each runs its default config on every split of a dataset
 (:mod:`tabarena.contexts.tabarena_v0pt2.core`). A new model does not join it. Another core roster is a decision of
 its own, and every count is then computed again."""
@@ -142,6 +154,20 @@ RUNS = (
             "its rows to fit them?"
         ),
         entrants=("Causilo-1.5@2026-12-21",),
+    ),
+    Run(
+        "tabm-a-default",
+        kind="model",
+        question="Where does the default config of TabM-A stand on the core subset, next to TabM's?",
+        entrants=("TabM-A@2026-12-21",),
+    ),
+    Run(
+        "tabm-a-tuning",
+        kind="model",
+        question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
+        entrants=("TabM-A@2026-12-21",),
+        subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
+        configs=5,
     ),
 )
 
