@@ -97,6 +97,11 @@ class RealMLPModel(AbstractTorchModel):
     auto_batch_min_steps: ClassVar[int] = 150
     #: The largest batch ``batch_size="auto"`` picks.
     auto_batch_max: ClassVar[int] = 4096
+    #: The train rows from which the folds of a bag fit in parallel (``MethodSettings.parallel_folds_min_rows``).
+    #: On an RTX PRO 6000 a bag of 5 folds fit one after the other took a third to a half less time than the
+    #: parallel folds up to 824 rows (hepatitis 8.0 s for 16.7 s, credit_g 8.5 s for 16.7 s), 16% to 18% less at
+    #: 1,477 and 1,571 rows, and 27% to 47% more from 2,144 rows (jm1, 4,660 rows: 47.3 s for 32.2 s).
+    parallel_folds_min_rows: ClassVar[int] = 2_000
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
     #: every dataset. Step 1 fits the folds one after the other (one copy of the data on the card and the host).
     #: gse40279_methylation_age, 656 rows x 473,035 columns, ran past its 4 h fit limit. On 656 rows (CPU, 96
