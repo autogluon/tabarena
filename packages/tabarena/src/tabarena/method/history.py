@@ -86,6 +86,7 @@ OPERATIONAL = (
     "min_gpus",
     "physical_cores_only",
     "parallel_folds",
+    "parallel_folds_min_rows",
     "warmup_modules",
     "cheap_hyperparameters",
     "fork_certified",

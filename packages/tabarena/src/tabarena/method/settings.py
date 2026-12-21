@@ -101,6 +101,11 @@ class MethodSettings(ModelSpec):
     """The Hub repositories the method reads, each at a commit. A run with a mirror reads these and nothing else
     from the Hub (:mod:`tabarena.method.weights`). A model class states them as ``hub_weights``: a tuple of
     :class:`HubWeights` or of dicts with their fields."""
+    parallel_folds_min_rows: int = 0
+    """The train rows from which the folds of a bag fit in parallel, where :attr:`parallel_folds` lets them. On a
+    smaller train side they fit one after the other in the process of the item: AutoGluon starts a fresh process
+    for every fold of a GPU bag, and on a small table that start takes longer than the fit. A model class states it
+    as ``parallel_folds_min_rows``."""
     needs_validation: bool = False
     """Whether the fit splits its own validation rows off the training rows when it gets none, as a random hold-out
     for early stopping does. Such a split ignores the task's groups and time, so the method never runs under
@@ -275,6 +280,8 @@ def class_settings(method_cls: type) -> MethodSettings:
         extra["pipeline"] = pipeline
     if _stated(method_cls, "needs_validation"):
         extra["needs_validation"] = True
+    if _stated(method_cls, "parallel_folds_min_rows"):
+        extra["parallel_folds_min_rows"] = int(_stated(method_cls, "parallel_folds_min_rows"))
     if _stated(method_cls, "uses_sample_weight"):
         extra["uses_sample_weight"] = True
     fallbacks = _stated(method_cls, "fallbacks")
