@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from tabarena.method.history import Version
     from tabarena.store import ResultStore
 
-ROSTER_PAGE = Path(__file__).parent.parent / "ROSTER.md"
+ROSTER_PAGE = Path(__file__).parent.parent / "arena" / "ROSTER.md"
 """The summary of the ledger and of its methods' histories, next to the config."""
 LIMITS = {"max_rows": "rows", "max_features": "features", "max_cells": "cells", "max_classes": "classes"}
 ENTRANT_COLUMNS = (
@@ -135,8 +135,8 @@ def roster_page(config: type[RunConfig]) -> str:
         "# The roster of TabArena-v0.2",
         "",
         "Written by `python -P -m tabarena.contexts.tabarena_v0pt2.ledger write` from the ledger",
-        "(`ledger/entries.py`) and the histories of its methods (`frozen.json` in each model folder). Change those,",
-        "and write this file again; a test fails while it differs.",
+        "(`ledger.py` next to this file) and the histories of its methods (`frozen.json` in each model folder).",
+        "Change those and write this file again; a test fails while it differs.",
         "",
         f"The leaderboard is the chosen entrant of every line on the `{config.subset}` subset of `{config.release}`.",
         "An entrant is a method at one version of its history, named by the method and the day it was defined.",
@@ -208,7 +208,9 @@ def roster_page(config: type[RunConfig]) -> str:
     rows = [
         [
             decision.date,
-            decision.action if decision.configs is None else f"{decision.action} = {decision.configs}",
+            ", ".join(
+                action if action != "configs" else f"configs = {decision.configs}" for action in decision.actions
+            ),
             _named(decision.entrants, standing.core_roster),
             decision.evidence,
             decision.run or "",

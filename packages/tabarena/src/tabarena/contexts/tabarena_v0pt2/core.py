@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
-CORE_COUNTS = Path(__file__).parent / "data" / "core_counts.json"
+CORE_COUNTS = Path(__file__).parent / "arena" / "core_counts.json"
 """The committed split count of every dataset in the core subset, with the rule that computed them."""
 
 
@@ -202,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     import pandas as pd
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", default="tabarena.contexts.tabarena_v0pt2.config:TabArenaV0pt2Alpha")
+    parser.add_argument("--config", default="tabarena.contexts.tabarena_v0pt2.arena.config:TabArenaV0pt2Alpha")
     parser.add_argument("--store", help="a result store folder (a packed bucket)")
     parser.add_argument("--arena", default="TabArena-v0.2")
     parser.add_argument("--entries", help="saved entries (parquet), in place of --store")

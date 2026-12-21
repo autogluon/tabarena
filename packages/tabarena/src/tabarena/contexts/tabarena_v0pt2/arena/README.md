@@ -1,0 +1,14 @@
+# TabArena-v0.2: what the arena is
+
+The files in this folder state the arena. Everything next to this folder is the code that reads them.
+
+| File | What it holds | How it changes |
+|---|---|---|
+| `config.py` | The leaderboard's config: time limits, machines, the default pipeline, the subset, the evaluation settings. | Edited by hand. |
+| `ledger.py` | The entrants (a method at one version with its pipeline), the runs under the protocol, and the decisions that put an entrant on the leaderboard. | Edited by hand; a decision is a maintainer's call. |
+| `ROSTER.md` | The summary of the ledger and of the methods' histories: who is on the leaderboard, with which version, validation and configs. | Written by `python -P -m tabarena.contexts.tabarena_v0pt2.ledger write`. |
+| `core_counts.json` | The outer splits each dataset keeps in the `core` subset. | Written by `python -P -m tabarena.contexts.tabarena_v0pt2.core --store <bucket> --write`. |
+
+To see where every entrant stands in a result store: `python -P -m tabarena.contexts.tabarena_v0pt2.ledger status --store <bucket folder>`.
+
+The rules behind these files are in `.claude/skills/knowledge-tabarena/SKILL.md` (R-ARENA-10 to R-ARENA-19).

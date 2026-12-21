@@ -22,9 +22,9 @@ from tabarena.contexts.tabarena_v0pt2 import (
     TabArenaV0pt2Alpha,
     TabArenaV0pt2Context,
     TimesFit,
-    config,
     hours,
 )
+from tabarena.contexts.tabarena_v0pt2.arena import config
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.method import MethodEntry, register_method

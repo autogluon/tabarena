@@ -1,6 +1,7 @@
-"""The ledger of TabArena-v0.2: which entrants exist, what ran under the protocol, and what is on the leaderboard.
+"""What a ledger is and how it is read: which entrants exist, what ran under the protocol, and what is on the
+leaderboard. The ledger of TabArena-v0.2 itself is :mod:`tabarena.contexts.tabarena_v0pt2.arena.ledger`.
 
-Three kinds of entries, in :mod:`~tabarena.contexts.tabarena_v0pt2.ledger.entries`:
+Three kinds of entries:
 
 - An entrant is a method as it enters the arena: a registry method at one version of its history, with its
   validation and the other pipeline elements it replaces. It is named ``<method>@<day it was defined>``. An
@@ -49,7 +50,6 @@ The entrant with the highest Elo of its line is the recommendation, and a mainta
 
 from __future__ import annotations
 
-from tabarena.contexts.tabarena_v0pt2.ledger.entries import CORE_ROSTER, DECISIONS, ENTRANTS, LEDGER, RUNS
 from tabarena.contexts.tabarena_v0pt2.ledger.model import (
     Decision,
     Entrant,
@@ -62,11 +62,6 @@ from tabarena.contexts.tabarena_v0pt2.ledger.model import (
 from tabarena.contexts.tabarena_v0pt2.ledger.scopes import SCOPES
 
 __all__ = [
-    "CORE_ROSTER",
-    "DECISIONS",
-    "ENTRANTS",
-    "LEDGER",
-    "RUNS",
     "SCOPES",
     "Decision",
     "Entrant",

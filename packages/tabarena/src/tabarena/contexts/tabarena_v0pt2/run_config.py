@@ -1,4 +1,4 @@
-"""The machinery behind :mod:`tabarena.contexts.tabarena_v0pt2.config`: what a run config is made of.
+"""The machinery behind :mod:`tabarena.contexts.tabarena_v0pt2.arena.config`: what a run config is made of.
 
 A run config is a subclass of :class:`RunConfig` whose attributes are the run's choices. A field without a
 reasonable default is :data:`NOTSET`, and a config that leaves one unset raises an error naming it as soon as it

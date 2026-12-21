@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2.arena.ledger import LEDGER
 from tabarena.contexts.tabarena_v0pt2.bridge import bridge_agreement, bridge_panel, shared_datasets
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
-from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.core import CORE_COUNTS, CoreRule
 from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, EvaluationSettings, MethodState
-from tabarena.contexts.tabarena_v0pt2.ledger import LEDGER, Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.ledger import Decision, Entrant, Ledger, Run
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     AS_METHOD,
     FEATURE_CACHE,

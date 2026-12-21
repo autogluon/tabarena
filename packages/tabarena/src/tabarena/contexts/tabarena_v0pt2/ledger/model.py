@@ -1,6 +1,6 @@
 """What a ledger is made of: entrants, runs, decisions, and how they fold into a leaderboard.
 
-:mod:`tabarena.contexts.tabarena_v0pt2.ledger.entries` holds the ledger of TabArena-v0.2 itself. This module has
+:mod:`tabarena.contexts.tabarena_v0pt2.arena.ledger` holds the ledger of TabArena-v0.2 itself. This module has
 no entry of it.
 """
 
@@ -151,7 +151,8 @@ class Decision:
         action: ``admit`` puts entrants into the view of their line. ``choose`` makes each the row of its line on
             the leaderboard, in place of the entrant that was. ``retire`` takes entrants off both. ``configs`` sets
             the configs an admitted entrant has on the leaderboard. ``core-roster`` names the entrants the core
-            split counts are computed from.
+            split counts are computed from. A decision that does several of these to the same entrants on the
+            same evidence states them together, as a tuple in the order they apply: one call is one entry.
         entrants: The entrants the decision is on.
         evidence: What the decision was made on: the comparison and its numbers.
         run: The run of the ledger that produced the evidence, when one did.
@@ -160,7 +161,7 @@ class Decision:
     """
 
     date: str
-    action: Action
+    action: Action | tuple[Action, ...]
     entrants: tuple[str, ...]
     evidence: str
     run: str | None = None
@@ -169,12 +170,21 @@ class Decision:
 
     def __post_init__(self) -> None:
         date.fromisoformat(self.date)
-        if self.action not in ACTIONS:
-            raise LedgerError(f"A decision is one of {ACTIONS}; not {self.action!r}.")
+        unknown = [action for action in self.actions if action not in ACTIONS]
+        if unknown or not self.actions or len(set(self.actions)) < len(self.actions):
+            raise LedgerError(f"A decision is one or more of {ACTIONS}, each once; not {self.action!r}.")
+        if "retire" in self.actions and len(self.actions) > 1:
+            raise LedgerError(f"A decision that retires entrants does nothing else to them ({self.date}).")
         if not self.entrants or not self.evidence.strip() or not self.decided_by.strip():
             raise LedgerError(f"The decision of {self.date} ({self.action}) names entrants, evidence and who decided.")
-        if (self.action == "configs") != (self.configs is not None) or (self.configs is not None and self.configs < 1):
+        stated = self.configs is not None
+        if ("configs" in self.actions) != stated or (stated and self.configs < 1):
             raise LedgerError(f"A configs decision states the config count, and no other decision does ({self.date}).")
+
+    @property
+    def actions(self) -> tuple[str, ...]:
+        """What the decision does, in the order it applies."""
+        return (self.action,) if isinstance(self.action, str) else tuple(self.action)
 
 
 @dataclass(frozen=True)
@@ -219,7 +229,8 @@ class Ledger:
         LedgerError: The entries do not fit together: an id is used twice, a parent, a scope, an entrant of a run
             or of a decision is unknown, the parents run in a circle, an entrant with a scope has no parent of its
             method, a run holds two entrants of one method, entrants of two scopes, or entrants stored apart next
-            to others, an entrant stored apart is in two runs, the decisions are out of order, or a decision is
+            to others, an entrant stored apart is in two runs, two runs ask one question of the same entrants,
+            two decisions of one day are on the same entrants, the decisions are out of order, or a decision is
             on an entrant in a state it does not apply to.
     """
 
@@ -276,6 +287,18 @@ class Ledger:
                 raise LedgerError(
                     f"Decisions are listed in the order they were made; {later.date} is after {earlier.date}."
                 )
+        asked = [(run.question, run.entrants) for run in self.runs]
+        if len(set(asked)) < len(asked):
+            raise LedgerError(
+                "Two runs ask the same question of the same entrants; a run that grows keeps its entry, with "
+                "another subset, datasets or configs."
+            )
+        called = [(decision.date, decision.entrants) for decision in self.decisions]
+        if len(set(called)) < len(called):
+            raise LedgerError(
+                "Two decisions of one day are on the same entrants; one call is one decision, with its actions "
+                "as a tuple."
+            )
         for decision in self.decisions:
             self._known(decision.entrants, f"the decision of {decision.date}")
             if decision.run is not None and decision.run not in names:
@@ -365,28 +388,29 @@ class Ledger:
         for decision in self.decisions:
             if on is not None and decision.date > on:
                 break
-            if decision.action == "core-roster":
-                core_roster = tuple(decision.entrants)
-                continue
-            for entrant in decision.entrants:
-                if decision.action in ("admit", "choose"):
-                    if entrant in retired:
-                        retired.remove(entrant)
-                    if entrant not in admitted:
-                        admitted.append(entrant)
-                    if decision.action == "choose":
-                        chosen[self.line(entrant)] = entrant
-                elif entrant not in admitted:
-                    raise LedgerError(
-                        f"The decision of {decision.date} ({decision.action}) is on {entrant}, which is not admitted."
-                    )
-                elif decision.action == "configs":
-                    configs[entrant] = decision.configs
-                else:
-                    admitted.remove(entrant)
-                    retired.append(entrant)
-                    configs.pop(entrant, None)
-                    chosen = {line: held for line, held in chosen.items() if held != entrant}
+            for action in decision.actions:
+                if action == "core-roster":
+                    core_roster = tuple(decision.entrants)
+                    continue
+                for entrant in decision.entrants:
+                    if action in ("admit", "choose"):
+                        if entrant in retired:
+                            retired.remove(entrant)
+                        if entrant not in admitted:
+                            admitted.append(entrant)
+                        if action == "choose":
+                            chosen[self.line(entrant)] = entrant
+                    elif entrant not in admitted:
+                        raise LedgerError(
+                            f"The decision of {decision.date} ({action}) is on {entrant}, which is not admitted."
+                        )
+                    elif action == "configs":
+                        configs[entrant] = decision.configs
+                    else:
+                        admitted.remove(entrant)
+                        retired.append(entrant)
+                        configs.pop(entrant, None)
+                        chosen = {line: held for line, held in chosen.items() if held != entrant}
         return Standing(chosen, tuple(admitted), tuple(retired), configs, core_roster)
 
     def roster(self) -> dict[str, Method]:

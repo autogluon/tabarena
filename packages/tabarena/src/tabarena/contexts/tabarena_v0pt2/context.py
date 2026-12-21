@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.run_config import FEATURE_CACHE
 from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
 
@@ -33,7 +33,7 @@ class TabArenaV0pt2Context:
     """TabArena-v0.2 on one Data Foundry release.
 
     The release, budget policy, config counts, certify tiers and the pipeline elements a method runs with come
-    from :attr:`config`, the leaderboard (:class:`~tabarena.contexts.tabarena_v0pt2.config.TabArenaV0pt2Alpha`).
+    from :attr:`config`, the leaderboard (:class:`~tabarena.contexts.tabarena_v0pt2.arena.config.TabArenaV0pt2Alpha`).
     A subclass that names another run config is the arena under it::
 
         class SmallArena(TabArenaV0pt2Context):
@@ -53,7 +53,7 @@ class TabArenaV0pt2Context:
 
     name = "TabArena-v0.2"
     config: type[RunConfig] = TabArenaV0pt2Alpha
-    """The leaderboard the arena plans and evaluates (:mod:`tabarena.contexts.tabarena_v0pt2.config`)."""
+    """The leaderboard the arena plans and evaluates (:mod:`tabarena.contexts.tabarena_v0pt2.arena.config`)."""
 
     def __init__(
         self,

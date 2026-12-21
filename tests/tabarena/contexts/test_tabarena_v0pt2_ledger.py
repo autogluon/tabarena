@@ -15,9 +15,8 @@ from tabarena.contexts.tabarena_v0pt2 import (
     Method,
     TabArenaV0pt2Alpha,
 )
+from tabarena.contexts.tabarena_v0pt2.arena.ledger import CORE_ROSTER, LEDGER
 from tabarena.contexts.tabarena_v0pt2.ledger import (
-    CORE_ROSTER,
-    LEDGER,
     Decision,
     Entrant,
     Ledger,
@@ -52,7 +51,7 @@ def _ledger(*decisions: Decision, runs: tuple[Run, ...] = ()) -> Ledger:
     return Ledger(ENTRANTS, runs, decisions)
 
 
-def _decision(day: str, action: str, *entrants: str, **more) -> Decision:
+def _decision(day: str, action: str | tuple[str, ...], *entrants: str, **more) -> Decision:
     return Decision(day, action, entrants, evidence="a comparison", **more)
 
 
@@ -97,7 +96,11 @@ def test_a_run_states_its_kind_its_question_and_its_entrants():
 def test_a_decision_states_its_evidence_and_who_decided():
     assert _decision("2026-01-02", "choose", A).decided_by == "maintainers"
     for changes, match in (
-        ({"action": "promote"}, "A decision is one of"),
+        ({"action": "promote"}, "A decision is one or more of"),
+        ({"action": ("admit", "admit")}, "each once"),
+        ({"action": ()}, "A decision is one or more of"),
+        ({"action": ("retire", "admit")}, "does nothing else to them"),
+        ({"action": ("admit", "configs")}, "states the config count"),
         ({"evidence": ""}, "names entrants, evidence and who decided"),
         ({"entrants": ()}, "names entrants, evidence and who decided"),
         ({"decided_by": " "}, "names entrants, evidence and who decided"),
@@ -108,6 +111,12 @@ def test_a_decision_states_its_evidence_and_who_decided():
         stated = {"date": "2026-01-02", "action": "admit", "entrants": (A,), "evidence": "numbers"} | changes
         with pytest.raises(LedgerError, match=match):
             Decision(**stated)
+    both = Decision("2026-01-02", ("core-roster", "choose", "configs"), (A, B), evidence="numbers", configs=5)
+    assert both.actions == ("core-roster", "choose", "configs") and _decision("2026-01-02", "admit", A).actions == (
+        "admit",
+    )
+    standing = Ledger(ENTRANTS, (), (both,)).standing()
+    assert (standing.core_roster, standing.chosen, standing.configs) == ((A, B), {"A": A, "B": B}, {A: 5, B: 5})
 
 
 def test_a_ledger_refuses_entries_that_do_not_fit_together():
@@ -123,6 +132,8 @@ def test_a_ledger_refuses_entries_that_do_not_fit_together():
         (lambda: _ledger(runs=(Run("r", "model", "Why?", (A, A2)),)), "two entrants of one method"),
         (lambda: _ledger(_decision("2026-02-01", "admit", A), _decision("2026-01-01", "admit", B)), "in the order"),
         (lambda: _ledger(_decision("2026-01-01", "admit", "D@2026-01-01")), "No entrants of the ledger"),
+        (lambda: _ledger(_decision("2026-01-01", "admit", A), _decision("2026-01-01", "choose", A)), "one decision"),
+        (lambda: _ledger(runs=(Run("r", "model", "Why?", (A,)), Run("s", "model", "Why?", (A,)))), "keeps its entry"),
         (lambda: _ledger(_decision("2026-01-01", "admit", A, run="none")), "names no run of the ledger"),
         (lambda: _ledger(_decision("2026-01-01", "retire", A)), "which is not admitted"),
         (lambda: _ledger(_decision("2026-01-01", "configs", A, configs=20)), "which is not admitted"),
@@ -175,8 +186,7 @@ def test_the_entrants_that_share_a_root_are_a_line():
 
 def test_the_decisions_give_one_chosen_entrant_per_line_and_a_view_of_the_others():
     ledger = _ledger(
-        _decision("2026-01-02", "core-roster", A, B),
-        _decision("2026-01-02", "choose", A, B),
+        _decision("2026-01-02", ("core-roster", "choose"), A, B),
         _decision("2026-01-10", "admit", C),
         _decision("2026-02-02", "choose", A2),
         _decision("2026-02-03", "configs", A2, configs=20),
@@ -232,6 +242,7 @@ def test_the_leaderboard_is_the_chosen_entrants_of_the_ledger_on_the_core_subset
     assert dict(config.roster) == LEDGER.roster() and len(config.roster) == 22
     standing = LEDGER.standing()
     assert set(standing.chosen.values()) == set(CORE_ROSTER) == set(standing.core_roster)
+    assert [decision.actions for decision in LEDGER.decisions] == [("core-roster", "choose")], "one call, one entry"
     assert set(config.configs().values()) == {1}, "every entrant is on the leaderboard with its default config"
     without = {name for name, method in config.roster.items() if method.validation is None}
     assert len(without) == 12 and {"KNN", "TabPFN-3.5", "Seldon"} <= without
@@ -257,8 +268,8 @@ def test_the_core_counts_were_computed_from_the_core_roster():
 
 def test_the_settings_of_a_run_of_the_ledger_plan_its_entrants_under_the_protocol():
     config = TabArenaV0pt2Alpha
-    tuning = config.settings(run="tuning-split1")
-    assert (tuning.name, tuning.subset, tuning.study, tuning.datasets) == ("tuning-split1", "lite", "", None)
+    tuning = config.settings(run="tuning-20-configs")
+    assert (tuning.name, tuning.subset, tuning.study, tuning.datasets) == ("tuning-20-configs", "lite", "", None)
     assert tuning.configs() == dict.fromkeys(["XGBoost", "Linear", "RandomForest", "ExtraTrees"], 20)
     assert (tuning.policy, tuning.hardware) == (config.policy(), config.hardware())
     core = config.settings(run="core-protocol-rc8")
@@ -267,7 +278,7 @@ def test_the_settings_of_a_run_of_the_ledger_plan_its_entrants_under_the_protoco
     assert core.overrides("TabPFN-3.5")["validation"] == NoValidation()
     with pytest.raises(KeyError, match="has no run"):
         config.settings(run="other")
-    assert plan_command(config, "tuning-split1", "gs://bucket/run") == (
+    assert plan_command(config, "tuning-20-configs", "gs://bucket/run") == (
         f"tabflow plan --store gs://bucket/run --release {config.release} --arena tabarena-v0.2 --subset lite "
         "--configs 20 --method XGBoost --method Linear --method RandomForest --method ExtraTrees"
     )
@@ -372,7 +383,7 @@ def test_the_roster_page_is_what_the_ledger_and_the_histories_give():
     )
     assert "| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 |" in page
     assert "| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 |" in page
-    assert "| tuning-split1 | model | lite | 20 |" in page and "the 22 of the core roster" in page
+    assert "| tuning-20-configs | model | lite | 20 |" in page and "the 22 of the core roster" in page
 
 
 def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path, capsys):

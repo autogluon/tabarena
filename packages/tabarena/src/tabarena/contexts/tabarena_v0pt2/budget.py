@@ -1,8 +1,8 @@
-"""The leaderboard's budget policy, from the time limits in :mod:`tabarena.contexts.tabarena_v0pt2.config`."""
+"""The leaderboard's budget policy, from the time limits in :mod:`tabarena.contexts.tabarena_v0pt2.arena.config`."""
 
 from __future__ import annotations
 
-from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
 
 LARGE_ABOVE_CELLS = TabArenaV0pt2Alpha.large_above_cells
 """A task with more train cells runs on the large machine tier, for every method."""

@@ -4,8 +4,19 @@ This is the file to edit. A new model, a new version of a model or a model with 
 :class:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Entrant`. Work under the protocol is a
 :class:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Run`. Nothing reaches the leaderboard without a
 :class:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Decision`, which a maintainer makes on the evidence it
-states. The summary next to the config, ``ROSTER.md``, is written from this file and the methods' histories
+states. ``ROSTER.md`` next to this file is written from it and the methods' histories
 (``python -P -m tabarena.contexts.tabarena_v0pt2.ledger write``).
+
+Keep this file short. It states what holds now, and git keeps how it got there:
+
+- One run per question. A run that grows keeps its entry: more splits, datasets or configs are an edit of its
+  ``subset``, ``datasets`` or ``configs``, never a second run for the rest. A run is named after its question, so
+  the name survives the edit (the name of a run whose results are stored under it never changes).
+- One decision per call. What a maintainer decided at one time on the same entrants and evidence is one entry
+  with several actions.
+- An entry that another one covers is removed. An entrant leaves when no run and no decision names it and the
+  store holds no results of its own.
+- Shared tuples (the core roster) are named once and used by name.
 
 An entrant is named by its method and the day it was defined. The entrants of today are those the first full run
 ran: each method at the version its history had then, the foundation models and KNN with one fit on all sampled
@@ -49,7 +60,7 @@ CORE_ROSTER = tuple(entrant.id for entrant in ENTRANTS)
 (:mod:`tabarena.contexts.tabarena_v0pt2.core`). A new model does not join it. Another core roster is a decision of
 its own, and every count is then computed again."""
 
-TUNED_ON_SPLIT_1 = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
+TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
 
 RUNS = (
     Run(
@@ -60,11 +71,11 @@ RUNS = (
         subset="full",
     ),
     Run(
-        "tuning-split1",
+        "tuning-20-configs",
         kind="model",
         question="What do 20 configs add over the default config of a tree model and of the linear model?",
-        entrants=TUNED_ON_SPLIT_1,
-        subset="lite",
+        entrants=TUNED,
+        subset="lite",  # the pilot on the first split; moving it to core is an edit of this line
         configs=20,
     ),
 )
@@ -72,15 +83,12 @@ RUNS = (
 DECISIONS = (
     Decision(
         "2026-12-20",
-        "core-roster",
+        ("core-roster", "choose"),
         CORE_ROSTER,
-        evidence="The methods of the first full run, 22 at their default config.",
-    ),
-    Decision(
-        "2026-12-20",
-        "choose",
-        CORE_ROSTER,
-        evidence="Complete on all 3,473 splits of the 193 datasets with no imputed cell.",
+        evidence=(
+            "The 22 methods of the first full run at their default config: complete on all 3,473 splits of the "
+            "193 datasets with no imputed cell."
+        ),
         run="core-protocol-rc8",
     ),
 )

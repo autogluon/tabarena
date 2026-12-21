@@ -1,8 +1,8 @@
 # The roster of TabArena-v0.2
 
 Written by `python -P -m tabarena.contexts.tabarena_v0pt2.ledger write` from the ledger
-(`ledger/entries.py`) and the histories of its methods (`frozen.json` in each model folder). Change those,
-and write this file again; a test fails while it differs.
+(`ledger.py` next to this file) and the histories of its methods (`frozen.json` in each model folder).
+Change those and write this file again; a test fails while it differs.
 
 The leaderboard is the chosen entrant of every line on the `core` subset of `TabArena-v0.2-dev-hub@2026.12.0-rc8`.
 An entrant is a method at one version of its history, named by the method and the day it was defined.
@@ -53,7 +53,7 @@ Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18,
 | Run | Kind | Subset | Configs | Entrants | Results under | Question |
 |---|---|---|---|---|---|---|
 | core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? |
-| tuning-split1 | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
+| tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
 
 ## Scopes
 
@@ -73,8 +73,7 @@ The parts of the datasets an entrant can differ from its parent on.
 
 | Day | Decision | Entrants | Evidence | Run | By |
 |---|---|---|---|---|---|
-| 2026-12-20 | core-roster | the 22 of the core roster | The methods of the first full run, 22 at their default config. |  | maintainers |
-| 2026-12-20 | choose | the 22 of the core roster | Complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
+| 2026-12-20 | core-roster, choose | the 22 of the core roster | The 22 methods of the first full run at their default config: complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
 
 ## Versions
 

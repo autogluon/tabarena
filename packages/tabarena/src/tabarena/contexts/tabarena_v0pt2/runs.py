@@ -1,6 +1,6 @@
 """The runs of TabArena-v0.2: everything one run decides, in one object that plans it and prints its launches.
 
-Every choice of a run is stated in :mod:`tabarena.contexts.tabarena_v0pt2.config`, as a run config whose
+Every choice of a run is stated in :mod:`tabarena.contexts.tabarena_v0pt2.arena.config`, as a run config whose
 ``settings()`` are a :class:`RunSettings`. A run plans with the arena's context, so it cannot depart from the
 leaderboard without becoming a study: a run under other limits, with other seeds, or with other pipeline elements
 for some method than the leaderboard's config runs it with, is planned as a study named after the run, and its
@@ -14,8 +14,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.budget import POLICY
-from tabarena.contexts.tabarena_v0pt2.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
 from tabarena.contexts.tabarena_v0pt2.run_config import (
@@ -233,4 +233,4 @@ class RunSettings:
 
 
 LEADERBOARD = TabArenaV0pt2Alpha.settings()
-"""The run of the leaderboard (:class:`~tabarena.contexts.tabarena_v0pt2.config.TabArenaV0pt2Alpha`)."""
+"""The run of the leaderboard (:class:`~tabarena.contexts.tabarena_v0pt2.arena.config.TabArenaV0pt2Alpha`)."""

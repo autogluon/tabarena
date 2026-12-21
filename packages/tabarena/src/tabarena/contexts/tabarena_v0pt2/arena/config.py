@@ -2,8 +2,8 @@
 
 :class:`TabArenaV0pt2Alpha` is the leaderboard: its time limits, its machines, its default pipeline, its subset and
 its evaluation. The methods it holds are not listed here. They are the chosen entrants of its ledger
-(:mod:`tabarena.contexts.tabarena_v0pt2.ledger`), which also holds every other entrant, the runs under this
-protocol and the decisions that put an entrant on the leaderboard.
+(:mod:`tabarena.contexts.tabarena_v0pt2.arena.ledger`, next to this file), which also holds every other entrant,
+the runs under this protocol and the decisions that put an entrant on the leaderboard.
 
 Three subsets, and who runs on each:
 
@@ -24,8 +24,8 @@ that has no default (a config that leaves one unset raises an error naming it).
 
 from __future__ import annotations
 
+from tabarena.contexts.tabarena_v0pt2.arena.ledger import LEDGER
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
-from tabarena.contexts.tabarena_v0pt2.ledger import LEDGER
 from tabarena.contexts.tabarena_v0pt2.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.run_config import (
     FEATURE_CACHE,
@@ -59,7 +59,7 @@ class TabArenaV0pt2Alpha(RunConfig):
     subset = "core"
     # Every entrant, run and decision of the arena. The roster is what the decisions put on the leaderboard: the
     # chosen entrant of every line with its configs and validation, today the 22 methods of the first full run at
-    # their default config (`ledger/entries.py`, summarised in ROSTER.md).
+    # their default config (`ledger.py` next to this file, summarised in ROSTER.md).
     ledger = LEDGER
     roster = LEDGER.roster()
     seed_replicates = (0,)

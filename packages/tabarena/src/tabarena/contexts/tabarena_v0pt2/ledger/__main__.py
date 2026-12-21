@@ -9,7 +9,7 @@ import importlib
 import sys
 from pathlib import Path
 
-CONFIG = "tabarena.contexts.tabarena_v0pt2.config:TabArenaV0pt2Alpha"
+CONFIG = "tabarena.contexts.tabarena_v0pt2.arena.config:TabArenaV0pt2Alpha"
 
 
 def _config(stated: str):
