@@ -56,7 +56,7 @@ of its own on the datasets of the scope, and its parent's on the others.
 | TabPack | TabPack@2026-12-21 | 3 (2026-12-18) | candidate | TabPack@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
 | Causilo-1.5 | Causilo-1.5@2026-12-21 | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); validation: Holdout(fraction=0.2); on the scope calibration | A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold. |
 | TabM-A | TabM-A@2026-12-21 | 2 (2026-12-21) | candidate |  | every dataset |  | TabM split into stages with agent-written candidate modules per stage; the line that is tuned. |
-| Causilo-1.5 | Causilo-1.5@2026-12-21b | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | text | features: with text TileText(cells=TileCells(llm='llama-3.1-8b'), n_components=30, window=(200, 800)); on the scope text | TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows. The components per column follow the window of 200 to 800 inputs. |
+| Causilo-1.5 | Causilo-1.5@2026-12-21b | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | text | features: with text TileText(cells=TileCells(llm='llama-3.1-8b'), n_components=30, window=(200, 800)); on the scope text | TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many components as bring the input to 200 to 800 columns. |
 | TabPFN-3.5 | TabPFN-3.5@2026-12-21 | 1 (2026-12-17) | candidate | TabPFN-3.5@2026-12-17 | grouped-per-sample | features: with group_key GroupKey(); on the scope grouped-per-sample | The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of the group's name, so it says which rows belong together and nothing a name says, and a group the fit did not see has a value the fit did not see. Certified with the step (ledger certify). |
 
 ## Core roster
@@ -68,16 +68,19 @@ Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18,
 
 ## Runs
 
-| Run | Kind | Subset | Configs | Entrants | Results under | Question |
-|---|---|---|---|---|---|---|
-| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? |
-| tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
-| calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? |
-| calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? |
-| tabm-a-default | model | core | 1 | TabM-A@2026-12-21 | the methods' own keys | Where does the default config of TabM-A stand on the core subset, next to TabM's? |
-| tabm-a-tuning | model | lite | 5 | TabM-A@2026-12-21 | the methods' own keys | What do the tuned configs of TabM-A add over its default config and over TabM's? |
-| text-tile | study | core | 1 | Causilo-1.5@2026-12-21b | text-tile | Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the test error against TF-IDF as the text step? |
-| group-key | model | core | 1 | TabPFN-3.5@2026-12-21 | group-key | Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped tasks whose rows have labels of their own? |
+A run asks a question of its entrants. Its answer is what the maintainers read from its results and what
+follows from it; a run without one is open.
+
+| Run | Kind | Subset | Configs | Entrants | Results under | Question | Answer | Decisions |
+|---|---|---|---|---|---|---|---|---|
+| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. (2026-12-20, maintainers) | 2026-12-20 core-roster, choose |
+| tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? | open |  |
+| calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? | open |  |
+| calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? | open |  |
+| tabm-a-default | model | core | 1 | TabM-A@2026-12-21 | the methods' own keys | Where does the default config of TabM-A stand on the core subset, next to TabM's? | open |  |
+| tabm-a-tuning | model | lite | 5 | TabM-A@2026-12-21 | the methods' own keys | What do the tuned configs of TabM-A add over its default config and over TabM's? | open |  |
+| text-tile | study | core | 1 | Causilo-1.5@2026-12-21b | text-tile | Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the test error against TF-IDF as the text step? | open |  |
+| group-key | model | core | 1 | TabPFN-3.5@2026-12-21 | group-key | Does the group of each row, handed to TabPFN-3.5 as a column, lower its test error on the grouped tasks whose rows have labels of their own? | No clear gain: the line of TabPFN-3.5 stays as it is and the entrant stays a candidate, to revisit if other methods or entrants read group keys to a clearly different effect. On these splits no test row's group is in train, so the key is one the fit did not see at predict time. (2026-12-21, maintainers) |  |
 
 ## Scopes
 
@@ -99,7 +102,7 @@ The parts of the datasets an entrant can differ from its parent on.
 
 | Day | Decision | Entrants | Evidence | Run | By |
 |---|---|---|---|---|---|
-| 2026-12-20 | core-roster, choose | the 22 of the core roster | The 22 methods of the first full run at their default config: complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
+| 2026-12-20 | core-roster, choose | the 22 of the core roster | The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its 22 methods are the core roster and the first entrant of each line. The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
 
 ## Versions
 

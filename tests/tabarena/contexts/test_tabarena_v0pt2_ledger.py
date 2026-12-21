@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,7 @@ from tabarena.contexts.tabarena_v0pt2 import (
 )
 from tabarena.contexts.tabarena_v0pt2.arena.ledger import CORE_ROSTER, LEDGER
 from tabarena.contexts.tabarena_v0pt2.ledger import (
+    Answer,
     Decision,
     Entrant,
     Ledger,
@@ -93,6 +95,34 @@ def test_a_run_states_its_kind_its_question_and_its_entrants():
             Run(**stated)
 
 
+def test_a_run_is_open_until_it_states_its_answer():
+    assert Run("tuning", "model", "What do more configs add?", (A,)).answer is None
+    answer = Answer("2026-01-03", "Yes for A: 20 configs.", evidence="Elo +12, outside the intervals")
+    assert Run("tuning", "model", "What do more configs add?", (A,), answer=answer).answer.decided_by == "maintainers"
+    for changes, match in (
+        ({"date": "soon"}, "Invalid isoformat"),
+        ({"text": " "}, "states what was found and who answered"),
+        ({"decided_by": ""}, "states what was found and who answered"),
+    ):
+        with pytest.raises((LedgerError, ValueError), match=match):
+            Answer(**{"date": "2026-01-03", "text": "Yes."} | changes)
+
+
+def test_a_decision_that_follows_from_an_answered_run_takes_its_evidence_from_the_answer():
+    answer = Answer("2026-01-03", "Yes for A: 20 configs.", evidence="Elo +12.")
+    asked = Run("tuning", "model", "What do more configs add?", (A,))
+    follows = Decision("2026-01-04", "admit", (A,), run="tuning")
+    ledger = _ledger(follows, runs=(replace(asked, answer=answer),))
+    assert ledger.evidence_of(follows) == "Yes for A: 20 configs. Elo +12."
+    assert ledger.decisions_of("tuning") == (follows,) and ledger.decisions_of("other") == ()
+    own = _decision("2026-01-04", "admit", A, run="tuning")
+    assert _ledger(own, runs=(asked,)).evidence_of(own) == "a comparison", "its own evidence where it states one"
+    with pytest.raises(LedgerError, match="which has no answer yet"):
+        _ledger(follows, runs=(asked,))
+    with pytest.raises(LedgerError, match="names the answered run it follows from"):
+        Decision("2026-01-04", "admit", (A,))
+
+
 def test_a_decision_states_its_evidence_and_who_decided():
     assert _decision("2026-01-02", "choose", A).decided_by == "maintainers"
     for changes, match in (
@@ -101,9 +131,9 @@ def test_a_decision_states_its_evidence_and_who_decided():
         ({"action": ()}, "A decision is one or more of"),
         ({"action": ("retire", "admit")}, "does nothing else to them"),
         ({"action": ("admit", "configs")}, "states the config count"),
-        ({"evidence": ""}, "names entrants, evidence and who decided"),
-        ({"entrants": ()}, "names entrants, evidence and who decided"),
-        ({"decided_by": " "}, "names entrants, evidence and who decided"),
+        ({"evidence": ""}, "states its evidence, or names the answered run"),
+        ({"entrants": ()}, "names entrants and who decided"),
+        ({"decided_by": " "}, "names entrants and who decided"),
         ({"action": "configs"}, "states the config count"),
         ({"configs": 5}, "states the config count"),
         ({"action": "configs", "configs": 0}, "states the config count"),
@@ -146,7 +176,6 @@ def test_a_ledger_refuses_entries_that_do_not_fit_together():
             lambda: _ledger(runs=(Run("r", "model", "Why?", (A2,)), Run("s", "model", "Why?", (A2,)))),
             "one run holds it",
         ),
-        (lambda: _ledger(runs=(Run("r", "model", "Why?", (A,), probes=("d",)),)), "no scope to be outside of"),
     ):
         with pytest.raises(LedgerError, match=match):
             build()
@@ -373,6 +402,7 @@ def test_the_status_holds_every_run_against_its_own_plan(stored):
     assert (runs.loc["two-datasets", "results"], runs.loc["two-datasets", "planned"]) == ("complete", 6)
     assert (runs.loc["new-model", "results"], runs.loc["new-model", "planned"]) == ("complete", 1)
     assert list(run_status(config, store, ["new-model"]).run) == ["new-model"]
+    assert set(runs.answer) == {"to answer"}, "complete, and no run states its answer yet"
 
 
 # ------------------------------------------------------------------------------------------- the roster page
@@ -384,6 +414,9 @@ def test_the_roster_page_is_what_the_ledger_and_the_histories_give():
     assert "| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 |" in page
     assert "| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 |" in page
     assert "| tuning-20-configs | model | lite | 20 |" in page and "the 22 of the core roster" in page
+    assert "| Run | Kind | Subset | Configs | Entrants | Results under | Question | Answer | Decisions |" in page
+    assert "| open |" in page, "a run without an answer is open"
+    assert "| 2026-12-20 core-roster, choose |" in page, "the decisions that name the run"
 
 
 def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path, capsys):
