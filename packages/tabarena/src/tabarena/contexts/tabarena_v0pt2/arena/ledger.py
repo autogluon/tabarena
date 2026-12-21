@@ -101,9 +101,6 @@ CORE_ROSTER = tuple(entrant.id for entrant in ENTRANTS if entrant.parent is None
 its own, and every count is then computed again."""
 
 TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
-PROBES = ("thyroid_discordant_archive", "tunisian_fraud_detection_challenge")
-"""A binary task under ROC AUC and a regression, outside the scope of the calibration runs: an entrant's errors
-there equal its parent's when its change does nothing outside its scope."""
 
 RUNS = (
     Run(
@@ -129,7 +126,6 @@ RUNS = (
             "methods that validate?"
         ),
         entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.pipeline and entrant.method != "Causilo-1.5"),
-        probes=PROBES,
     ),
     Run(
         "calibration-foundation",
@@ -139,7 +135,6 @@ RUNS = (
             "its rows to fit them?"
         ),
         entrants=("Causilo-1.5@2026-12-21",),
-        probes=PROBES,
     ),
 )
 
