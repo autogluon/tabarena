@@ -18,10 +18,15 @@ def test_the_fallback_steps_cap_the_rows_as_tabm_does_and_keep_the_default_colum
     from tabarena.method.registry import build, fallback_steps
 
     assert not build("TabM-A", 0).settings.parallel_folds, "every bag fits its folds one after the other"
-    assert fallback_steps("TabM-A") == 2
-    assert all("ag.keep_top_features" not in build("TabM-A", 0, fallback=step).hyperparameters for step in (1, 2))
+    assert fallback_steps("TabM-A") == 3
+    assert all("ag.keep_top_features" not in build("TabM-A", 0, fallback=step).hyperparameters for step in (1, 2, 3))
     tabm, own = build("TabM", 0).settings.fallbacks, build("TabM-A", 0).settings.fallbacks
-    assert [{k: v for k, v in step.items() if k == "pipe.sampler"} for step in tabm[1:]] == list(own)
+    assert [{k: v for k, v in step.items() if k == "pipe.sampler"} for step in tabm[1:]] == [
+        {k: v for k, v in step.items() if k == "pipe.sampler"} for step in own[1:]
+    ]
+    # every step fits one model on a holdout, the first without a row cap
+    assert all(step["pipe.validation"]["id"] == "holdout" for step in own)
+    assert "pipe.sampler" not in own[0]
 
 
 @pytest.mark.parametrize(("problem_type", "key", "index"), INDUCTIVE_STAGES)

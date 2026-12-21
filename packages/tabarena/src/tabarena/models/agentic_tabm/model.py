@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
-from tabarena.models._fallbacks import MAX_COLS, ladder, row_cap
+from tabarena.models._fallbacks import HOLDOUT, MAX_COLS, ladder, row_cap
 from tabarena.models.tabm._internal.tabm_utils import get_tabm_auto_batch_size
 
 if TYPE_CHECKING:
@@ -80,10 +80,13 @@ class AgenticTabMModel(AbstractTorchModel):
     max_cols: ClassVar[int] = 1_000
     _default_auxiliary_params_extra: ClassVar[dict] = {"keep_top_features": max_cols}
     #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
-    #: every dataset: TabM's row caps, a stratified sample of at most 250,000 rows and 100M cells, then 100,000 rows
-    #: and 40M cells. TabM's column caps (20,000, then 5,000) are above :attr:`max_cols`, which every step keeps, and
-    #: its first step, the folds one after the other, is how this model fits every bag (``fold_fitting_strategy``).
-    fallbacks: ClassVar[tuple[dict, ...]] = ladder(row_cap(250_000, 100_000_000), row_cap(100_000, 40_000_000))
+    #: every dataset: one model on a holdout of a fifth of the rows instead of the bag, about a fifth of its time
+    #: (:data:`~tabarena.models._fallbacks.HOLDOUT`), then TabM's row caps on top, a stratified sample of at most
+    #: 250,000 rows and 100M cells, then 100,000 rows and 40M cells. TabM's column caps (20,000, then 5,000) are above
+    #: :attr:`max_cols`, which every step keeps, and its first step, the folds one after the other, is how this model
+    #: fits every bag (``fold_fitting_strategy``). The holdout comes first for the fits that run out of time; it
+    #: holds as much memory as one fold, so a fit that runs out of memory takes it and then the row caps.
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(HOLDOUT, row_cap(250_000, 100_000_000), row_cap(100_000, 40_000_000))
 
     ag_key = "TA-TABM-A"
     ag_name = "TA-TabM-A"

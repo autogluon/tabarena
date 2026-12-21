@@ -352,7 +352,7 @@
      "autogluon.tabular": "1.6.5.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "de38f9d82fd1a4a3",
+    "fingerprint": "7583aab4210a81ee",
     "frozen": {
      "configs": {
       "count": 25,
@@ -482,6 +482,15 @@
       "can_refit_full": false,
       "fallbacks": [
        {
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
+         },
+         "version": 2
+        }
+       },
+       {
         "pipe.sampler": {
          "id": "stratified_subsample",
          "params": {
@@ -489,6 +498,13 @@
           "max_cells": 100000000,
           "max_rows": 250000,
           "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
          },
          "version": 2
         }
@@ -501,6 +517,13 @@
           "max_cells": 40000000,
           "max_rows": 100000,
           "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
          },
          "version": 2
         }
@@ -527,7 +550,7 @@
      }
     },
     "frozen_on": "2026-12-21",
-    "note": "A fit keeps the 1,000 columns of the highest F-score (the fallback steps keep TabM's row caps only). Wrapper: fused AdamW and foreach Lion, the out-of-fold prediction from the fit, the train loop compiled on the GPU from 5M training cells; shared training batches as a hyperparameter, off by default. Numerical preprocessing 6 takes its clipping bounds over the values a column has, so a column with a missing value is kept (the package emptied it); a config whose numerical preprocessing leaves no input feature fits with the reference preprocessing, index 0, and records it.",
+    "note": "A fit keeps the 1,000 columns of the highest F-score (the fallback steps take no column cap of TabM's). Wrapper: fused AdamW and foreach Lion, the out-of-fold prediction from the fit, the train loop compiled on the GPU from 5M training cells; shared training batches as a hyperparameter, off by default. Numerical preprocessing 6 takes its clipping bounds over the values a column has, so a column with a missing value is kept (the package emptied it); a config whose numerical preprocessing leaves no input feature fits with the reference preprocessing, index 0, and records it. After a failure on memory or time an attempt fits one model on a holdout of a fifth of the rows instead of the bag, then also on TabM's row caps.",
     "version": "3"
    }
   ]
