@@ -66,9 +66,8 @@ other (``set.parallel_folds: False``), so one copy of the data is in memory at a
 CONFIG_ELEMENTS = ("calibration", "decision", "sampler", "validation")
 """The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps. A fallback step sets
 the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference), or the validation to fit
-one model instead of a bag (``pipe.validation``: a ``holdout`` reference). A run that states the validation of a
-method replaces the method's own, a fallback step's included: the step reaches a method whose run validates it as
-the method does (``AS_METHOD``)."""
+one model instead of a bag (``pipe.validation``: a ``holdout`` reference). A config's validation replaces the one
+the run states for the method, so a fallback step takes effect under every run."""
 LIMITS = ("max_rows", "max_features", "max_cells", "max_classes")
 
 
@@ -329,7 +328,8 @@ def fallback_config(settings: MethodSettings, config: dict[str, Any], level: int
 
 
 def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: dict | None = None) -> MethodSettings:
-    """The settings of a class for one config, lowest precedence first: defaults, class, config, study.
+    """The settings of a class for one config, lowest precedence first: defaults, class, config, study, and the
+    config's validation last.
 
     Args:
         method_cls: An AutoGluon model class or a system class.
@@ -347,12 +347,17 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
     steps_off = [name for name, value in pipe.items() if value is None and name in pipeline.features.names]
     for name in steps_off:
         pipeline = pipeline.replace(features=pipeline.features.without(name))
-    pipeline = pipeline.with_params(_pipe_params(pipeline, {k: v for k, v in pipe.items() if k not in steps_off}))
+    validation = {k: v for k, v in pipe.items() if k.partition(".")[0] == "validation"}
+    rest = {k: v for k, v in pipe.items() if k not in steps_off and k not in validation}
+    pipeline = pipeline.with_params(_pipe_params(pipeline, rest))
     if study:
         unknown = sorted(set(study) - {f.name for f in dataclasses.fields(Pipeline)})
         if unknown:
             raise ValueError(f"A study replaces pipeline elements; {unknown} are none.")
         pipeline = pipeline.with_params(dict(study))
+    # the validation of a config comes after the run's: a fallback step that fits one model on a holdout
+    # (``HOLDOUT``) replaces whatever validation the run states for the method
+    pipeline = pipeline.with_params(_pipe_params(pipeline, validation))
     changed = {
         k[len(SET_PREFIX) :]: v for k, v in (config or {}).items() if isinstance(k, str) and k.startswith(SET_PREFIX)
     }
