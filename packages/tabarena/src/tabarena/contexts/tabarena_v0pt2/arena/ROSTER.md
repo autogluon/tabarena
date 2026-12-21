@@ -55,6 +55,7 @@ of its own on the datasets of the scope, and its parent's on the others.
 | TabM | TabM@2026-12-21 | 3 (2026-12-18) | candidate | TabM@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
 | TabPack | TabPack@2026-12-21 | 3 (2026-12-18) | candidate | TabPack@2026-12-18 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); on the scope calibration | A temperature and a decision threshold, fitted on the inner validation and kept where they help. |
 | Causilo-1.5 | Causilo-1.5@2026-12-21 | 1 (2026-12-17) | candidate | Causilo-1.5@2026-12-17 | calibration | calibration: Temperature(min_rows=500); decision: Threshold(min_rows=500, grid=99); validation: Holdout(fraction=0.2); on the scope calibration | A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold. |
+| TabM-A | TabM-A@2026-12-21 | 2 (2026-12-21) | candidate |  | every dataset |  | TabM split into stages with agent-written candidate modules per stage; the line that is tuned. |
 
 ## Core roster
 
@@ -71,6 +72,8 @@ Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18,
 | tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
 | calibration-validated | study | core | 1 | XGBoost@2026-12-21, LightGBM@2026-12-21, CatBoost@2026-12-21, EBM@2026-12-21, RandomForest@2026-12-21, ExtraTrees@2026-12-21, Linear@2026-12-21, RealMLP@2026-12-21, TabM@2026-12-21, TabPack@2026-12-21 | calibration-validated | Do a temperature and a decision threshold, fitted on the inner validation, lower the test error of the methods that validate? |
 | calibration-foundation | model | core | 1 | Causilo-1.5@2026-12-21 | calibration-foundation | Does a foundation model gain from a temperature and a decision threshold when it holds out a fifth of its rows to fit them? |
+| tabm-a-default | model | core | 1 | TabM-A@2026-12-21 | the methods' own keys | Where does the default config of TabM-A stand on the core subset, next to TabM's? |
+| tabm-a-tuning | model | lite | 5 | TabM-A@2026-12-21 | the methods' own keys | What do the tuned configs of TabM-A add over its default config and over TabM's? |
 
 ## Scopes
 
@@ -145,3 +148,5 @@ Every version of a method of the ledger, with the entrant that runs it.
 | EBM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
 | EBM | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, interactions capped at 500 pairs, at most 5,000 then 1,000 columns, then a row sample. |
 | EBM | 3 | 2026-12-18 | EBM@2026-12-21 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabM-A | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| TabM-A | 2 | 2026-12-21 | TabM-A@2026-12-21 | Fallback steps after a failure on memory or time: TabM's column and row caps (at most 20,000 then 5,000 columns with a row sample). Inductive inference: regression inference 6 scales the head variance by its median over training rows, and the test-time noise (regression inference 4, classification inference 2) uses the same noise vectors for every row, so no prediction reads the rows predicted with it. |
