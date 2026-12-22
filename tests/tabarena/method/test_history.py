@@ -18,6 +18,7 @@ from tabarena.method.history import (
     FOLDER,
     HISTORY_FILE,
     OPERATIONAL,
+    _config_list,
     _plain,
     current_version,
     derived_from,
@@ -334,6 +335,24 @@ def test_a_record_states_the_version_the_history_of_its_method_ends_with(tmp_pat
     assert method_version("Nobody registered this") == ""
     _register()
     assert read_record(toy_env(tmp_path).item_dir("ToySystem", toy_item(task, fold=1).key)).item.method_version == "3"
+
+
+class _Configs:
+    def __init__(self, configs):
+        self.configs = configs
+
+    def config(self, position):
+        return self.configs[position]
+
+
+def test_the_config_hash_ignores_the_last_bits_of_a_float_but_not_a_change():
+    """A config sampled on a log scale differs in its last bits between CPUs with and without AVX-512."""
+    rate = float(np.exp(np.float64(-4.6)))
+    nudged = float(np.nextafter(rate, 1.0))
+    base = _config_list(_Configs([{"lr": rate, "depth": 6, "name": "a"}]))
+    assert _config_list(_Configs([{"lr": nudged, "depth": 6, "name": "a"}])) == base
+    assert _config_list(_Configs([{"lr": rate * 1.001, "depth": 6, "name": "a"}])) != base
+    assert base["count"] == 1
 
 
 @pytest.mark.parametrize("name", registry_methods())

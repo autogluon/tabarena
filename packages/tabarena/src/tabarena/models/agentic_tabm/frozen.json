@@ -166,11 +166,11 @@
      "autogluon.tabular": "1.6.5.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "0001f161944b0a57",
+    "fingerprint": "1836dcd313b55475",
     "frozen": {
      "configs": {
       "count": 25,
-      "sha256": "d56b7bf90e08c4ee36dcb32e0c762f505c027af09edf8f276baa90489be2e53f"
+      "sha256": "8984b29a22442dac56895420c6bd606ce622eea116fbab141fdc606d0d096414"
      },
      "default_config": {},
      "kind": "model",
@@ -352,11 +352,11 @@
      "autogluon.tabular": "1.6.5.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "7583aab4210a81ee",
+    "fingerprint": "aceb80f395a3dc58",
     "frozen": {
      "configs": {
       "count": 25,
-      "sha256": "d56b7bf90e08c4ee36dcb32e0c762f505c027af09edf8f276baa90489be2e53f"
+      "sha256": "8984b29a22442dac56895420c6bd606ce622eea116fbab141fdc606d0d096414"
      },
      "default_config": {},
      "kind": "model",
