@@ -25,6 +25,6 @@ autoprognosis_info = SystemInfo(
     config_generator=gen_autoprognosis,
     method_metadata=autoprognosis_method_metadata,
     pip_extra=(
-        "autoprognosis-icml[full] @ git+https://github.com/ahmedmalaa/AutoPrognosis.git@df7dd964e6a12743d1219e501d41bef7f2d4fa3b",
+        "autoprognosis-icml[full] @ git+https://github.com/ahmedmalaa/AutoPrognosis.git@d1264facfde46c64dfc5bcc9e8510be0974e694e",
     ),
 )
