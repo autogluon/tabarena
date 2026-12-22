@@ -460,5 +460,6 @@
  "artifacts/tabarena-2026-12-18/methods/EXAONE-Tabular-1.5/results/model_results.parquet": "f60cb25937401bbdb26ac951c71a73e1",
  "artifacts/tabarena-2026-12-18/methods/Hyperbox_best/results/model_results.parquet": "bdaa98355ced3c108788da6135d7b5da",
  "artifacts/tabarena-2026-12-18/methods/Hyperbox_fast/results/model_results.parquet": "c61d6c2de74b05648667539aa8308c73",
- "artifacts/tabarena-2026-12-18/methods/Hyperbox_standard/results/model_results.parquet": "dee90fb070f60bcca82590fe762de43b"
+ "artifacts/tabarena-2026-12-18/methods/Hyperbox_standard/results/model_results.parquet": "dee90fb070f60bcca82590fe762de43b",
+ "artifacts/tabarena-2026-12-22/methods/AutoPrognosis/results/model_results.parquet": "257714a85f88dddbd181033240564f53"
 }

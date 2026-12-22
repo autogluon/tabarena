@@ -8,8 +8,8 @@ from tabarena.systems.autoprognosis.system import AutoPrognosisSystemModel
 autoprognosis_method_metadata = MethodMetadata.system(
     method="AutoPrognosis",
     name="AutoPrognosis",
-    suite="tabarena-2026-12-17",
-    date="2026-12-17",
+    suite="tabarena-2026-12-22",
+    date="2026-12-22",
     date_introduced="2018-07",
     compute="cpu",
     reference_url="https://github.com/ahmedmalaa/AutoPrognosis",
@@ -17,7 +17,9 @@ autoprognosis_method_metadata = MethodMetadata.system(
     license="Apache-2.0",
     commercial_use=True,
     tags=(),
-    verified=False,
+    verified=True,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 autoprognosis_info = SystemInfo(
