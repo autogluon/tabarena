@@ -10,6 +10,14 @@ _REPO = "https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2"
 _REVISION = "7ea3d9955cb8eb4194ace3a893350538524b0d09"
 
 
+def prefetch_weights() -> None:
+    """Cache both pinned checkpoints through the same loader used at fit time."""
+    from refineicl.arena import checkpoint
+
+    checkpoint(regression=False)
+    checkpoint(regression=True)
+
+
 def _info(generator, *, fits_at_predict: bool) -> SystemInfo:
     return SystemInfo(
         system_cls=RefineICLSystem,
@@ -30,6 +38,7 @@ def _info(generator, *, fits_at_predict: bool) -> SystemInfo:
             has_processed=False,
             has_raw=False,
         ),
+        prefetch_weights=prefetch_weights,
         pip_extra=(f"refineicl[arena] @ git+{_REPO}@{_REVISION}",),
     )
 
