@@ -116,6 +116,45 @@ def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
 
 ---
 
+## 2026-12-22 — autoprognosis_22122026
+
+- **Model(s):** AutoPrognosis, a local CPU system for classification (autogluon/tabarena#811), one manual config
+  `AutoPrognosis_c1_default`, on the 38 classification datasets of TabArena-v0.1 (594 splits). Hosted as suite
+  `tabarena-2026-12-22` (`autoprognosis_method_metadata`), verified.
+- **Git SHA:** `efe7bc76` (the PR head as submitted; main's later commits up to `b575c148` touch TabArena-v0.2 only).
+  autoprognosis-icml 0.5.0 at git `d1264fac`, xgboost-cpu 3.5.0, scikit-learn 1.9.1, AutoGluon 1.6.5.dev0; venv
+  `~/.venvs/tabarena_pr811_22122026` on the worktree `../tabarena-pr811`, env manifest `e7100cf51b07`.
+- **Validation protocol:** `system` (the library runs its own stratified 3-fold CV and 3-fold calibration CV).
+- **Purpose:** the maintainer run of PR #811 after the review (three agents, verified: no blocker) and
+  `audit_system` (18 PASS, 0 WARN; `tmp_scripts/eval_output/autoprognosis_audit/audit_system.json`).
+- **Notes:** SkyPilot job pool `autoprognosis-2212` of spot 16 vCPU / 64 GB CPU VMs (default placement), up to 100
+  workers, `num_cpus=None` (the system uses `min(num_cpus, 3)` threads), default 1 h time limit. First launch
+  11:36 CET with ten items per bundle: 581 items done by 12:47, but the kddcup09_appetency splits (1,245 to 3,351 s
+  each) sat one after another in two bundles, so those two jobs were cancelled and `setup` re-run with
+  `bundle_size=1`; the 13 missing items ran in parallel from 12:51 and the last ended 13:51. No item failed, no
+  imputation. Full classification field (models only): rank 90 of 117, Elo 1207 (+46/-53); binary 87 of 117
+  (1222), multiclass 96 of 117 (1155). Reproduction of the submitted Lite CSV: PASS, 28 of 38 splits within rtol
+  1e-4, median ratio 1.000, largest gap anneal (0.0567 against 0.0455 log loss; the submitter had xgboost-cpu 3.4.1).
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="autoprognosis_22122026",
+    model_jobs=[ModelJob(models=(get_system_registry()["AutoPrognosis"].config_generator, 0), name="cpu")],
+    task_subset=TaskSubset(subset="classification"),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_pr811_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2, system_experiments=True),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=10,  # 1 for the relaunch of the last 13 items
+        workers=100, use_pool=True, pool_name="autoprognosis-2212", infra=None,
+    ),
+    prefetch_model_weights=False,
+).setup_jobs()
+```
+
 ## 2026-12-18 — hyperbox_18122026
 
 - **Model(s):** Hyperbox, a local CPU system (autogluon/tabarena#795), three manual configs: `Hyperbox_c1_default`
