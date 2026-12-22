@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from tabarena.models.perpetual_booster.model import PerpetualBoosterModel
     from tabarena.models.prismboost.model import PrismBoostModel
     from tabarena.models.realmlp.model import RealMLPModel
+    from tabarena.models.refineicl2.model import RefineICLModel
     from tabarena.models.sap_rpt_oss.model import SAPRPTOSSModel
     from tabarena.models.seldon.model import SeldonMiniModel, SeldonModel
     from tabarena.models.tababax.model import TabAbaxModel
@@ -103,6 +104,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "PrismBoostModel": "tabarena.models.prismboost.model",
     "RealMLPModel": "tabarena.models.realmlp.model",
     "RealTabPFNv25Model": "tabarena.models.tabpfnv2_5.model",
+    "RefineICLModel": "tabarena.models.refineicl2.model",
     "SAPRPTOSSModel": "tabarena.models.sap_rpt_oss.model",
     "SeldonMiniModel": "tabarena.models.seldon.model",
     "SeldonModel": "tabarena.models.seldon.model",
