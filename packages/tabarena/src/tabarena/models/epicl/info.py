@@ -6,7 +6,7 @@ from tabarena.models.epicl.hpo import gen_epicl
 from tabarena.models.epicl.model import EpICLModel
 
 epicl_descriptor = ModelDescriptor(
-    display_name="EpICL",
+    display_name="EpICL-Kumo",
     compute="gpu",
     is_bag=False,
     reference_url="https://arxiv.org/abs/2612.04473",
@@ -17,8 +17,8 @@ epicl_descriptor = ModelDescriptor(
 
 # Not benchmarked yet: no hosted results.
 epicl_method_metadata = epicl_descriptor.method_metadata(
-    method="EpICL",
-    ag_key="TA-EPICL",
+    method="EpICL-Kumo",
+    ag_key="TA-EPICL-KUMO",
     can_hpo=False,
 )
 
@@ -26,6 +26,6 @@ epicl_info = ModelInfo(
     model_cls=EpICLModel,
     search_space=gen_epicl,
     method_metadata=epicl_method_metadata,
-    pip_extra=("epicl>=0.1.0",),
+    pip_extra=("epicl==0.1.0",),
     prefetch_weights=EpICLModel.prefetch_weights,
 )
