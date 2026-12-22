@@ -1,4 +1,4 @@
-"""Checks of the TabPOINT wrapper's own logic, on the CPU: the pins, the FlashAttention-4 check, the reading of a bag, class columns.
+"""Checks of the TabPOINT wrapper's own logic, on the CPU: the pins, the FlashAttention-4 policy, the warm-up, a bag's reading.
 
 Run with ``pytest packages/tabarena/src/tabarena/models/tabpoint/tests``; they need tabpoint and its weights
 (downloaded on the first run from a gated repository) and stay out of the default suite and CI.
@@ -56,15 +56,23 @@ def test_the_weights_and_the_package_are_pinned():
     assert re.fullmatch(r"[0-9a-f]{40}", wrapper.HF_REVISION)
     assert wrapper.weights() == f"{wrapper.HF_REPO}@{wrapper.HF_REVISION}"
     assert TabPOINTModel.hub_weights[0]["commit"] == wrapper.HF_REVISION
-    (requirement,) = info._PIP_EXTRA
+    requirement, kernel = info._PIP_EXTRA
     assert re.fullmatch(r"tabpoint\[fast\] @ git\+https://github\.com/[\w.-]+/tabpoint\.git@[0-9a-f]{40}", requirement)
+    assert re.fullmatch(r"flash-attn-4==[0-9][\w.]*", kernel)  # the kernel of the run: one exact release
     project = Path(__file__).resolve().parents[5] / "pyproject.toml"
     extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
     assert tuple(extras["tabpoint"]) == info._PIP_EXTRA
 
 
+@pytest.fixture
+def unchecked(monkeypatch):
+    """A process that has not checked FlashAttention-4 yet and has logged no fallback."""
+    monkeypatch.setattr(TabPOINTModel, "_flash_attention_checked", False)
+    monkeypatch.setattr(TabPOINTModel, "_fallback_logged", False)
+
+
 @pytest.mark.parametrize("state", ["not installed", "failed"])
-def test_a_gpu_fit_without_flash_attention_stops(monkeypatch, state):
+def test_a_gpu_fit_without_flash_attention_stops(monkeypatch, unchecked, state):
     import tabpoint
 
     monkeypatch.delenv(wrapper.ALLOW_PLAIN_ATTENTION_ENV, raising=False)
@@ -74,15 +82,49 @@ def test_a_gpu_fit_without_flash_attention_stops(monkeypatch, state):
     TabPOINTModel._require_flash_attention("cpu")  # both options act on a GPU only
 
 
-def test_the_switch_allows_the_plain_kernel_and_a_working_one_passes(monkeypatch):
+def test_the_switch_allows_the_plain_kernel_and_a_working_one_passes(monkeypatch, unchecked):
     import tabpoint
 
     monkeypatch.setattr(tabpoint, "speed_status", lambda: {"compile": "on", "flash_attention": "not installed"})
     monkeypatch.setenv(wrapper.ALLOW_PLAIN_ATTENTION_ENV, "1")
     TabPOINTModel._require_flash_attention("cuda")
+    assert not TabPOINTModel._flash_attention_checked  # the switch is no passed check
     monkeypatch.delenv(wrapper.ALLOW_PLAIN_ATTENTION_ENV)
     monkeypatch.setattr(tabpoint, "speed_status", lambda: {"compile": "on", "flash_attention": "on"})
     TabPOINTModel._require_flash_attention("cuda:0")
+    assert TabPOINTModel._flash_attention_checked
+
+
+def test_a_failure_after_the_check_is_the_fallback_and_stops_no_later_fit(monkeypatch, unchecked, caplog):
+    """One policy: the check runs once per process, before its first GPU fit; a later failed call is logged, once."""
+    import tabpoint
+
+    monkeypatch.delenv(wrapper.ALLOW_PLAIN_ATTENTION_ENV, raising=False)
+    monkeypatch.setattr(tabpoint, "speed_status", lambda: {"compile": "on", "flash_attention": "on"})
+    TabPOINTModel._require_flash_attention("cuda")  # the warm-up, or the first fit
+    TabPOINTModel._log_fallback("cuda")
+    assert not TabPOINTModel._fallback_logged
+    monkeypatch.setattr(tabpoint, "speed_status", lambda: {"compile": "on", "flash_attention": "failed"})
+    with caplog.at_level("WARNING", logger=wrapper.logger.name):
+        TabPOINTModel._log_fallback("cuda")  # after the prediction in which a call failed
+        TabPOINTModel._log_fallback("cuda")
+    assert sum("fell back" in record.getMessage() for record in caplog.records) == 1
+    TabPOINTModel._require_flash_attention("cuda")  # the next fold, the refit, the next task: not stopped
+
+
+@pytest.mark.parametrize(("num_gpus", "cuda", "runs"), [(None, True, True), (None, False, False), (0, True, False), (1, True, True)])
+def test_the_warm_up_takes_an_unknown_gpu_count_as_a_gpu_if_cuda_is_there(monkeypatch, num_gpus, cuda, runs):
+    import tabpoint
+    from tabarena.models import warmup
+
+    calls = []
+    monkeypatch.setattr(warmup, "_cuda_available", lambda: cuda)
+    monkeypatch.setattr(tabpoint, "warm_up", lambda weights, device: calls.append((weights, device)))
+    monkeypatch.setattr(TabPOINTModel, "_speed_options", staticmethod(lambda device: None))
+    monkeypatch.setattr(TabPOINTModel, "_require_flash_attention", classmethod(lambda cls, device: None))
+    monkeypatch.setattr(TabPOINTModel, "_require_compile", staticmethod(lambda: None))
+    TabPOINTModel.warmup(num_gpus=num_gpus)
+    assert calls == ([(wrapper.weights(), "cuda")] if runs else [])
 
 
 def test_a_warm_up_whose_compilation_failed_stops(monkeypatch):

@@ -23,8 +23,9 @@ HF_REPO = "kingofabs/tabpoint"
 #: repository's branches or tags. Bump deliberately, with a note on what changed.
 HF_REVISION = "a1086a03f8cad284b420938a80de3176525696c0"
 #: Set to ``1`` to let a GPU fit run without FlashAttention-4 (PyTorch's own attention kernel: the same predictions
-#: up to half-precision rounding, slower on long tables). Unset, such a fit stops with an error, because the entry's
-#: timings and its fits of the largest tables within the time limits are measured with FlashAttention-4.
+#: up to half-precision rounding, slower on long tables). Unset, the warm-up or the process's first GPU fit stops with
+#: an error when FlashAttention-4 is missing or has failed, because the entry's timings and its fits of the largest
+#: tables within the time limits are measured with it.
 ALLOW_PLAIN_ATTENTION_ENV = "TABPOINT_ALLOW_PLAIN_ATTENTION"
 #: Set to ``1`` to let a GPU run continue when ``torch.compile`` does not work in the environment (the library then runs the
 #: network uncompiled: the same predictions up to half-precision rounding, slower on tables of 150,000 to 3,000,000 cells).
@@ -63,17 +64,21 @@ class TabPOINTModel(AbstractTorchModel):
     tuned, validated or selected on the training rows, and the protocol is deterministic.
 
     ``fit`` trains no weights and runs no forward pass: it keeps the training rows as the context, so
-    ``predict`` runs the training and test rows through the network together. There is no training loop, so
-    ``X_val`` / ``y_val`` and ``time_limit`` are unused, as in the other in-context wrappers. Predictions are
-    inductive: the test rows do not attend to each other and no statistic is fit on them. A forward pass that
-    does not fit the GPU is repeated with half the test rows per pass (the context is never reduced), which
-    leaves the predictions unchanged.
+    ``predict`` runs the training and test rows through the network together. There is no training loop: of
+    ``X_val`` only its row count is used and ``y_val`` is unused, and ``time_limit`` only decides how a large table
+    is read (both under "Size rules" below). Predictions are inductive: the test rows do not attend to each other,
+    no statistic is fit on them, and each view's order of a categorical column's codes is drawn from the training
+    rows alone. A forward pass that does not fit the GPU is repeated with half the test rows per pass (the context
+    is never reduced), which leaves the predictions unchanged.
 
     Execution: on a GPU the wrapper switches on the library's two speed options (``torch.compile`` for the network's
     round on tables of at least 150,000 cells; FlashAttention-4 for long attention calls), which change predictions
     by half-precision rounding only. The entry's timings are measured with both, and the model's extra installs
-    FlashAttention-4; a GPU fit in an environment where it is missing or fails stops with an error that names the
-    fix (``TABPOINT_ALLOW_PLAIN_ATTENTION=1`` runs such a fit on PyTorch's own kernel). The declared ``warmup``
+    FlashAttention-4. It is checked once per process, before the first timed GPU fit: the warm-up, whose pass runs
+    FlashAttention-4, or else the process's first GPU fit stops with an error that names the fix when the kernel is
+    missing or has failed (``TABPOINT_ALLOW_PLAIN_ATTENTION=1`` runs on PyTorch's own kernel). After that check a
+    FlashAttention-4 call that fails inside a fit is the library's documented fallback: it warns once, the process
+    continues on PyTorch's own kernel, the wrapper logs it, and no later fit is stopped by it. The declared ``warmup``
     compiles the round once, untimed, on a fixed synthetic table (data-independent: no task data, no random
     numbers); a table that needs another specialization of the compiled round still compiles it inside its timed fit.
     When that warm-up compilation fails, ``torch.compile`` does not work in the environment, and the warm-up stops
@@ -130,6 +135,10 @@ class TabPOINTModel(AbstractTorchModel):
 
     #: The package's reading mode: "default" is the protocol of the reported results.
     mode: ClassVar[str] = "default"
+    #: Whether this process has passed its one check of FlashAttention-4 (:meth:`_require_flash_attention`).
+    _flash_attention_checked: ClassVar[bool] = False
+    #: Whether this process has logged that the library fell back to PyTorch's own attention kernel.
+    _fallback_logged: ClassVar[bool] = False
     #: How each bag of this process reads large tables, set by the bag's first fit: {(bag folder, rows, columns): choice}.
     _bag_readings: ClassVar[dict[tuple[str, int, int], str]] = {}
 
@@ -153,13 +162,18 @@ class TabPOINTModel(AbstractTorchModel):
 
         tabpoint.set_speed_options(compile=True, flash_attention_from=2048)
 
-    @staticmethod
-    def _require_flash_attention(device: str) -> None:
-        """Stop a GPU fit that would run without FlashAttention-4, unless the environment allows the plain kernel.
+    @classmethod
+    def _require_flash_attention(cls, device: str) -> None:
+        """Once per process, before its first timed GPU fit: stop when FlashAttention-4 is missing or has failed.
 
         The check reads the library's own status: ``"on"``, ``"not installed"`` (the package does not import) or
-        ``"failed"`` (a call failed on this GPU and the library fell back).
+        ``"failed"`` (a call failed on this GPU and the library fell back). The warm-up calls this after its pass has
+        run FlashAttention-4, and a process without a warm-up calls it at its first GPU fit. Once the check has
+        passed it is not repeated: a call that fails later is the library's documented fallback
+        (:meth:`_log_fallback`), and the fits that follow in the process run on PyTorch's own kernel.
         """
+        if cls._flash_attention_checked:
+            return
         if str(device).startswith("cpu") or os.environ.get(ALLOW_PLAIN_ATTENTION_ENV) == "1":
             return
         import tabpoint
@@ -169,20 +183,38 @@ class TabPOINTModel(AbstractTorchModel):
             raise RuntimeError(
                 f"TabPOINT: FlashAttention-4 is {state} in this environment. The entry's timings, and its fits of the "
                 "largest tables within the time limits, are measured with it. Install the model's extra "
-                "(`tabarena[tabpoint]` lists it; `pip install --pre flash-attn-4`), or set "
+                "(`tabarena[tabpoint]` lists it; `pip install flash-attn-4==4.0.0b44`), or set "
                 f"{ALLOW_PLAIN_ATTENTION_ENV}=1 to run on PyTorch's own attention kernel (the same predictions up to "
                 "half-precision rounding, slower on long tables)."
+            )
+        TabPOINTModel._flash_attention_checked = True
+
+    @classmethod
+    def _log_fallback(cls, device: str) -> None:
+        """Log, once per process, that a FlashAttention-4 call failed and the library fell back to PyTorch's own kernel."""
+        if cls._fallback_logged or str(device).startswith("cpu"):
+            return
+        import tabpoint
+
+        if tabpoint.speed_status()["flash_attention"] == "failed":
+            TabPOINTModel._fallback_logged = True
+            logger.warning(
+                "TabPOINT: a FlashAttention-4 call failed in this process; the library fell back to PyTorch's own "
+                "attention kernel for the rest of it (the same predictions up to half-precision rounding, slower on "
+                "long tables)."
             )
 
     @classmethod
     def warmup(cls, *, problem_type=None, num_cpus=None, num_gpus=None, hyperparameters=None) -> None:
         """Untimed, data-independent: build the network and compile its round once (see the class docstring).
 
-        Skipped without a GPU (the library compiles on the GPU only). The warm-up pass compiles the round and runs
-        FlashAttention-4 once, so an environment where either does not work is reported here, before the first
-        timed fit.
+        Skipped without a GPU (the library compiles on the GPU only); ``num_gpus=None`` (unknown at warm-up) means a
+        GPU if CUDA is available. The warm-up pass compiles the round and runs FlashAttention-4 once, so an
+        environment where either does not work is reported here, before the first timed fit.
         """
-        if not num_gpus:
+        from tabarena.models.warmup import device_for_num_gpus
+
+        if device_for_num_gpus(num_gpus, default_num_gpus=cls.default_num_gpus) != "cuda":
             return
         import tabpoint
 
@@ -264,10 +296,13 @@ class TabPOINTModel(AbstractTorchModel):
 
     def _predict_proba(self, X: pd.DataFrame, **kwargs) -> np.ndarray:
         X = self.preprocess(X, **kwargs)
-        with self._torch_threads():
-            if self.problem_type == REGRESSION:
-                return self.model.predict(X)
-            proba = self.model.predict_proba(X)
+        try:
+            with self._torch_threads():
+                if self.problem_type == REGRESSION:
+                    return self.model.predict(X)
+                proba = self.model.predict_proba(X)
+        finally:
+            self._log_fallback(self.model.device)
         # A fold can miss a class; put each column at its label's position.
         out = np.zeros((len(X), self.num_classes), dtype=np.float32)
         out[:, np.asarray(self.model.classes_, dtype=int)] = proba

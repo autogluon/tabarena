@@ -6,8 +6,11 @@ from tabarena.models.tabpoint.hpo import gen_tabpoint
 from tabarena.models.tabpoint.model import TabPOINTModel
 
 #: Keep in sync with the `tabpoint` extra in pyproject.toml. The package is installed from its repository at a pinned
-#: commit; its `fast` extra installs FlashAttention-4, the attention kernel of the run (a pre-release on PyPI).
-_PIP_EXTRA = ("tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@f9039f277d804e7ec5090a45e4c5a05b5dee44f4",)
+#: commit. FlashAttention-4, the attention kernel of the run (a pre-release on PyPI), is pinned to the tested release.
+_PIP_EXTRA = (
+    "tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@b87224473b23680e8d56b12f234d53c41506d2e5",
+    "flash-attn-4==4.0.0b44",
+)
 
 #: The weights are CC BY-NC 4.0 (non-commercial); the package is under the PolyForm Noncommercial License 1.0.0.
 tabpoint_descriptor = ModelDescriptor(
