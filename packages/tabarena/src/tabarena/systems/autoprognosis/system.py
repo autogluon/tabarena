@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 from typing import TYPE_CHECKING
 
@@ -15,8 +14,8 @@ if TYPE_CHECKING:
     from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 
-def _train(X, y, metric, seed, threads):
-    """Fit one fixed search preset with the prior distributed in the wheel."""
+def _classifier(metric, seed, threads):
+    """Build the fixed search preset with the prior distributed in the wheel."""
     from importlib.resources import as_file, files
 
     from autoprognosis import AutoPrognosisClassifier, MetaPrior
@@ -50,17 +49,13 @@ def _train(X, y, metric, seed, threads):
             "decision_tree",
         ),
         calibrators=("none", "sigmoid", "isotonic"),
-    ).fit(X, y)
+    )
 
 
 class AutoPrognosisSystemModel(ExternalSystemModel):
-    """Run a CPU-only search using the split seed and training data.
+    """CPU classification with AutoPrognosis managing its search and fit budgets."""
 
-    AutoPrognosis 0.5.0 has an iteration budget but no native time or memory limit.
-    We reserve teardown time and cancel the isolated worker if its fit takes too long.
-    The memory check samples worker RSS and can miss transient peaks. An interrupted
-    fit fails the split because this version cannot return a partial ensemble.
-    """
+    warmup_modules = ("autoprognosis",)
 
     def _fit_system(
         self,
@@ -79,11 +74,7 @@ class AutoPrognosisSystemModel(ExternalSystemModel):
     ):
         started = time.monotonic()
 
-        from concurrent.futures import wait
-
         from autogluon.core.utils.exceptions import TimeLimitExceeded
-        from joblib.externals.loky import ProcessPoolExecutor
-        from psutil import Process
 
         del target_name, validation_metadata, num_gpus  # This is a CPU-only system.
         self._estimator = None
@@ -97,46 +88,19 @@ class AutoPrognosisSystemModel(ExternalSystemModel):
         # The search has at most three candidates per round. Workers use one native thread each.
         threads = min(num_cpus or 1, 3)
         seed = 18 if random_state is None else random_state
-        deadline = None
+        if time_limit is not None and time_limit <= 0:
+            raise TimeLimitExceeded("No time left for AutoPrognosis.")
+        model = _classifier(metrics[eval_metric.name], seed, threads)
         if time_limit is not None:
-            reserve = min(5.0, max(0.25, 0.05 * time_limit))
-            deadline = started + time_limit - reserve
-            if time.monotonic() >= deadline:
-                raise TimeLimitExceeded("No fit time remaining.")
-
-        # Apply thread limits only in the child. Native fits can be cancelled there.
-        env = dict.fromkeys(("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"), "1")
-        pool = ProcessPoolExecutor(max_workers=1, env=env)
-        job = None
+            # Count setup and leave room for returning the fitted estimator.
+            remaining = time_limit - (time.monotonic() - started)
+            if remaining <= 0:
+                raise TimeLimitExceeded("No time left for AutoPrognosis.")
+            time_limit = remaining - min(1.0, 0.05 * remaining)
         try:
-            job = pool.submit(os.getpid)
-            timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
-            try:
-                worker = Process(job.result(timeout=timeout))
-            except TimeoutError as error:
-                raise TimeLimitExceeded("Time expired during worker startup.") from error
-
-            def check_budget():
-                if memory_limit is not None and worker.memory_info().rss > memory_limit * 1e9:
-                    raise MemoryError("AutoPrognosis fit worker exceeded the memory budget.")
-                remaining = 0.1 if deadline is None else deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeLimitExceeded("AutoPrognosis exhausted its fit budget.")
-                return min(0.1, remaining)
-
-            timeout = check_budget()
-            job = pool.submit(_train, X, y, metrics[eval_metric.name], seed, threads)
-            while not job.done():
-                wait([job], timeout=timeout)
-                timeout = check_budget()
-            fitted = job.result()
-        finally:
-            # Cancel queued work before shutting down. Kill only a fit already in progress.
-            running = job is not None and not job.cancel() and not job.done()
-            pool.shutdown(wait=True, kill_workers=running)
-        if time_limit is not None and time.monotonic() - started > time_limit:
-            raise TimeLimitExceeded("The full AutoPrognosis fit exceeded its budget.")
-        self._estimator = fitted
+            self._estimator = model.fit(X, y, time_limit=time_limit, memory_limit=memory_limit)
+        except TimeoutError as exc:
+            raise TimeLimitExceeded(str(exc)) from exc
         return self
 
     def _predict(self, X: pd.DataFrame) -> pd.Series:

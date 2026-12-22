@@ -51,13 +51,13 @@ def test_registry_and_limits():
         AutoPrognosisSystemModel(
             problem_type="multiclass",
             eval_metric=get_metric("log_loss"),
-            fit_kwargs={"time_limit": 0.001},
+            fit_kwargs={"time_limit": 0},
         ).fit(X, y)
     with pytest.raises(ValueError, match="classification"):
         AutoPrognosisSystemModel(problem_type="regression", eval_metric=get_metric("rmse")).fit(X, y)
 
 
-def test_worker_memory_limit():
+def test_native_memory_limit():
     pytest.importorskip("autoprognosis")
     X, y = load_iris(as_frame=True, return_X_y=True)
     estimator = AutoPrognosisSystemModel(
@@ -67,4 +67,28 @@ def test_worker_memory_limit():
     )
     with pytest.raises(MemoryError, match="memory budget"):
         estimator.fit(X, y)
+    assert estimator._estimator is None
+
+
+def test_forwards_resources_and_translates_native_timeout():
+    from unittest.mock import patch
+
+    from tabarena.systems.autoprognosis import system
+
+    X, y = load_iris(as_frame=True, return_X_y=True)
+    estimator = AutoPrognosisSystemModel(
+        problem_type="multiclass",
+        eval_metric=get_metric("log_loss"),
+        fit_kwargs={"time_limit": 10, "memory_limit": 2.5, "num_cpus": 2, "num_gpus": 0},
+    )
+    with patch.object(system, "_classifier") as build:
+        build.return_value.fit.side_effect = TimeoutError("No pipeline ready")
+        with pytest.raises(TimeLimitExceeded, match="No pipeline ready"):
+            estimator.fit(X, y)
+        assert build.call_args.args[0] == "neg_log_loss"
+        assert build.call_args.args[2] == 2
+        build.return_value.fit.assert_called_once()
+        limits = build.return_value.fit.call_args.kwargs
+        assert 0 < limits["time_limit"] < 10
+        assert limits["memory_limit"] == 2.5
     assert estimator._estimator is None
