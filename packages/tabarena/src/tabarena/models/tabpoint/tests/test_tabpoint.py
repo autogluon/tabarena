@@ -112,9 +112,12 @@ def test_a_failure_after_the_check_is_the_fallback_and_stops_no_later_fit(monkey
     TabPOINTModel._require_flash_attention("cuda")  # the next fold, the refit, the next task: not stopped
 
 
-@pytest.mark.parametrize(("num_gpus", "cuda", "runs"), [(None, True, True), (None, False, False), (0, True, False), (1, True, True)])
+@pytest.mark.parametrize(
+    ("num_gpus", "cuda", "runs"), [(None, True, True), (None, False, False), (0, True, False), (1, True, True)]
+)
 def test_the_warm_up_takes_an_unknown_gpu_count_as_a_gpu_if_cuda_is_there(monkeypatch, num_gpus, cuda, runs):
     import tabpoint
+
     from tabarena.models import warmup
 
     calls = []
