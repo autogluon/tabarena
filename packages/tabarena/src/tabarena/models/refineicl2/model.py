@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from typing import ClassVar
 
+import numpy as np
 from autogluon.core.models import AbstractModel
 
 
@@ -35,8 +36,7 @@ class RefineICLModel(AbstractModel):
         "refit_folds": True,
         "vary_seed_across_folds": False,
     }
-    warmup_modules: ClassVar[tuple[str, ...]] = ("refineicl.arena", "refineicl._sdm", "safetensors.torch")
-    warmup_torch_device = True
+    warmup_modules: ClassVar[tuple[str, ...]] = ("torch", "refineicl.arena", "refineicl._sdm", "safetensors.torch")
     hub_weights = (
         {
             "repo": "inclusionAI/LingSante-Pulse-RefineICL-2",
@@ -54,41 +54,32 @@ class RefineICLModel(AbstractModel):
     def _more_tags(self) -> dict:
         return {"can_refit_full": True}
 
-    def _fit(self, X, y, *, num_cpus=1, num_gpus=0, time_limit=None, **kwargs):
+    def _fit(self, X, y, *, num_gpus=0, time_limit=None, **kwargs):
         """Fit the context on this fold. The frozen model has no validation or tuning step."""
         start = time.monotonic()
-        import torch
         from refineicl import RefineICLClassifier, RefineICLRegressor
         from refineicl.arena import checkpoint
-        from refineicl.model._time import budget
-        from threadpoolctl import threadpool_limits
+        from refineicl.model._time import budget, end_time
 
         regression = self.problem_type == "regression"
-        estimator = RefineICLRegressor if regression else RefineICLClassifier
-        self._threads = max(1, int(num_cpus or 1))
-        self._devices = [0] if num_gpus else []
-        deadline = start + time_limit if time_limit is not None else None
-        with budget(deadline), threadpool_limits(limits=self._threads), torch.random.fork_rng(devices=self._devices):
-            self.model = estimator(
+        estimator_cls = RefineICLRegressor if regression else RefineICLClassifier
+        deadline = end_time(start, time_limit)
+        with budget(deadline):
+            self.model = estimator_cls(
                 thinking=False,
                 model_dir=checkpoint(regression),
                 device="cuda:0" if num_gpus else "cpu",
                 random_state=int(self.random_seed or 0),
-            ).fit(self.preprocess(X, y=y), y)
+            ).fit(self.preprocess(X), y)
 
     def _predict_proba(self, X, **kwargs):
-        import torch
-        from threadpoolctl import threadpool_limits
-
         X = self.preprocess(X, **kwargs)
-        # Match the native decoder's block size so a single row uses the same matmul as a batch.
-        size = len(X)
-        width = 128 if self.problem_type == "regression" else 4096
-        if self._devices and (pad := -size % width):
-            import pandas as pd
-
-            X = pd.concat([X, X.iloc[[-1] * pad]], ignore_index=True)
-        with threadpool_limits(limits=self._threads), torch.random.fork_rng(devices=self._devices):
-            if self.problem_type == "regression":
-                return self.model.predict(X)[:size]
-            return self._convert_proba_to_unified_form(self.model.predict_proba(X)[:size])
+        if self.problem_type == "regression":
+            return self.model.predict(X)
+        proba = self.model.predict_proba(X)
+        if proba.shape[1] < self.num_classes:
+            # The library returns one column per class seen in this fit's training rows.
+            full = np.zeros((len(proba), self.num_classes), dtype=proba.dtype)
+            full[:, self.model.classes_.astype(int)] = proba
+            proba = full
+        return self._convert_proba_to_unified_form(proba)
