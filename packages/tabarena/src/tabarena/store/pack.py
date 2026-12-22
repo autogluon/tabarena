@@ -42,6 +42,7 @@ RECORD_COLUMNS = (
     "fold",
     "seed_replicate",
     "attempt",
+    "fallback",
     "status",
     "governs",
     "exit_cause",

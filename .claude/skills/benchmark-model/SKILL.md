@@ -504,6 +504,14 @@ on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in 
 rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
 cell cap, a context size), so it leaves every table below that shape as it was.
 
+A run of a method that ran before (a rerun, a study on the same datasets, a tuning run, a new version) starts
+each dataset at the step its earlier run needed there: `tabflow plan --arena ... --results <result store>` reads
+the governing records and carries the step by what it does, so a version whose ladder changed lands on the same
+reduction or refuses until a person picks the start. A plan with nothing to read says why with `--no-results`.
+Ask the maintainer before starting a dataset lower than its carried step (the version is faster) and pass the
+answer as `--start-step METHOD:DATASET:STEP --start-reason "<why>"`. The batch keeps each carried or picked step
+with its evidence (`WorkBatch.fallbacks`), and `tabflow plan` prints them; report them with the launch.
+
 The steps write down what a practitioner does by hand when a model does not fit a table: try the same model
 with less and less compute until it fits, and change as little as possible on the way. A model that fits every
 table needs no steps, and a model with many steps is one that is hard to run, which is worth knowing. The

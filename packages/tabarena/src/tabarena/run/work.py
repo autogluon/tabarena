@@ -119,6 +119,9 @@ class WorkBatch:
     code_sha: str
     uncertified: dict[str, str] = dataclasses.field(default_factory=dict)
     """Per method that was planned without a certificate that holds: the reason given for planning it anyway."""
+    fallbacks: dict[str, dict[str, dict]] = dataclasses.field(default_factory=dict)
+    """Per method and dataset whose items start at a fallback step other than 0, or at 0 by a person's call: the
+    step and why (:mod:`tabarena.run.fallback_carry`), so a run states which fallback steps it planned."""
 
     def __post_init__(self) -> None:
         """Items are a tuple, and no item is named twice."""
@@ -136,6 +139,7 @@ class WorkBatch:
             "lock_hash": self.lock_hash,
             "code_sha": self.code_sha,
             "uncertified": self.uncertified,
+            "fallbacks": self.fallbacks,
         }
         lines = [json.dumps(header), *(json.dumps(item.to_dict(), sort_keys=True) for item in self.items)]
         Path(path).parent.mkdir(parents=True, exist_ok=True)

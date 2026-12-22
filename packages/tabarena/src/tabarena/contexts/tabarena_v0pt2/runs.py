@@ -205,6 +205,7 @@ class RunSettings:
             lock_hash=first.lock_hash,
             code_sha=first.code_sha,
             uncertified={method: why for batch in batches for method, why in batch.uncertified.items()},
+            fallbacks={method: by for batch in batches for method, by in batch.fallbacks.items()},
         )
 
     def dataset_names(self, context: TabArenaV0pt2Context) -> list[str]:
