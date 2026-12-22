@@ -29,11 +29,10 @@ from tabarena.models.prismboost.model import PrismBoostModel
 from tabarena.utils.config_utils import ConfigGenerator
 
 _SEARCH_SPACE = {
-    # Cap on boosting rounds. Early stopping on the harness's validation split picks the count
-    # actually used, so this searches the headroom rather than the number of rounds itself. The
-    # ceiling matches the default cap, which is bounded by the library having no wall-clock
-    # budget (see `model.py`).
-    "n_estimators": Int(200, 2000),
+    # ``n_estimators`` is not searched: every config keeps the wrapper's default cap of 10,000.
+    # Early stopping on the harness's validation split picks the rounds actually used and
+    # ``time_limit`` bounds the work (see `model.py`). A searched ceiling of 2,000 stopped 56% of
+    # the configs with a learning rate below 0.025 at the cap on TabArena-Lite.
     "learning_rate": Real(0.01, 0.5, log=True),
     "max_depth": Int(2, 14),
     "min_samples_leaf": Int(2, 50),

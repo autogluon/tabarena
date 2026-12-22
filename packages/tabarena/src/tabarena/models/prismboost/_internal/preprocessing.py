@@ -126,7 +126,14 @@ class PrismBoostPreprocessor:
         if categorical:
             X = X.copy()
             for col in categorical:
-                levels = X[col].astype("string")
+                column = X[col]
+                if column.dtype.name == "category":
+                    # Name each level from the category list. AutoGluon's categoricals can hold
+                    # integer categories, and pandas writes those as "2.0" when the column has a
+                    # missing value and as "2" when it has none, so a training fold with missing
+                    # values and a test fold without would never share a level.
+                    column = column.cat.rename_categories([str(level) for level in column.cat.categories])
+                levels = column.astype("string")
                 X[col] = levels.fillna(_MISSING_LEVEL).replace(
                     dict.fromkeys(_NA_STRINGS, _MISSING_LEVEL),
                 )
