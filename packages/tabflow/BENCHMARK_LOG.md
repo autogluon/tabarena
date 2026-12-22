@@ -39,7 +39,8 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 - **Model(s):** EpICL-Kumo (0, default only), autogluon/tabarena#782, a subset submission agreed by the steering group:
   regression tasks with at most 10,000 training rows (exact conditioning is O(n^3) in the training rows). Hosted as
   suite `tabarena-2026-12-22` (`epicl_method_metadata`, method `EpICL-Kumo`) and `beyondarena-2026-12-22`
-  (`beyond_epicl_kumo_metadata`, method `TA-EpICL-Kumo`), not verified.
+  (`beyond_epicl_kumo_metadata`, method `TA-EpICL-Kumo`), verified. Both were first uploaded unverified; their
+  `metadata.yaml` was re-uploaded the same day with `verified: true` (the old files are under `cache/_backup/`).
 - **Git SHA:** `596fbf80` (local merge of the PR head `67fd99df` and main `b575c148`) plus the review fixes, committed
   afterwards as `c2275c2f` (rename to EpICL-Kumo, `epicl==0.1.0`, weights PotoSacho/epicl at commit `55c16395`, the
   fitted model's training copies dropped from the pickle). torch 2.14.1 from PyPI; venv
