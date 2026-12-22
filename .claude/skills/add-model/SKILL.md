@@ -105,7 +105,14 @@ A new method has to compete with the established tuned baselines (gradient-boost
 forests, MLPs); one at the level of the default RandomForest or below is closed as a rule
 (autogluon/tabarena#616, #736). A model that builds on an entrant already on the leaderboard (a
 fine-tune of its checkpoint, a new head or readout on its backbone, a fixed configuration of it) also
-has to improve on that entrant (#735); note such a parent in the plan. A method accepted at a
+has to improve on that entrant (#735); note such a parent in the plan. A second entry built on the
+same base model as another entry, from the same submission or an earlier one (a "Fast", "Light" or
+"Mini" variant), needs an architecture of its own, for example a smaller network with fewer
+parameters, or a maintainer's sign-off. A variant that differs only in its inference settings (fewer
+ensemble members, a smaller context) or in a light extra training of the same weights is a
+configuration of that model, not an entry (Causilo 1.5 Light in #754, EXAONE-Tabular-1.5-Fast in
+#798). A different file hash or name proves nothing: load both checkpoints and compare them (Step 7,
+lens B of the review). A method accepted at a
 peer-reviewed venue is welcome either way. Maintainers can make exceptions case by case, and the
 call is theirs, so do not decide it for them. Step 9 checks the results against the bar.
 
@@ -291,6 +298,8 @@ The AutoGluon wrapper class. Use the template in `references/model_patterns.md` 
 - Keep optional third-party imports (the wrapped library itself) inside `_fit` / per-method scope so importing this module never requires the optional dep at top-level
 - Decide the model's untimed **warm-up** (Step 3g) while you have the library docs in hand
 - **Foundation model with Hugging Face weights: always pin `revision=`** on every `hf_hub_download` / `snapshot_download` call the wrapper or its `prefetch_weights` makes, and pass the pinned file to the library where it takes a path; never resolve against the repo's moving default branch. See "Foundation-model weights: always pin the HF checkpoint revision" in `references/model_patterns.md` for how to resolve the commit.
+- **Declare the same repository and commit for TabArena-v0.2**: `hub_weights = ({"repo": ..., "commit": ..., "files": (...)},)` on the model class, from the wrapper's own constants. A v0.2 run fetches the declared commit in `prepare` and runs its items with the Hub offline, and certify's `pinned_files` gate fails a Hub file the class does not declare (`tabarena/method/weights.py`; TabICL is the reference).
+- **A pretrained model has a contamination tier in certify for TabArena-v0.2**: `tabflow certify --store <run store> --method <Method> --tier contamination --release <name@version>` probes the tasks of the release with numeric and categorical features only (`--datasets` names some of them), here or with `--backend skypilot` on a machine with a GPU. It is the release-wide form of `tabarena.tools.audit_contamination`. The arena does not require the tier yet, so run it when the maintainer asks for it or when the model reports training on public tables.
 
 ### 3c. `packages/tabarena/src/tabarena/models/{ModelKey}/hpo.py`
 
@@ -585,7 +594,17 @@ If you skip this, the model falls through to `Other` (❓) on the leaderboard. T
 These pieces pick up the new model automatically once Step 3 lands — do not edit them by hand:
 
 - `packages/tabarena/src/tabarena/models/_registry.py` — `discover_models()` walks `tabarena/models/*/info.py` and collects every `ModelInfo` found. As long as `info.py` exports a top-level `ModelInfo` instance, the model joins `MODEL_REGISTRY`.
-- `packages/tabarena/src/tabarena/benchmark/exec_models/registry.py` — auto-derives `tabarena_model_registry` from `get_model_registry()`, so the new class becomes available through the AG registry on the next import.
+- `packages/tabarena/src/tabarena/legacy/benchmark/exec_models/registry.py` — auto-derives `tabarena_model_registry` from `get_model_registry()`, so the new class becomes available through the AG registry on the next import.
+
+## Step 5b: Freeze the settings history
+
+A method's settings are kept per version in the model folder's `frozen.json` (`models/<key>/frozen.json`, one file for every method the folder registers, by name): the pipeline elements, the limits, the weights and the default config. A new model gets its first entry:
+
+```bash
+python -P -m tabarena.method.history freeze <Model> --note "First version."
+```
+
+Commit the file. Later, a change to what the model declares (a preprocessing step, a limit, a checkpoint, the default config, the search space) is a new version: run the same command with a note that says what changed. `tests/tabarena/method/test_history.py` fails while the declaration differs from the last entry, and old entries are never edited. The history does not see code, so a change in the wrapper or a new pin of the package that changes results is frozen by hand: `python -P -m tabarena.method.history freeze <Model> --code-change --note "what changed"`.
 
 ## Step 6: Lint
 

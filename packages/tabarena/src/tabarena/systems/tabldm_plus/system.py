@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pandas as pd
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 
 if TYPE_CHECKING:
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,16 @@ class TabLDMPlusSystemModel(ExternalSystemModel):
     License: Apache-2.0 (Copyright Xiaomi Corporation)
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoints from (``tabarena.method.weights``). Every read
+    #: names the commit, so no branch name is claimed.
+    hub_weights = (
+        {
+            "repo": _HF_REPO,
+            "commit": _HF_REVISION,
+            "files": (_CLASSIFIER_CHECKPOINT, _REGRESSOR_CHECKPOINT),
+            "refs": (),
+        },
+    )
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabldm",)
     warmup_torch_device: ClassVar[bool] = True
 

@@ -13,6 +13,9 @@ from typing import ClassVar
 
 import pandas as pd
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
+from autogluon.tabular.models.tabm.tabm_model import TabMModel as _AutoGluonTabMModel
+
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 from ._internal.tabm_utils import get_tabm_auto_batch_size
 
@@ -29,6 +32,19 @@ class TabMModel(AbstractTorchModel):
     Codebase: https://github.com/yandex-research/tabm
     License: Apache-2.0
     """
+
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset. Every step fits the folds one after the other, so one fold at a time holds the card. Step 1
+    #: changes nothing else; then the 20,000 columns of the highest F-score and a stratified sample of at most 250,000 rows and
+    #: 100M cells, then 5,000 columns, 100,000 rows and 40M cells. On the 96 GB card the fit ran out of memory on
+    #: cooking_time_1m (1M x 205), ieee_fraud_detection (447,995 x 443), maps_router_eta_1m (1M x 997),
+    #: numerai_v5_2_1m and papyrus_bioactivity, and of host memory on gse40279_methylation_age (506 x 473,035).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        SEQUENTIAL_FOLDS,
+        {MAX_COLS: 20_000, **row_cap(250_000, 100_000_000)},
+        {MAX_COLS: 5_000, **row_cap(100_000, 40_000_000)},
+    )
 
     ag_key = "TA-TABM"
     warmup_modules: ClassVar[tuple[str, ...]] = ("tabarena.models.tabm._internal._tabm_internal",)
@@ -138,9 +154,7 @@ class TabMModel(AbstractTorchModel):
 
         if is_train:
             self._bool_to_cat = bool_to_cat
-            self._features_bool = self._feature_metadata.get_features(
-                required_special_types=["bool"],
-            )
+            self._features_bool = self._feature_metadata.get_features(required_special_types=["bool"])
         if self._bool_to_cat and self._features_bool:
             # FIXME: Use CategoryFeatureGenerator? Or tell the model which is category
             X = X.copy(deep=True)
@@ -177,9 +191,9 @@ class TabMModel(AbstractTorchModel):
     ) -> int:
         """Heuristic estimate of the peak tensor footprint of a TabM fit.
 
-        Covers parameters + optimizer state + forward/backward activations. On GPU fits
-        these tensors live in VRAM, so benchmark runs pair this estimate with a VRAM-sized
-        memory budget (``fake_memory_for_estimates``) to cap parallel bagging folds by VRAM.
+        Covers parameters + optimizer state + forward/backward activations, plus a 5 GB margin: the host memory of
+        a CPU fit, which holds these tensors in RAM. A GPU fit holds them on the card, which
+        :meth:`_estimate_gpu_memory_usage_static` counts.
         """
         if num_classes is None:
             num_classes = 1
@@ -205,6 +219,20 @@ class TabMModel(AbstractTorchModel):
             n_classes=num_classes,
             n_samples=len(X),
         )
+
+    @classmethod
+    def _estimate_gpu_memory_usage_static(
+        cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs
+    ) -> int:
+        """AutoGluon's estimate of the peak VRAM of a TabM fit and its prediction.
+
+        AutoGluon's fold scheduler reads it to put no more folds of a bag on one card than fit there; without a GPU
+        estimate every fold lands on the same card. It is calibrated on TabArena and BeyondArena tasks without an
+        underestimate. On split1's numerai_v5_2_1m (800,000 rows a fold, 2,377 columns) it comes to about 96 GB a
+        fold against a measured peak of 66 GB, and on maps_router_eta_1m (997 columns) to about 54 GB against 53 GB,
+        so both fit one fold at a time on the 96 GB card, where the host estimate had put two and three.
+        """
+        return _AutoGluonTabMModel._estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
 
     def _validate_fit_memory_usage(self, mem_error_threshold: float = 0.98, **kwargs):
         # Given the good mem estimates with overhead, we set the threshold to 1.

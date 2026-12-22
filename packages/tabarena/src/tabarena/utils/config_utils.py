@@ -7,7 +7,7 @@ configurations — a fixed list of ``manual_configs`` plus ``N`` randomly sample
 * :class:`CustomAGConfigGenerator` — delegates sampling to a ``search_space_func``.
 
 Its ``generate_all_*_experiments`` methods turn those configs into ready-to-run
-:class:`~tabarena.benchmark.experiment.experiment_constructor.Experiment` objects of a given
+:class:`~tabarena.legacy.benchmark.experiment.experiment_constructor.Experiment` objects of a given
 flavour, which differ only in how the model is validated:
 
 * **bag** — :class:`~...AGModelBagExperiment`: cross-validated bagging (the TabArena default).
@@ -29,21 +29,21 @@ from typing import TYPE_CHECKING, Literal
 
 from autogluon.core.searcher.local_random_searcher import LocalRandomSearcher
 
-from tabarena.benchmark.experiment import (
-    AGModelBagExperiment,
-    AGModelExperiment,
-    AGModelOuterExperiment,
-    ExternalSystemExperiment,
-)
-from tabarena.benchmark.validation_protocol import DEFAULT_SEED_BLOCK_SIZE
-
+# The experiment classes are imported where an experiment is built, so reading a search space
+# (the config list of a model) loads no module of the legacy run path.
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from autogluon.core.models import AbstractModel
 
-    from tabarena.benchmark.exec_models.external import ExternalSystemModel
-    from tabarena.benchmark.validation_protocol import ValidationProtocol
+    from tabarena.legacy.benchmark.exec_models.external import ExternalSystemModel
+    from tabarena.legacy.benchmark.experiment import (
+        AGModelBagExperiment,
+        AGModelExperiment,
+        AGModelOuterExperiment,
+        ExternalSystemExperiment,
+    )
+    from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
 
 AddSeed = Literal["static", "fold-wise", "fold-config-wise", "config-wise"]
 
@@ -335,7 +335,7 @@ class SystemConfigGenerator(ConfigGenerator):
     """Pick which configurations of your system to benchmark.
 
     The system counterpart of :class:`ConfigGenerator`: give it your
-    :class:`~tabarena.benchmark.exec_models.external.ExternalSystemModel` subclass and a display
+    :class:`~tabarena.legacy.benchmark.exec_models.external.ExternalSystemModel` subclass and a display
     ``name``, plus the configurations to run — ``manual_configs`` for fixed configs and/or a
     ``search_space`` to sample from. Each configuration becomes the keyword arguments your system is
     created with.
@@ -474,7 +474,7 @@ def _apply_seed_to_bag_configs(
       ``num_bag_sets * num_bag_folds`` so different configs explore disjoint seed ranges. The block
       is sized from ``validation_protocol`` when one is known at generation time; the official
       bundles leave the protocol to the arena context, which stamps it later, so their block is the
-      fixed :data:`~tabarena.benchmark.validation_protocol.DEFAULT_SEED_BLOCK_SIZE` (8, the TabArena
+      fixed :data:`~tabarena.legacy.benchmark.validation_protocol.DEFAULT_SEED_BLOCK_SIZE` (8, the TabArena
       protocol's children, and what every official run used). A tiny-data regime with more children
       than the block overlaps neighbouring configs' seed ranges; this is kept deliberately so the
       seeds of official configs never move.
@@ -496,6 +496,8 @@ def _apply_seed_to_bag_configs(
         if validation_protocol is not None:
             seed_block = validation_protocol.num_bag_folds * validation_protocol.num_bag_sets
         else:
+            from tabarena.legacy.benchmark.validation_protocol import DEFAULT_SEED_BLOCK_SIZE
+
             seed_block = DEFAULT_SEED_BLOCK_SIZE
         offset_between_configs = seed_block if vary_seed_across_folds else 1
         return [
@@ -541,6 +543,8 @@ def generate_bag_experiments(
         configs = [add_fold_fitting_strategy(config, fold_fitting_strategy=fold_fitting_strategy) for config in configs]
     if validation_protocol is not None:
         kwargs["validation_protocol"] = validation_protocol
+
+    from tabarena.legacy.benchmark.experiment import AGModelBagExperiment
 
     def build_experiment(name: str, config: dict) -> AGModelBagExperiment:
         return AGModelBagExperiment(
@@ -589,6 +593,8 @@ def generate_holdout_experiments(
     """
     extra_model_hyperparameters = extra_model_hyperparameters or {}
 
+    from tabarena.legacy.benchmark.experiment import AGModelExperiment
+
     def build_experiment(name: str, config: dict) -> AGModelExperiment:
         overlapping = set(extra_model_hyperparameters).intersection(config)
         assert not overlapping, f"extra_model_hyperparameters overlap with model hyperparameters: {overlapping}"
@@ -633,6 +639,8 @@ def generate_outer_experiments(
     """
     extra_model_hyperparameters = extra_model_hyperparameters or {}
 
+    from tabarena.legacy.benchmark.experiment import AGModelOuterExperiment
+
     def build_experiment(name: str, config: dict) -> AGModelOuterExperiment:
         model_hyperparameters = {k: v for k, v in config.items() if k not in ("ag_args", "ag_args_ensemble")}
         overlapping = set(extra_model_hyperparameters).intersection(model_hyperparameters)
@@ -676,6 +684,7 @@ def generate_system_experiments(
     experiment ``{name_root}{name_suffix}`` (``name_root`` is the generator's ``name``).
     ``method_kwargs`` are extra system arguments shared across configs.
     """
+    from tabarena.legacy.benchmark.experiment import ExternalSystemExperiment
 
     def build_experiment(name: str, config: dict) -> ExternalSystemExperiment:
         system_hyperparameters = {k: v for k, v in config.items() if k not in ("ag_args", "ag_args_ensemble")}

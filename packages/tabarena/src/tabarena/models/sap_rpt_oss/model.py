@@ -12,11 +12,18 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The checkpoint TabArena runs, at the commit that holds it. Bump deliberately, with a note on what changed.
+_HF_REPO = "SAP/sap-rpt-1-oss"
+_HF_CHECKPOINT = "2025-11-04_sap-rpt-one-oss.pt"
+_HF_REVISION = "bc2c99cc541eeac9d1e10ae79da192d38b9fb27b"
+
 
 # FIXME: model is for some reason super slow for 200 features and 50k samples (363616)
 class SAPRPTOSSModel(AbstractTorchModel):
     """ConTextTab Model: https://github.com/SAP-samples/sap-rpt-1-oss."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _HF_REPO, "commit": _HF_REVISION, "files": (_HF_CHECKPOINT,)},)
     ag_key = "SAP-RPT-OSS"
     warmup_modules: ClassVar[tuple[str, ...]] = ("sap_rpt_oss", "huggingface_hub")
     ag_name = "SAP-RPT-OSS"
@@ -122,8 +129,4 @@ def prefetch_weights() -> None:
     # Hardcoded to the checkpoint we use in TabArena. Commit pinned so it never
     # silently changes if the repo's default branch moves; bump deliberately
     # (with a note on what changed) when picking up a newer checkpoint.
-    hf_hub_download(
-        repo_id="SAP/sap-rpt-1-oss",
-        filename="2025-11-04_sap-rpt-one-oss.pt",
-        revision="bc2c99cc541eeac9d1e10ae79da192d38b9fb27b",
-    )
+    hf_hub_download(repo_id=_HF_REPO, filename=_HF_CHECKPOINT, revision=_HF_REVISION)

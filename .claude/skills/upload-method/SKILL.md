@@ -30,7 +30,7 @@ by default**, and makes the small deterministic code edits along the way.
    - The model's `info.py` `MethodMetadata` — fill in the manual upload fields, fix any
      raw-data mismatches the inspect diff surfaces.
    - The arena collection registration in `methods.py` so the method appears in the benchmark.
-   - The run's entry in `packages/tabflow_slurm/BENCHMARK_LOG.md`, if the launch stage never wrote one.
+   - The run's entry in `packages/tabflow/BENCHMARK_LOG.md`, if the launch stage never wrote one.
 4. **Disk cleanup** once r2 is verified: the run's raw results, the cache copies made for the upload,
    its setup and log directories, the pinned worktrees and venv, and the SkyPilot bucket data (Step 8).
 5. **A fallback command sheet** only for steps the environment can't run.
@@ -239,6 +239,13 @@ Notes:
   environment (export them or use a `.env`) — never as CLI flags (they'd leak into shell history /
   the process table). The dry-run prints how to obtain them if unset
   (`MethodMetadata.r2_credentials_help()`).
+- An upload never replaces a hosted object silently. The real upload checks every key before its first
+  write and, when the bucket holds one with other bytes, uploads nothing and lists the keys
+  (`ArtifactExistsError`). A first upload of a new suite never hits this. For a re-upload under an existing
+  suite, show the maintainer the listed keys and pass `--overwrite` only after they confirmed: each object
+  is then copied to `cache/_backup/<UTC stamp>/artifacts/<suite>/methods/<Method>/...` inside the bucket
+  before it is replaced. A dry run with the R2 variables set lists what would be replaced. Name the backup
+  folder in the run's `BENCHMARK_LOG.md` entry.
 - Several methods can process in parallel, but run their real uploads one after another: each upload rewrites
   `results_checksums.json`.
 - Run the process and upload chain as a background shell task that writes a progress file, and watch that file with
@@ -249,8 +256,9 @@ Notes:
   copies, so upload only the metadata: read the hosted file (`get_object` on
   `cache/artifacts/<suite>/methods/<Method>/metadata.yaml`), compare it with the committed metadata's
   `_to_yaml_dict()` (only the intended fields may differ; an older file may also lack fields the current schema
-  writes), then call `method_metadata.method_uploader().upload_metadata()`, plus `method_metadata.to_yaml()` when a
-  local cached copy exists. The results tables do not change, so `results_checksums.json` does not either. Mention
+  writes), then call `method_metadata.method_uploader(overwrite=True).upload_metadata()`, plus
+  `method_metadata.to_yaml()` when a local cached copy exists. The uploader copies the hosted file to
+  `cache/_backup/<UTC stamp>/...` before it replaces it, and refuses the write without `overwrite=True`. The results tables do not change, so `results_checksums.json` does not either. Mention
   the change in the run's `BENCHMARK_LOG.md` entry.
 
 ## Step 5: Register in the arena collection (Claude does now)
@@ -279,12 +287,12 @@ won't load for others until uploaded.
 
 ## Step 6: Record the run in the benchmark log (Claude does now)
 
-`packages/tabflow_slurm/BENCHMARK_LOG.md` is the committed record of every cluster run (the
+`packages/tabflow/BENCHMARK_LOG.md` is the committed record of every cluster run (the
 `tmp_scripts/run_<model>.py` that launched it is gitignored, so this log is the only surviving copy of
 the setup). The `benchmark-model` skill merely *offers* to write the entry at launch time, before any
 results exist, so in practice runs reach upload unlogged. Check here, where the run is finished:
 
-1. `grep -n "^## " packages/tabflow_slurm/BENCHMARK_LOG.md | head` — if the run's `benchmark_name`
+1. `grep -n "^## " packages/tabflow/BENCHMARK_LOG.md | head` — if the run's `benchmark_name`
    is already there, nothing to do.
 2. Otherwise add an entry at the **top** of the log (append-only, newest-first), following the
    template in the file's "Conventions" section: `## YYYY-MM-DD — <benchmark_name>`, then

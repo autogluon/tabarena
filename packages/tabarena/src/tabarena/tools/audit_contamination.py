@@ -570,8 +570,8 @@ def _resolve_split_indices(task, splits: Sequence[int] | str) -> list[tuple[int,
 
 
 def _tabarena_task(dataset: str):
-    from tabarena.benchmark.task.spec import task_spec_from_task_id_str
     from tabarena.contexts import TabArenaContext
+    from tabarena.legacy.benchmark.task.spec import task_spec_from_task_id_str
 
     meta = TabArenaContext().task_metadata
     rows = meta[(meta["dataset"] == dataset) | (meta["tabarena_task_name"] == dataset)]
@@ -605,7 +605,7 @@ def _user_task(frame: pd.DataFrame, *, target: str, name: str, problem_type: str
     """An in-memory task over ``frame`` with a 3 x 3 repeated (stratified) k-fold split."""
     from sklearn.model_selection import RepeatedKFold, RepeatedStratifiedKFold
 
-    from tabarena.benchmark.task.user_task import UserTask, from_sklearn_splits_to_user_task_splits
+    from tabarena.legacy.benchmark.task.user_task import UserTask, from_sklearn_splits_to_user_task_splits
 
     frame = frame.reset_index(drop=True)
     # The task metadata rejects object columns; strings (the target included) become categories.

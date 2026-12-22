@@ -24,8 +24,9 @@ class MethodUploaderR2(MethodUploader):
         r2_access_key_id: str,
         r2_secret_access_key: str,
         r2_prefix: str = "cache",
+        overwrite: bool = False,
     ):
-        super().__init__(method_metadata, bucket=r2_bucket, prefix=r2_prefix)
+        super().__init__(method_metadata, bucket=r2_bucket, prefix=r2_prefix, overwrite=overwrite)
         self.r2_account_id = r2_account_id
         self.r2_access_key_id = r2_access_key_id
         self.r2_secret_access_key = r2_secret_access_key

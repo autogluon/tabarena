@@ -27,7 +27,7 @@ from tabarena.models._method_metadata import (
 if TYPE_CHECKING:
     import pandas as pd
 
-    from tabarena.end_to_end.method_results import MethodResults
+    from tabarena.legacy.end_to_end.method_results import MethodResults
     from tabarena.repository.evaluation_repository import EvaluationRepository
 
 # Results filename by method_type, mirroring MethodMetadata.load_results' dispatch, so a

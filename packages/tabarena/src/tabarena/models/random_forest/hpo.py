@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from autogluon.tabular.models import RFModel
-
+from tabarena.models.random_forest.model import RFModel
 from tabarena.models.utils import convert_numpy_dtypes
 from tabarena.utils.config_utils import CustomAGConfigGenerator
 
@@ -24,6 +23,7 @@ def generate_configs_rf(num_random_configs=200):
                 "n_estimators",
                 [50],
             ),  # 50 is decent, could go a bit higher for small gains
+            Categorical("classification_criterion", ["gini", "entropy"]),  # classification only (issue #203)
             Float("min_impurity_decrease", (1e-5, 1e-3), log=True),
         ],
         seed=1234,
@@ -44,7 +44,9 @@ def generate_configs_rf(num_random_configs=200):
 gen_randomforest = CustomAGConfigGenerator(
     model_cls=RFModel,
     search_space_func=generate_configs_rf,
-    manual_configs=[{"ag_args_ensemble": {"use_child_oof": False}}],
+    # entropy is the default on classification: better than gini on 77 of 106 TabArena-v0.2 tasks for RandomForest
+    # and 62 of 106 for ExtraTrees (first split, issue #203)
+    manual_configs=[{"classification_criterion": "entropy", "ag_args_ensemble": {"use_child_oof": False}}],
 )
 
 

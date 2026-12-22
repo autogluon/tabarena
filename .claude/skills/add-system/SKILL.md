@@ -38,13 +38,14 @@ Systems stay **out** of the AutoGluon model registry on purpose: no `ag_key`, no
 
 ## Step 1: `system.py`
 
-Subclass `ExternalSystemModel` (`tabarena/benchmark/exec_models/external.py`) and implement `_fit_system`, `_predict` and `_predict_proba`. Read that class's docstring for the full argument contract; the parts that matter most:
+Subclass `ExternalSystemModel` (`tabarena/legacy/benchmark/exec_models/external.py`) and implement `_fit_system`, `_predict` and `_predict_proba`. Read that class's docstring for the full argument contract; the parts that matter most:
 
 - Everything the fit needs is **passed in**, never read off `self`: the raw frames, `target_name`, `problem_type`, `eval_metric`, `validation_metadata`, the compute budget (`num_cpus` / `num_gpus` / `memory_limit` / `time_limit`) and the per-split `random_state`.
 - `X` is yours to edit in place. There is no validation split; carve your own from `X`/`y` if the system wants one.
 - Predictions must be inductive. A system owns its pipeline on the training data only: a test row's prediction in `_predict` / `_predict_proba` may depend only on what `_fit_system` learned from `X` / `y` and on that row, so it does not change with the other test rows, their order or the batch size. No tuning, ensembling, refitting or adaptation on the test rows, no transforms fit on them, and no test rows that attend to each other; a library with a transductive mode runs in its inductive one. The README's "Inductive predictions only" block gives the reasons (autogluon/tabarena#720), and add-model's `references/model_patterns.md` ("The `_fit` contract", item 6) what to look for.
 - Add `__init__` arguments for the system's settings and forward `**kwargs` to `super().__init__`. Those arguments are what the config generator varies.
 - The compute and time budgets are **not** init knobs. They come per split from the runner, so every system is held to the same constraints.
+- A system must honour those budgets, not only accept them. Forward `time_limit` to the library as its fit budget, minus the time the wrapper spends before the call and with headroom for the steps after the library's last deadline check (a final refit, an ensemble or blend, saving). The search then stops inside the limit and keeps stopping early when the limit is cut, which is what lets us stop a system early and run it under several budgets (BeyondArena runs systems with 8 h, TabArena-v0.1 with 1 h). Pass `num_cpus` / `num_gpus` as the library's thread and device counts instead of `n_jobs=-1` or every visible GPU, forward `memory_limit` when the library has a setting for it, and forward `random_state` as its seed. When the library has no time or memory setting, ask the authors for one before the run; a gap that remains is named in the class docstring and the PR (Hyperbox, autogluon/tabarena#795, added `time_limit` to its library for this; it has no memory setting).
 - Add `cleanup` to free files and memory. Only delete a directory you created; an explicitly passed `path` belongs to the caller.
 
 Keep the library import inside `_fit_system` (or the method that needs it), never at module top level, so an install without the extra still imports.
@@ -178,7 +179,26 @@ Add the system's dependency to the `[project.optional-dependencies]` block in `p
 
 - Add the metadata to `tabarena_method_metadata_collection` in `contexts/tabarena/methods.py` once results exist (see the `upload-method` skill for processing and hosting them).
 - `pytest tests/tabarena/systems/ -q` — the registry test checks the new system is discovered and declares `method_class="system"`.
+- `python -P -m tabarena.method.history freeze <System> --note "First version."` writes the first entry of the system's settings history (`systems/<key>/frozen.json`); commit it. A later change to what the system declares is a new version with a note, and `tests/tabarena/method/test_history.py` fails until it is frozen; a change in its code or pin is frozen by hand with `--code-change --note`.
 - `ruff check` **and** `ruff format --check` on every touched file.
+- Read where the library checks its deadline (Step 1) and name the phases that run without a check, such as preprocessing, a single long boosting round or a final refit. A system that can overrun its limit by more than that headroom on a large table fails those items at the run's hard deadline.
+
+A system receives the group and time columns of a grouped task (`test.groups`, `test.time`) and the
+task's grouping context in `test.info.grouping_context`. It may read the rows of a row's own group
+only as that context allows (`none`: no other row; `all_rows`: the group's rows in the same call;
+`past_rows`: the group's rows up to the row's time), never rows of other groups, never the order of the
+rows in the call, and never the group names as a feature (a model may read the group as a hashed key through the `GroupKey` step of an entrant; add-model's `references/model_patterns.md`). Under `none` the frames a registered system
+gets have no group columns at all. Certify's fast tier checks this with the `respects_groups` gate
+(add-model's `references/model_patterns.md`, item 6, the paragraph on grouped tasks).
+
+The run hands every method its rows in a seeded random order, named by ids that carry no order
+(`tabarena/run/row_ids.py`), and maps what comes back to the row positions. A system therefore reads no
+time from the index or the row order. A system validates as it chooses. For that, a registered system gets
+`self.task_info` (every column role) and `self.fit_roles` (the role columns of the fit rows, a time that
+dates the label, units, entities and weights included) for the length of `_fit_system`. A system that
+would rather validate on the run's own inner folds sets `uses_run_folds = True` and then gets
+`self.fold_of`, one fold number per row of `X` on a task with groups, a time or entities. The AutoGluon
+system does, because AutoGluon's `groups` option makes one fold per group.
 
 For a hosted API, add the offline audit (Step 1b) to the verification and paste its request outline
 into the PR.

@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import logging
 import pkgutil
+from pathlib import Path
 
 from tabarena.models._registry import _raise_if_all_skipped, assert_autogluon_resolves
 from tabarena.systems._system_info import SystemInfo
@@ -11,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 
 _REGISTRY: dict[str, SystemInfo] | None = None
+_FOLDERS: dict[str, Path] = {}
+"""The folder of the package whose ``info.py`` registered each key."""
 
 
 def discover_systems() -> dict[str, SystemInfo]:
@@ -65,6 +68,8 @@ def discover_systems() -> dict[str, SystemInfo]:
                     f"(from tabarena.systems.{name}.info::{attr_name})",
                 )
             registry[key] = obj
+            if getattr(info_module, "__file__", None):  # a module built in memory has no folder
+                _FOLDERS[key] = Path(info_module.__file__).parent
 
     _raise_if_all_skipped("tabarena.systems", skipped, registry)
     _REGISTRY = registry
@@ -74,3 +79,9 @@ def discover_systems() -> dict[str, SystemInfo]:
 def get_system_registry() -> dict[str, SystemInfo]:
     """Return the cached `SYSTEM_REGISTRY`, building it on first call."""
     return discover_systems()
+
+
+def system_folder(key: str) -> Path | None:
+    """The folder of the package that registers the system ``key``; ``None`` for a key no package registers."""
+    get_system_registry()
+    return _FOLDERS.get(key)

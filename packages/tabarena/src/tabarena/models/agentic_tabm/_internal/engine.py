@@ -5,6 +5,9 @@ Follows ``_build_dataset``, ``train_and_eval`` and ``predict`` in ``bin/tabm/pip
 width) and the global RNGs seeded before the network is built and before each prediction. The preprocessing
 fits inside the call that transforms every part, so a prediction rebuilds the dataset with the new rows as the
 ``test`` part; it is seeded, so the training part comes out identical.
+
+Three of the package's inference modules compute a prediction from the rows predicted with it, which TabArena does
+not allow. ``INDUCTIVE`` names them, and ``variance_weighted`` and ``noise_averaged`` run in their place.
 """
 
 from __future__ import annotations
@@ -19,8 +22,20 @@ import numpy as np
 import pandas as pd
 import torch
 from bin.tabm import pipeline as tabm_pipeline
+from bin.tabm._util import adjust_gpu_memory_usage
 from bin.tabm.core import Dataset, compute_metrics_for_parts, logits_to_probs, seed_everything, to_torch
 from bin.tabm.hparams import resolve
+from bin.tabm.modules.inference_clf import (
+    inference as clf_inference,
+    tta_noise as clf_noise,
+)
+from bin.tabm.modules.inference_reg import inference as reg_inference
+
+#: Training rows the head variance of ``variance_weighted`` is scaled by.
+SCALE_ROWS = 8_192
+#: The inference modules that run in an inductive form, as (task is a regression, index): ``variance_weighted``
+#: for regression index 6, ``noise_averaged`` for regression index 4 and classification index 2.
+INDUCTIVE = {(True, 6): "variance_weighted", (True, 4): "noise_averaged", (False, 2): "noise_averaged"}
 
 
 @contextmanager
@@ -49,6 +64,103 @@ def bf16_forward(model: torch.nn.Module, device: torch.device):
         yield
     finally:
         model.__dict__.pop("forward", None)
+
+
+@adjust_gpu_memory_usage("eval_batch_size")
+def _forward(model, x_num, x_cat, rows: torch.Tensor, shift: torch.Tensor | None = None, *, eval_batch_size: int):
+    """The model's output for ``rows`` of a part, with ``shift`` added to the numerical columns of every row."""
+    outputs = []
+    for batch in rows.split(eval_batch_size):
+        x = None if x_num is None else x_num[batch]
+        if x is not None and shift is not None:
+            x = x + shift
+        outputs.append(model(x, None if x_cat is None else x_cat[batch]).detach().cpu())
+    return torch.cat(outputs).numpy()
+
+
+def _part_outputs(model, tensors, trial_params: dict, part: str, rows=None, shift=None) -> np.ndarray:
+    """``_forward`` on a part of the dataset, with the package's halving of the batch size on a full card."""
+    device = tensors.y[part].device
+    rows = torch.arange(tensors.y[part].shape[0], device=device) if rows is None else rows.to(device)
+    outputs, trial_params["eval_batch_size"] = _forward(
+        model,
+        None if tensors.x_num is None else tensors.x_num[part],
+        None if tensors.x_cat is None else tensors.x_cat[part],
+        rows,
+        shift,
+        eval_batch_size=int(trial_params["eval_batch_size"]),
+    )
+    return outputs
+
+
+def _noise(tensors, part: str, draws: int, sigma: float, seed: int) -> list[torch.Tensor]:
+    """``draws`` noise vectors over the numerical columns, the same for every row and every call."""
+    if tensors.x_num is None or sigma <= 0.0:
+        return []
+    x_num = tensors.x_num[part]
+    generator = torch.Generator().manual_seed(seed)
+    noise = torch.randn((draws, x_num.shape[1]), generator=generator) * sigma
+    return list(noise.to(device=x_num.device, dtype=x_num.dtype))
+
+
+def variance_weighted(scale_rows: np.ndarray):
+    """The package's regression inference 6 (``inference_reg/weighted_variance.py``) with its scale from training rows.
+
+    The module mixes the mean and the median of the heads of a row by the variance of the heads, relative to the
+    median variance over the rows predicted together, so a row's prediction changes with the other rows. Here the
+    median is taken over ``scale_rows`` of the training part, with the weights the model has at the call.
+    """
+    rows = torch.as_tensor(scale_rows, dtype=torch.long)
+
+    def inference(model, tensors, dataset, trial_params, _device, parts):
+        fitted = reg_inference._squeeze_output(_part_outputs(model, tensors, trial_params, "train", rows=rows))
+        scale = 0.0
+        if fitted.ndim == 2:
+            var = fitted.var(axis=1)
+            scale = float(np.median(var))
+            if not np.isfinite(scale) or scale <= 0:
+                scale = float(np.mean(var)) + 1e-8
+        predictions = {}
+        for part in parts:
+            heads = reg_inference._squeeze_output(_part_outputs(model, tensors, trial_params, part))
+            if heads.ndim == 2:
+                alpha = np.exp(-heads.var(axis=1) / (scale + 1e-12))
+                heads = alpha * heads.mean(axis=1) + (1.0 - alpha) * np.median(heads, axis=1)
+            predictions[part] = reg_inference._to_raw_target_scale(dataset, heads)
+        return predictions
+
+    return inference
+
+
+def noise_averaged(model, tensors, dataset, trial_params, _device, parts):
+    """The package's test-time noise (regression inference 4, classification inference 2) with one noise vector per
+    draw for all rows.
+
+    The modules average the model over copies of a row with Gaussian noise on its numerical columns, drawn per
+    batch from the global generator, so a row's noise depends on its place among the rows predicted together.
+    Here every row gets the same noise vectors, drawn from a generator of their own.
+    """
+    regression = dataset.task_type == "regression"
+    seed = int(trial_params.get("seed", 0)) + 7919
+    if regression:
+        draws = max(1, int(trial_params.get("tta_samples", 5))) - 1
+    else:
+        draws = int(trial_params.get("tta_n_aug", 4))
+    sigma = float(trial_params.get("tta_sigma", 0.05))
+    predictions = {}
+    for part in parts:
+        shifts = [None, *_noise(tensors, part, draws, sigma, seed)]  # the row as it is, then its noisy copies
+        outputs = [_part_outputs(model, tensors, trial_params, part, shift=shift) for shift in shifts]
+        if regression:
+            heads = reg_inference._mean_heads(np.mean(outputs, axis=0))
+            predictions[part] = reg_inference._to_raw_target_scale(dataset, heads)
+        else:
+            probs = [
+                clf_noise._logits_to_probs(clf_inference._aggregate_logits(output, dataset), dataset)
+                for output in outputs
+            ]
+            predictions[part] = clf_noise._probs_to_logits(np.mean(probs, axis=0), dataset)
+    return predictions
 
 
 class TrainingGuard:
@@ -210,6 +322,13 @@ class AgenticTabMImplementation:
     def _stage(self, key: str):
         return resolve(key, self.indices[key], self.task_type)
 
+    def _inference(self):
+        """The inference function of the config: the package's, or its inductive form."""
+        form = INDUCTIVE.get((self.task_type == "regression", self.indices["inference_idx"]))
+        if form == "variance_weighted":
+            return variance_weighted(self.scale_rows_)
+        return noise_averaged if form == "noise_averaged" else self._stage("inference_idx")
+
     def fit(self, X: pd.DataFrame, y: pd.Series, X_val: pd.DataFrame, y_val: pd.Series, time_limit: float | None):
         cat_cols = [col for col in X.columns if isinstance(X[col].dtype, pd.CategoricalDtype)]
         self.num_cols_ = [col for col in X.columns if col not in cat_cols]
@@ -220,6 +339,8 @@ class AgenticTabMImplementation:
         self.x_num_fit_ = None if x_num is None else {"train": x_num, "val": x_num_val}
         self.x_cat_fit_ = None if x_cat is None else {"train": x_cat, "val": x_cat_val}
         self.y_fit_ = {"train": self._labels(y), "val": self._labels(y_val)}
+        n_scale = min(len(X), SCALE_ROWS)
+        self.scale_rows_ = np.sort(np.random.default_rng(self.seed).choice(len(X), size=n_scale, replace=False))
 
         # The train modules score a test part once after training; the validation rows stand in for it.
         epoch_log = contextlib.nullcontext() if self.verbosity >= 3 else contextlib.redirect_stdout(io.StringIO())
@@ -231,7 +352,7 @@ class AgenticTabMImplementation:
             loss_fn = self._stage("loss_idx")
             optimizer_builder = self._stage("optimizer_idx")
             train_fn = self._stage("train_idx")
-            guard = TrainingGuard(self.model_, self._stage("inference_idx"), deadline, ("val",))
+            guard = TrainingGuard(self.model_, self._inference(), deadline, ("val",))
             patience = self.trial_params_["patience"]
             try:
                 train_fn(
@@ -263,9 +384,10 @@ class AgenticTabMImplementation:
         with torch_state(self.device_, self.n_threads):
             dataset, tensors = self._dataset(x_num, x_cat, y_test)
             seed_everything(self.seed)
-            with bf16_forward(self.model_, self.device_):
-                predictions = tabm_pipeline.predict(
-                    self.model_, dataset, tensors, self.trial_params_, self.indices, self.device_, parts=("test",)
+            self.model_.eval()
+            with bf16_forward(self.model_, self.device_), torch.no_grad():
+                predictions = self._inference()(
+                    self.model_, tensors, dataset, self.trial_params_, self.device_, ("test",)
                 )
         return np.asarray(predictions["test"])
 

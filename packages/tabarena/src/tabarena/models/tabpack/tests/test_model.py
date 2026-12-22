@@ -191,3 +191,15 @@ def test_pack_size_keeps_the_stacked_first_layer_below_int32_indexing():
     weights_per_model = 384 * 3000 * 32
     # Memory alone would allow all 64 models; 64 first layers would hold more than 2**31 weights.
     assert _max_pack_size(X, {}, memory_budget=1e15) == (2**31 - 1) // weights_per_model == 58
+
+
+def test_a_column_cap_that_drops_a_categorical_feature_fits_on_the_kept_columns(tmp_path):
+    X = _frame(400)
+    y = pd.Series((X["num"] > 0).astype(int))
+    X_val = _frame(100, seed=1)
+    y_val = pd.Series((X_val["num"] > 0).astype(int))
+    hps = {"n_models": 2, "max_epochs": 1, "max_total_categories": 30, "ag.keep_top_features": 1}
+    model = _fit(tmp_path, X, y, "binary", "roc_auc", X_val=X_val, y_val=y_val, hyperparameters=hps)
+
+    assert model._cat_features == [] and model._num_features == ["num"]
+    assert model.predict_proba(model.generator.transform(X.iloc[:5])).shape == (5,)

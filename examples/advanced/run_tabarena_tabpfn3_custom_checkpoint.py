@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.contexts import TabArenaContext
+from tabarena.legacy.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.models import TabPFN3Model
 from tabarena.utils.config_utils import ConfigGenerator
 

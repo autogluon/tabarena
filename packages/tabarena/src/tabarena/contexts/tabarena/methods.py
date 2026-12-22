@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tabarena.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.contexts.tabarena._tabarena_method_metadata_2025_06_12 import (
     methods_2025_06_12,
     methods_gpu_ablation,
@@ -37,6 +36,7 @@ from tabarena.contexts.tabarena._tabarena_method_metadata_misc import (
     gbm_aio_0808_metadata,
     # prep_gbm_v6_metadata,
 )
+from tabarena.legacy.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.models._method_metadata_collection import MethodMetadataCollection, declare_validation_protocol
 
 # Per-model `info.py` is the canonical source for each method's `MethodMetadata`; the collection
@@ -64,6 +64,7 @@ from tabarena.models.ebm.info import (
 from tabarena.models.exaone_tabular.info import (
     exaone_tabular_method_metadata,
     exaone_tabular_new_method_metadata,
+    exaone_tabular_v15_method_metadata,
 )
 from tabarena.models.extra_trees.info import extra_trees_new_method_metadata
 from tabarena.models.fastai.info import fastai_method_metadata
@@ -162,6 +163,7 @@ from tabarena.models.xrfm.info import xrfm_method_metadata as xrfm_metadata
 
 # Systems (whole pipelines rather than single models) have their own per-system `info.py`.
 from tabarena.systems.chakra_tab.info import chakra_tab_full_metadata, chakra_tab_medium_metadata
+from tabarena.systems.hyperbox.info import hyperbox_best_metadata, hyperbox_fast_metadata, hyperbox_standard_metadata
 from tabarena.systems.tabfm_plus.info import tabfm_plus_method_metadata
 from tabarena.systems.tabldm_plus.info import tabldm_plus_method_metadata
 from tabarena.systems.tabpfn_plus.info import tabpfn_4_plus_method_metadata
@@ -226,6 +228,9 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         ag_160_noncomm_4h_metadata,
         chakra_tab_full_metadata,
         chakra_tab_medium_metadata,
+        hyperbox_standard_metadata,
+        hyperbox_fast_metadata,
+        hyperbox_best_metadata,
         tabfm_plus_method_metadata,
         tabldm_plus_method_metadata,
         tabpfn_3_5_thinking_xhigh_metadata,
@@ -302,6 +307,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         tabsil_1_5_method_metadata,
         causilo15_method_metadata,
         firepfn_method_metadata,
+        exaone_tabular_v15_method_metadata,
     ],
 )
 

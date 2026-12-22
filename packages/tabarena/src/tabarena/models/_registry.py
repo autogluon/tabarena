@@ -5,6 +5,7 @@ import logging
 import pkgutil
 import sys
 from importlib.util import find_spec  # bound directly: the registry tests replace ``importlib``
+from pathlib import Path
 
 from tabarena.models._model_info import ModelInfo
 
@@ -12,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 
 _REGISTRY: dict[str, ModelInfo] | None = None
+_FOLDERS: dict[str, Path] = {}
+"""The folder of the package whose ``info.py`` registered each key."""
 
 
 def assert_autogluon_resolves() -> None:
@@ -114,6 +117,8 @@ def discover_models() -> dict[str, ModelInfo]:
                     f"(from tabarena.models.{name}.info::{attr_name})",
                 )
             registry[key] = obj
+            if getattr(info_module, "__file__", None):  # a module built in memory has no folder
+                _FOLDERS[key] = Path(info_module.__file__).parent
 
     _raise_if_all_skipped("tabarena.models", skipped, registry)
     _REGISTRY = registry
@@ -157,3 +162,9 @@ def register_model_info(info: ModelInfo) -> None:
             f"attempted to re-register with {info}.",
         )
     registry[composite_key] = info
+
+
+def model_folder(key: str) -> Path | None:
+    """The folder of the package that registers the model ``key``; ``None`` for a key no package registers."""
+    get_model_registry()
+    return _FOLDERS.get(key)

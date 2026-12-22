@@ -512,6 +512,60 @@ Why we require it:
   sizes are realistic; in our past investigations, many of the gains vanished once batches were cut
   to a realistic size (for example 1,000 rows).
 
+Grouped tasks narrow the rule with the task's grouping context (TabArena-v0.2). Under `none` the
+group is a split key and nothing more: a row's prediction depends on that row alone. Under
+`all_rows` it may also depend on the rows of its own group that come in the same call, and under
+`past_rows` on the rows of its own group up to its own time. Rows of other groups are never the
+model's to read, a test side can hold only part of a group (which rows of the group are visible
+changes, the rule does not), and the order of the rows in the call changes nothing. The default
+`GroupContext` step already turns the allowed rows into features, so a model needs no group logic of
+its own. A wrapper that reads `test.groups` or `test.time` itself (a system, or a model with native
+group support) keeps to the same rule. A group name is no feature of the frames a model gets; a model
+that wants the group as a feature reads the group key of the `GroupKey` step below, a hash of the name.
+An outer split keeps a group on one side, so a name seen in training never comes back at test time. Watch for a
+statistic over the whole test set (a group mean taken over every row, a rank or quantile over the
+batch), an aggregate that reads later rows under `past_rows`, an order-dependent aggregate such as a
+"last" value without a time that orders the group (the default step had one until GroupContext v2),
+and an internal split that puts rows of one group on both sides. Certify's `respects_groups` gate
+checks all of this on a toy whose groups carry signal, with the steps of a run:
+`python -P -m tabarena.certify <Method> --tier fast --only respects_groups` (or `tabflow certify
+--only respects_groups` on a machine with a GPU). It predicts a group, and half of it, next to
+changing rows of other groups, its own other rows under `none`, its later rows under `past_rows`, the
+same rows in another order, and the test groups renamed, and fails on a move above 0.01.
+
+A group can be a feature when a model wants it. A library that takes the group of a row as an argument
+(tabpfn's `group_col`) gets it through an entrant of the ledger, since no default pipeline holds the
+step. The entrant adds the `GroupKey` step to its feature steps
+(`DEFAULT_FEATURES.plus("group_key", GroupKey())`), which writes the column `__group_key__` on grouped
+tasks whose rows have labels of their own: a hash of the group's name, the same at fit and at predict.
+The wrapper states `uses_group_key = True` (AutoGluon then keeps the column for this class and drops it
+for every other), finds the feature of special type `S_GROUP_KEY` in `_fit` and hands its name to the
+library, as `TabPFN35Model._group_col` does. A pipeline with the step fails for a class that does not
+read the key. Keep to the key alone: a library mode that computes over the rows of one predict call
+(tabpfn's `APPEND_GROUP_AGGREGATES` and `POOL_GROUP_PREDICTIONS`) reads rows the grouping context `none`
+withholds, and `GroupContext` already makes the aggregates where the context allows them. Since an outer
+split keeps a group on one side, every test row names a group the fit did not see, so the key tells the
+model which training rows belong together and nothing about a test row. The method's own certificate is
+made without the step, so certify the entrant with its pipeline:
+`python -P -m tabarena.contexts.tabarena_v0pt2.ledger certify <Entrant> --only respects_groups` (it runs
+`tabarena.certify` with `pipeline=` the entrant's elements and keeps the certificate apart from the
+method's own). Every part of `respects_groups` is a gate there except `fit_group_names` (a fit with the
+names permuted), which is recorded only: another name hashes to another key, so a model that reads the
+key moves with it, and the key says nothing a name says. `ledger status` names an entrant whose pipeline
+replaces feature steps and that has no such certificate.
+
+Temporal tasks and validation (TabArena-v0.2). The run hands a model its rows in a seeded random order,
+named by ids that carry no order (`tabarena/run/row_ids.py`), so neither the index nor the row order tells
+the time of a row. A time that dates the label is in `train.time` and never in the test rows; certify's
+`label_time` gate fits the model on such a task. The default inner splits of a temporal task are blocks in
+time. A model may validate otherwise, random folds included, through its own validation element: it is its
+choice, and the record states the kind. Most runs give a model no
+validation rows. A library that then holds out a random part of its training rows for early stopping
+ignores the task's groups and time; its wrapper sets the class attribute `needs_validation = True`
+(`# without X_val the fit holds out a random third of the training rows`, as TabM and ModernNCA do), and
+the run refuses a pipeline without validation for it. Certify's `own_split` gate fits a model that does
+not state it under `NoValidation` and fails when the AutoGluon or scikit-learn split helpers are called.
+
 Transductive learning is an interesting direction, and we would like to support it in a separate
 benchmark in the future. TabArena-v0.2 will include tests that check for this behavior, so model
 developers can spot it early.
@@ -808,7 +862,7 @@ gen_{ModelKey} = ConfigGenerator(
 )
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     print(
         YamlExperimentSerializer.to_yaml_str(
@@ -1090,3 +1144,7 @@ _default_auxiliary_params_extra = {
 AutoGluon 1.6 also offers `min_features` / `min_cells` / `max_cells`, and reports a constraint
 miss as a skip rather than a failure. Keys are validated, so a typo fails `verify_model`
 instead of being silently ignored.
+
+A declared limit skips every task above it, and certify does not test it. Declare one only for a
+fit that failed without it, and write the failing task and its error next to the limit (the
+benchmark-model skill's failure table). A limit taken over from the authors' docs alone is left out.

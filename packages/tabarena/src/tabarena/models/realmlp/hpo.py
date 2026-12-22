@@ -64,7 +64,7 @@ gen_realmlp = CustomAGConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
     from tabarena.utils.config_utils import generate_bag_experiments
 
     configs = generate_configs_realmlp(100, seed=1234)

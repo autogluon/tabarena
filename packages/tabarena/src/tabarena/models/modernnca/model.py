@@ -305,6 +305,7 @@ class ModernNCAImplementation:
 
 
 class ModernNCAModel(AbstractModel):
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
     ag_key = "MNCA"
     warmup_modules: ClassVar[tuple[str, ...]] = ("torch", "tabarena.models.modernnca._internal.modernnca_method")
     ag_name = "ModernNCA"

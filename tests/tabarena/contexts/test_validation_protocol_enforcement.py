@@ -14,8 +14,9 @@ import pandas as pd
 import pytest
 from autogluon.tabular.models import LGBModel
 
-from tabarena.benchmark.exec_models.external import ExternalSystemModel
-from tabarena.benchmark.experiment import (
+from tabarena.contexts import AbstractArenaContext, BeyondArenaContext, TabArenaContext
+from tabarena.legacy.benchmark.exec_models.external import ExternalSystemModel
+from tabarena.legacy.benchmark.experiment import (
     AGExperiment,
     AGModelBagExperiment,
     AGModelExperiment,
@@ -26,12 +27,11 @@ from tabarena.benchmark.experiment import (
     ValidationProtocol,
     ValidationProtocolError,
 )
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
-from tabarena.benchmark.validation_protocol import (
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
+from tabarena.legacy.benchmark.validation_protocol import (
     BEYONDARENA_VALIDATION_PROTOCOL,
     TABARENA_V0PT1_VALIDATION_PROTOCOL,
 )
-from tabarena.contexts import AbstractArenaContext, BeyondArenaContext, TabArenaContext
 from tabarena.models._in_memory_method_metadata import InMemoryMethodMetadata
 
 CUSTOM = ValidationProtocol.custom(num_bag_folds=3)
@@ -230,7 +230,7 @@ class TestRunJobsStamping:
                 seen["jobs"] = jobs
                 return []
 
-        monkeypatch.setattr("tabarena.benchmark.experiment.ExperimentBatchRunner", _FakeRunner)
+        monkeypatch.setattr("tabarena.legacy.benchmark.experiment.ExperimentBatchRunner", _FakeRunner)
         exp = _bag()
         jobs = [Job.create(exp, "small_ds", fold=0), Job.create(exp, "small_ds", fold=1)]
         assert _ctx().run_jobs(jobs, expname=None, register=False) == []
@@ -243,7 +243,7 @@ class TestRunJobsStamping:
             def __init__(self, **kwargs):
                 raise AssertionError("the runner must not be built")
 
-        monkeypatch.setattr("tabarena.benchmark.experiment.ExperimentBatchRunner", _FakeRunner)
+        monkeypatch.setattr("tabarena.legacy.benchmark.experiment.ExperimentBatchRunner", _FakeRunner)
         jobs = [Job.create(_bag(validation_protocol=CUSTOM), "small_ds", fold=0)]
         with pytest.raises(ValidationProtocolError):
             _ctx().run_jobs(jobs, expname=None, register=False)

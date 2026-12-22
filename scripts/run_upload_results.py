@@ -18,6 +18,12 @@ without uploading anything and without needing credentials. Pass ``--no-dry-run`
 real upload; r2 then reads ``R2_ACCOUNT_ID`` / ``R2_ACCESS_KEY_ID`` / ``R2_SECRET_ACCESS_KEY`` from
 the environment (``method_uploader`` raises a descriptive error if they are missing).
 
+An upload never replaces an object of the bucket silently. Before its first write the real upload
+checks every key it is about to write: when the bucket holds one with other bytes, nothing is
+uploaded and the keys are listed. ``--overwrite`` replaces them, after each one was copied to
+``<prefix>/_backup/<UTC stamp>/<key>`` inside the bucket. A dry run lists the same keys when the R2
+variables are set.
+
 Specify the method either by a dotted reference to a committed ``MethodMetadata`` (a model's
 ``info.py``) or by loading one from the local cache by ``(method, suite)``:
 
@@ -38,6 +44,7 @@ import sys
 from pathlib import Path
 
 from tabarena.models._artifacts.results_checksums import record_results_checksums
+from tabarena.models._artifacts.uploader import ArtifactExistsError
 from tabarena.models._method_metadata import MethodMetadata
 
 # Backends this script will upload to. "s3" is implemented in MethodMetadata.method_uploader and can
@@ -64,6 +71,8 @@ def _suggested_upload_command(args: argparse.Namespace) -> str:
         invocation += ["--from-cache", *args.from_cache]
     if not args.upload_raw:
         invocation.append("--no-upload-raw")
+    if args.overwrite:
+        invocation.append("--overwrite")
     invocation.append("--no-dry-run")
     command = " ".join(shlex.quote(tok) for tok in invocation)
     creds = " ".join(f"{var}=<{var.removeprefix('R2_').lower()}>" for var in R2_ENV_VARS)
@@ -241,6 +250,7 @@ def upload_method(
     *,
     upload_raw: bool = True,
     dry_run: bool = False,
+    overwrite: bool = False,
 ) -> None:
     """Verify then upload one method's cached artifacts to its configured r2 backend.
 
@@ -253,7 +263,12 @@ def upload_method(
     a partial upload.
 
     ``dry_run=True`` runs the same verification and prints what *would* be uploaded and where, but
-    performs no upload and does not construct the client — so it needs no credentials.
+    performs no upload. It needs no credentials; when the R2 variables are set it also lists the
+    objects the upload would replace.
+
+    The real upload checks every key before its first write (``MethodUploader.prepare``). When the
+    bucket holds one with other bytes, ``ArtifactExistsError`` is raised and nothing is uploaded.
+    ``overwrite=True`` copies each such object to the bucket's backup folder and then replaces it.
     """
     verify_upload_metadata(method_metadata)
     verify_declared_validation_protocol(method_metadata)
@@ -264,13 +279,27 @@ def upload_method(
             f"[dry-run] '{method_metadata.method}' (artifact={method_metadata.suite}) "
             f"verified OK; would upload parts={parts} -> {_destination(method_metadata)}"
         )
+        if all(os.environ.get(var) for var in R2_ENV_VARS):
+            uploader = method_metadata.method_uploader()
+            found = uploader.replaced(uploader.planned(parts))
+            for key, size in found.items():
+                print(f"[dry-run]   would replace {key} ({size:,} bytes); the real upload needs --overwrite")
+            if not found:
+                print("[dry-run]   replaces no object of the bucket")
+        else:
+            print("[dry-run]   objects the bucket holds already are checked at the real upload")
         return
 
-    uploader = method_metadata.method_uploader()
+    uploader = method_metadata.method_uploader(overwrite=overwrite)
     print(
         f"Uploading '{method_metadata.method}' (artifact={method_metadata.suite}) "
         f"to {method_metadata.cache_type}://{uploader.bucket}/{uploader.prefix} | parts={parts}"
     )
+    copies = uploader.prepare(parts)
+    if copies:
+        print(
+            f"\t{len(copies)} object(s) copied to {uploader.bucket}/{uploader.backup_prefix}/ before they are replaced"
+        )
     uploader.upload_metadata()
     uploader.upload_results()
     # Loaders compare local tables against these checksums; commit the updated results_checksums.json.
@@ -315,6 +344,12 @@ def main() -> None:
         help="Verify + print what would be uploaded without uploading (on by default; "
         "pass --no-dry-run to perform the real upload).",
     )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace objects the bucket holds already. Each one is first copied to "
+        "<prefix>/_backup/<UTC stamp>/ inside the bucket. Without it such an upload is refused.",
+    )
     args = parser.parse_args()
 
     if args.method_metadata:
@@ -325,10 +360,12 @@ def main() -> None:
 
     print(
         f"{'[dry-run] ' if args.dry_run else ''}Uploading '{method_metadata.method}' "
-        f"(suite={method_metadata.suite}, upload_raw={args.upload_raw})"
+        f"(suite={method_metadata.suite}, upload_raw={args.upload_raw}, overwrite={args.overwrite})"
     )
     try:
-        upload_method(method_metadata, upload_raw=args.upload_raw, dry_run=args.dry_run)
+        upload_method(method_metadata, upload_raw=args.upload_raw, dry_run=args.dry_run, overwrite=args.overwrite)
+    except ArtifactExistsError as e:
+        raise SystemExit(str(e)) from e
     except OSError as e:
         # Missing R2 credentials (raised by MethodMetadata.method_uploader, with where-to-find-them
         # instructions). Re-surface those, then append the exact command to re-run with the

@@ -50,12 +50,13 @@ jobs:
           # [plot] + [preprocessing] extras (plotting/skrub unit tests), [data-foundry]
           # (un-skips the data_foundry-gated task/validation tests) and [search_spaces]
           # (ConfigSpace, so bundle tests can sample random configs), plus the
-          # tabflow_slurm package so its tests run instead of importorskip-ing. We
+          # tabflow package (with its legacy runner) so its tests run and the import
+          # contracts (`[tool.importlinter]` in pyproject.toml) see both. We
           # intentionally do NOT install [text]/[benchmark]: those pull the model
           # libs; model-fitting tests run in the nightly workflow, keeping this job fast.
           uv pip install --system --prerelease=allow \
             -e "./packages/tabarena[plot,preprocessing,data-foundry,search_spaces]" \
-            -e "./packages/tabflow_slurm"
+            -e "./packages/tabflow"
 
           # The CPU build of torch (about 200 MB, no CUDA libraries) so the torch-gated
           # unit tests (warm-up RNG and thread guards, temperature scaling) run on every
@@ -63,8 +64,23 @@ jobs:
           # guards against a top-level torch import in the package.
           uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
 
-          # Optional tools
-          uv pip install --system pytest
+          # Test tools. import-linter checks the import contracts from inside pytest
+          # (tests/integration/test_import_contract.py).
+          uv pip install --system pytest import-linter
+
+      # TODO(autogluon-pin): remove this step together with the pin in packages/tabarena/pyproject.toml, which
+      # lists the steps. It installs the AutoGluon that pyproject pins (the head of LennartPurucker/autogluon#37,
+      # upstream autogluon/autogluon#6144), because the newest nightly changes the configs of several methods.
+      - name: Pin AutoGluon to the head of autogluon#37
+        env:
+          AG: git+https://github.com/LennartPurucker/autogluon.git@1642b82cc82f86b63e89b373f9559206898f20d1
+        run: |
+          uv pip install --system --prerelease=allow \
+            "autogluon.common @ $AG#subdirectory=common" \
+            "autogluon.features @ $AG#subdirectory=features" \
+            "autogluon.core @ $AG#subdirectory=core" \
+            "autogluon.tabular @ $AG#subdirectory=tabular"
+          python -c "import importlib.metadata as m; print(m.version('autogluon.tabular'))"
 
       - name: Test with pytest
         run: |

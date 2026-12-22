@@ -156,8 +156,12 @@ results by re-running them.
    E.2): it has to compete with the established tuned baselines (gradient-boosted trees, random
    forests, MLPs), and beating only KNN and linear models is not enough. A method that builds on an
    entrant (a fine-tune of its checkpoint, a new head or readout on its backbone, a fixed
-   configuration of it) also has to improve on that entrant. As a rule we close a submission that
-   misses either bar. Maintainers can make exceptions case by case, and the call is theirs. A method
+   configuration of it) also has to improve on that entrant. A second entry built on the same base
+   model, such as a faster or lighter variant, needs an architecture of its own, for example a
+   smaller network with fewer parameters. A variant that differs only in its inference settings
+   (fewer ensemble members, a smaller context) or in a light extra training of the same weights is a
+   configuration of that model and gets no entry of its own (#754, #798). As a rule we close a
+   submission that misses one of these bars. Maintainers can make exceptions case by case, and the call is theirs. A method
    accepted at a peer-reviewed venue is welcome to submit or resubmit.
 2. Integrate it following the guide above and run the quick start.
 3. Evaluate it yourself on TabArena-Lite (`subset="lite"`, the first split of every dataset) with HPO
@@ -219,7 +223,7 @@ top of TabArena. The [examples](examples) are the runnable tour.
 > Requires Python **3.11–3.13** and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 TabArena is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/); its installable
-packages live under `packages/` (`tabarena`, `bencheval`, `tabflow_slurm`). Install the `tabarena`
+packages live under `packages/` (`tabarena`, `bencheval`, `tabflow`). Install the `tabarena`
 package directly from `packages/tabarena` with the extras you need. The `--prerelease=allow` flag is
 required so uv resolves the pre-release dependency.
 

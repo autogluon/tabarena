@@ -343,6 +343,10 @@ cd <lb_code_dir>   # HEAD must be the commit you are about to push
 <generation_venv>/bin/python <tabarena>/.claude/skills/update-leaderboard/purge_stale_lfs.py --delete   # purge, then push
 ```
 
+## Note: TabArena-v0.2 output
+
+TabArena-v0.2 has no script under `scripts/` and no tab in the Space yet. Its website folder is written by the arena context (AGENTS.md "TabArena-v0.2"): `context.write_website_grid(store, evaluation, folder)` gives the folder layout of `data_beyondarena/` (`entrants_<pool>/split_*/size_*/features_*/tasks_*/website_leaderboard.csv`, `entrants_<pool>/result_plots/`, `n_datasets.json`, `pages.sqlite`). On a release built before the task specs held category counts, pass `count_categories=True` or the `high-cardinality` filter is empty. The tuning-trajectory pages need a second evaluation, `context.evaluate(store, methods, ks=TRAJECTORY_KS)`, passed as `trajectories=`; it mixes one ensemble per config count and takes several times as long as the first. A row of a method that ran on a part of the datasets ends its name with `[18 OF 21 DATASETS]`. Do not copy a v0.2 folder into `data/` or `data_beyondarena/`.
+
 ## Note: how the BeyondArena build differs
 
 `scripts/run_generate_beyondarena_website_artifacts.py` builds the tab the same way as the main board (one ray

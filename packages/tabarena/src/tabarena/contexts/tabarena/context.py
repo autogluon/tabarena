@@ -6,18 +6,18 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 
 import pandas as pd
 
-from tabarena.benchmark.task.subset_predicate import SubsetPredicate
-from tabarena.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 from tabarena.contexts import AbstractArenaContext
 from tabarena.contexts.tabarena.methods import tabarena_method_metadata_collection
 from tabarena.evaluation.eval_all import evaluate_all
+from tabarena.legacy.benchmark.task.subset_predicate import SubsetPredicate
+from tabarena.legacy.benchmark.validation_protocol import TABARENA_V0PT1_VALIDATION_PROTOCOL
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tabarena.benchmark.task.metadata.collection import TaskMetadataCollection
-    from tabarena.benchmark.validation_protocol import ValidationProtocol
     from tabarena.caching import CacheConfig
+    from tabarena.legacy.benchmark.task.metadata.collection import TaskMetadataCollection
+    from tabarena.legacy.benchmark.validation_protocol import ValidationProtocol
     from tabarena.models._method_metadata import MethodMetadata
 
 #: Inclusive boundary on ``percentage_cat_features`` (the fraction of a dataset's features that are
@@ -40,7 +40,7 @@ def _datasets_by_cat_fraction() -> tuple[frozenset[str], frozenset[str]]:
     curated metadata CSV and joined to the grid on the ``dataset`` name (the curated
     ``dataset_name`` matches the grid ``dataset`` 1:1). Loaded once on first use.
     """
-    from tabarena.benchmark.task.metadata.fetch_metadata import load_curated_task_metadata
+    from tabarena.legacy.benchmark.task.metadata.fetch_metadata import load_curated_task_metadata
 
     df = load_curated_task_metadata()
     is_low = df["percentage_cat_features"] <= CAT_FRACTION_THRESHOLD
@@ -56,7 +56,7 @@ def _numerical_only_datasets() -> frozenset[str]:
     Like :func:`_datasets_by_cat_fraction`, sourced from the committed curated metadata CSV
     because the v0.1 task grid carries no categorical-feature counts. Loaded once on first use.
     """
-    from tabarena.benchmark.task.metadata.fetch_metadata import load_curated_task_metadata
+    from tabarena.legacy.benchmark.task.metadata.fetch_metadata import load_curated_task_metadata
 
     df = load_curated_task_metadata()
     return frozenset(df.loc[df["percentage_cat_features"] == 0, "dataset_name"].astype(str))
@@ -78,7 +78,7 @@ def _numerical_only_predicate() -> SubsetPredicate:
 def _cat_fraction_predicate(*, low: bool) -> SubsetPredicate:
     """A :class:`SubsetPredicate` keeping grid rows whose dataset is in the low/high cat bucket.
 
-    Data-dependent (like :func:`~tabarena.benchmark.task.subset_predicate.tasks_in_frame`): it
+    Data-dependent (like :func:`~tabarena.legacy.benchmark.task.subset_predicate.tasks_in_frame`): it
     closes over the curated-metadata split rather than reading a grid column, so it only requires
     the always-present ``dataset`` column.
     """
@@ -152,7 +152,7 @@ class TabArenaContext(AbstractArenaContext):
         # purely numerical feature space (percentage_cat_features == 0); a subset of low_cats.
         "numerical": _numerical_only_predicate(),
         # target distribution: classification by the majority / minority class ratio, regression
-        # by the target's skewness (thresholds in `tabarena.benchmark.task.metadata.balance`).
+        # by the target's skewness (thresholds in `tabarena.legacy.benchmark.task.metadata.balance`).
         # Datasets whose statistics are unknown (`None`) fall in neither half.
         "imbalanced": SubsetPredicate(lambda df: df["target_imbalanced"].eq(True), ("target_imbalanced",)),
         "balanced": SubsetPredicate(lambda df: df["target_imbalanced"].eq(False), ("target_imbalanced",)),
@@ -210,7 +210,7 @@ class TabArenaContext(AbstractArenaContext):
         )
 
     def _official_task_metadata_collection(self) -> TaskMetadataCollection:
-        from tabarena.benchmark.task.metadata import TaskMetadataCollection
+        from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
         return TaskMetadataCollection.from_preset("TabArena-v0.1")
 
@@ -218,7 +218,7 @@ class TabArenaContext(AbstractArenaContext):
         if name != "tabarena":
             raise ValueError(f"Unknown task_metadata preset {name!r}; expected 'tabarena'.")
         # Native default: the committed TabArena v0.1 suite (metadata only, no downloads).
-        from tabarena.benchmark.task.metadata import TaskMetadataCollection
+        from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
         return TaskMetadataCollection.from_preset("TabArena-v0.1")
 

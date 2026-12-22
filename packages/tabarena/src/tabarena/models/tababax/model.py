@@ -73,6 +73,8 @@ class TabAbaxModel(AbstractTorchModel):
     License: BSD-3-Clause for the TabICL-derived code. Apache-2.0 for TabAbax packaging. Weights: CC-BY-NC-4.0.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _HF_REPO_ID, "commit": CHECKPOINT_REVISION, "files": tuple(_HF_CHECKPOINTS.values())},)
     ag_key = "TA-TABABAX"
     ag_name = "TA-TabAbax"
     ag_priority = 65

@@ -258,7 +258,7 @@ def test_legacy_yaml_without_the_new_fields_still_loads(tmp_path):
 
 
 def test_validation_protocol_defaults_to_unknown_and_normalizes_a_protocol_object():
-    from tabarena.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL, ValidationProtocol
+    from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION_PROTOCOL, ValidationProtocol
 
     assert MethodMetadata(method="M", suite="s").validation_protocol is None
     assert MethodMetadata(method="M", suite="s", validation_protocol=ValidationProtocol()).validation_protocol == "8x1"
@@ -450,6 +450,7 @@ def test_limix_2_1016_replaces_limix_2_without_the_warning():
         beyond_limix2_metadata,
         beyond_method_metadata_lst,
         beyond_methods_superseded,
+        with_grouplast_fix,
     )
     from tabarena.contexts.tabarena.methods import methods_superseded, tabarena_method_metadata_collection
     from tabarena.models.limix_2.info import limix_2_1016_method_metadata, limix_2_info, limix_2_method_metadata
@@ -462,10 +463,16 @@ def test_limix_2_1016_replaces_limix_2_without_the_warning():
             tabarena_method_metadata_collection.method_metadata_lst,
             methods_superseded,
         ),
-        (beyond_limix2_1016_metadata, beyond_limix2_metadata, beyond_method_metadata_lst, beyond_methods_superseded),
+        (
+            with_grouplast_fix(beyond_limix2_1016_metadata),
+            beyond_limix2_metadata,
+            beyond_method_metadata_lst,
+            beyond_methods_superseded,
+        ),
     ):
         assert new.leakage_evidence is None and new.leakage_datasets == ()
-        assert new in roster and old not in roster and old in superseded
+        keys = {(m.method, m.suite) for m in roster}
+        assert (new.method, new.suite) in keys and (old.method, old.suite) not in keys and old in superseded
 
 
 def test_train_time_without_prediction_takes_the_prediction_call_out_once():

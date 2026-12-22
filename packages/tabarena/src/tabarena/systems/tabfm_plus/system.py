@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 from tabarena.models.tabfm.model import (
+    TabFMModel,
     _build_tabfm_estimator,
     _load_tabfm_network,
     _resolve_device,
@@ -17,7 +18,7 @@ from tabarena.utils.wrapper_utils import import_many_class_classifier
 if TYPE_CHECKING:
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 
 def _log(msg: str) -> None:
@@ -74,6 +75,9 @@ class TabFMPlusSystemModel(ExternalSystemModel):
 
     Codebase: https://github.com/google-research/tabfm
     """
+
+    #: The system reads the checkpoint of the TabFM model, at the commit that model declares.
+    hub_weights = TabFMModel.hub_weights
 
     def __init__(
         self,

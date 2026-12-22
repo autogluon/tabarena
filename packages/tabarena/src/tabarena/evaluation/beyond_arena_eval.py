@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import pandas as pd
 
-    from tabarena.benchmark.task.metadata import TaskMetadataCollection
     from tabarena.caching import CacheConfig
+    from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
 #: Internal config-type -> display-name fixups for BeyondArena methods, applied on top of the
 #: TabArena rename map. Mirrors the hardcoded map in the legacy ``run_eval.py``.
@@ -254,7 +254,7 @@ def evaluate_beyond_subsets(
 
     from tabarena.contexts import BeyondArenaContext, TabArenaContext
     from tabarena.evaluation._eval_common import save_leaderboard, subset_label
-    from tabarena.nips2025_utils.compare import compare, get_subsets_per_dataset, subset_tasks_data_foundry
+    from tabarena.legacy.nips2025_utils.compare import compare, get_subsets_per_dataset, subset_tasks_data_foundry
     from tabarena.website.website_format import format_leaderboard
 
     if data_foundry_metadata is None:

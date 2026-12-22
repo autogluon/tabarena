@@ -18,10 +18,11 @@ _INDEX_CHOICES = {
     "model_idx": tuple(range(15)),
     "train_idx": tuple(range(9)),
     "optimizer_idx": (0, 1),
-    # Index 6 (``inference_reg/weighted_variance.py``) scales each row by the median head variance over all rows
-    # predicted together, so a prediction depends on the other test rows (transductive). It is kept here because
-    # the hosted results were produced with it (25 of the 200 configs, regression only; removing them changes
-    # TabM-A's Elo by about 1.5). A new search space must not sample it.
+    # Regression index 6 (``inference_reg/weighted_variance.py``) and the test-time noise (regression index 4,
+    # classification index 2) compute a prediction from the rows predicted with it in the package. The engine runs
+    # them in an inductive form (``_internal.engine.INDUCTIVE``), so the indices stay in the search space. The
+    # hosted TabArena-v0.1 results were produced with the package's forms (index 6 in 25 of the 200 configs;
+    # removing them changed TabM-A's Elo by about 1.5).
     "inference_idx_reg": tuple(range(8)),
     "inference_idx_clf": (0, 1, 2),
     "loss_idx_reg": (0, 1),

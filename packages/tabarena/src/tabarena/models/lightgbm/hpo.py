@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from autogluon.tabular.models import LGBModel
-
+from tabarena.models.lightgbm.model import LGBModel
 from tabarena.models.utils import convert_numpy_dtypes
 from tabarena.utils.config_utils import CustomAGConfigGenerator
 
@@ -48,7 +47,7 @@ gen_lightgbm = CustomAGConfigGenerator(
 
 
 if __name__ == "__main__":
-    from tabarena.benchmark.experiment import YamlExperimentSerializer
+    from tabarena.legacy.benchmark.experiment import YamlExperimentSerializer
 
     experiments = gen_lightgbm.generate_all_bag_experiments(num_random_configs=200)
     YamlExperimentSerializer.to_yaml(

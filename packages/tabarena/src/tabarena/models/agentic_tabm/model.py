@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import MAX_COLS, ladder, row_cap
 from tabarena.models.tabm._internal.tabm_utils import get_tabm_auto_batch_size
 
 if TYPE_CHECKING:
@@ -63,6 +64,16 @@ class AgenticTabMModel(AbstractTorchModel):
     Codebase: https://github.com/yandex-research/agentic-hpset
     License: MIT
     """
+
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset: TabM's column and row caps. First the 20,000 columns of the highest F-score and a stratified
+    #: sample of at most 250,000 rows and 100M cells, then 5,000 columns, 100,000 rows and 40M cells. TabM's first
+    #: step, the folds one after the other, is how this model fits every bag (``fold_fitting_strategy`` below).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        {MAX_COLS: 20_000, **row_cap(250_000, 100_000_000)},
+        {MAX_COLS: 5_000, **row_cap(100_000, 40_000_000)},
+    )
 
     ag_key = "TA-TABM-A"
     ag_name = "TA-TabM-A"

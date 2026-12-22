@@ -49,6 +49,8 @@ class OrionMSPModel(AbstractTorchModel):
     License: MIT
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _HF_REPO_ID, "commit": _HF_REVISION, "files": (_DEFAULT_CHECKPOINT_FILE,)},)
     ag_key = "TA-ORION-MSP"
     warmup_modules: ClassVar[tuple[str, ...]] = (
         "tabtune.models.orionmsp_v15.sklearn.classifier",

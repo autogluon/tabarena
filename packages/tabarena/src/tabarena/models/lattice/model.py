@@ -51,6 +51,8 @@ class LatticeModel(AbstractTorchModel):
     ``tiny/`` directories. The Hub route is pinned to the released checkpoint commits.
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _REPO_IDS["default"], "commit": _REVISIONS["default"], "files": _CHECKPOINT_FILES},)
     ag_key = "TA-LATTICE"
     ag_name = "TA-Lattice"
     ag_priority = 65
@@ -196,7 +198,7 @@ class LatticeModel(AbstractTorchModel):
         The refit's KV cache is the encoded training context, so it is not placed
         here: the library's ``predict`` / ``predict_proba`` moves it to the device
         inside the predict timer, as every other in-context model stages its context
-        (see the hook contract in ``tabarena.benchmark.exec_models.base``).
+        (see the hook contract in ``tabarena.legacy.benchmark.exec_models.base``).
         """
         super().prepare_for_inference()
         model = getattr(self, "model", None)
@@ -211,6 +213,8 @@ class LatticeModel(AbstractTorchModel):
 class LatticeTinyModel(LatticeModel):
     """Lattice with the independently released tiny checkpoints."""
 
+    #: The Hub commit a TabArena-v0.2 run reads the weights from (``tabarena.method.weights``).
+    hub_weights = ({"repo": _REPO_IDS["tiny"], "commit": _REVISIONS["tiny"], "files": _CHECKPOINT_FILES},)
     ag_key = "TA-LATTICE-TINY"
     ag_name = "TA-Lattice-tiny"
     model_size = "tiny"

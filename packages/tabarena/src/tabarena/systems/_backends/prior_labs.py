@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 import pandas as pd
 
-from tabarena.benchmark.exec_models import ExternalSystemModel
+from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from autogluon.core.metrics import Scorer
 
-    from tabarena.benchmark.task.metadata import ValidationMetadata
+    from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 # What every system served through the API declares: the API runs on GPUs and cannot be inspected (tag
 # closed-source-api); none uses an LLM, so `with-llm` does not apply. The terms of service govern its use.
@@ -130,6 +130,9 @@ class PriorLabsAPISystemModel(ExternalSystemModel):
 
         set_access_token(key)
         y = y.rename(target_name)
+        if validation_metadata.grouping_context == "none":  # the prediction frame has no group column then
+            on = validation_metadata.group_on
+            X = X.drop(columns=[c for c in ([on] if isinstance(on, str) else list(on or [])) if c in X.columns])
         if problem_type != "regression" and y.dtype == object:
             y = y.infer_objects()
         self._estimator = self._make_estimator(

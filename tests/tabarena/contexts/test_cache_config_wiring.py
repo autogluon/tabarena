@@ -5,9 +5,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from tabarena.benchmark.task.metadata import TaskMetadataCollection
 from tabarena.caching import CacheConfig
 from tabarena.contexts import TabArenaContext
+from tabarena.legacy.benchmark.task.metadata import TaskMetadataCollection
 
 
 @pytest.fixture(autouse=True)
@@ -76,7 +76,7 @@ def test_apply_on_init_configures_constructing_process(tmp_path):
 
 
 def test_run_jobs_reapplies_cache_config(monkeypatch, tmp_path):
-    import tabarena.benchmark.experiment as exp_mod
+    import tabarena.legacy.benchmark.experiment as exp_mod
     from tabarena.loaders import get_tabarena_cache_root, set_tabarena_cache_root
 
     monkeypatch.setattr(exp_mod, "ExperimentBatchRunner", _stub_runner({}))
@@ -89,7 +89,7 @@ def test_run_jobs_reapplies_cache_config(monkeypatch, tmp_path):
 
 
 def test_run_jobs_does_not_reapply_when_disabled(monkeypatch, tmp_path):
-    import tabarena.benchmark.experiment as exp_mod
+    import tabarena.legacy.benchmark.experiment as exp_mod
     from tabarena.loaders import get_tabarena_cache_root, set_tabarena_cache_root
 
     monkeypatch.setattr(exp_mod, "ExperimentBatchRunner", _stub_runner({}))
@@ -102,7 +102,7 @@ def test_run_jobs_does_not_reapply_when_disabled(monkeypatch, tmp_path):
 
 
 def test_run_jobs_omitted_expname_defaults_from_results(monkeypatch, tmp_path):
-    import tabarena.benchmark.experiment as exp_mod
+    import tabarena.legacy.benchmark.experiment as exp_mod
 
     record: dict = {}
     monkeypatch.setattr(exp_mod, "ExperimentBatchRunner", _stub_runner(record))
@@ -114,7 +114,7 @@ def test_run_jobs_omitted_expname_defaults_from_results(monkeypatch, tmp_path):
 
 
 def test_run_jobs_explicit_none_is_throwaway_even_with_results(monkeypatch, tmp_path):
-    import tabarena.benchmark.experiment as exp_mod
+    import tabarena.legacy.benchmark.experiment as exp_mod
 
     record: dict = {}
     monkeypatch.setattr(exp_mod, "ExperimentBatchRunner", _stub_runner(record))
@@ -133,7 +133,7 @@ def test_run_jobs_requires_expname_without_results(tmp_path):
 
 
 def test_explicit_expname_overrides_results_default(monkeypatch, tmp_path):
-    import tabarena.benchmark.experiment as exp_mod
+    import tabarena.legacy.benchmark.experiment as exp_mod
 
     record: dict = {}
     monkeypatch.setattr(exp_mod, "ExperimentBatchRunner", _stub_runner(record))
@@ -159,7 +159,7 @@ def test_scope_openml_init_leaves_ambient_openml_untouched(tmp_path):
 def test_scope_openml_run_jobs_uses_x_then_restores_openml(monkeypatch, tmp_path):
     import openml
 
-    import tabarena.benchmark.experiment as exp_mod
+    import tabarena.legacy.benchmark.experiment as exp_mod
 
     record: dict = {}
 

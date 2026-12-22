@@ -32,6 +32,20 @@ def test_cpp_metrics_compilation():
     )
 
 
+def test_a_library_older_than_its_source_is_compiled_again(tmp_path, monkeypatch):
+    """A checkout of other kernels leaves the library of the old ones behind: it is compiled again, not loaded."""
+    import os
+
+    CppMetrics()
+    assert not CppMetrics._outdated()
+    newer = tmp_path / "cpp_metrics.cpp"
+    newer.write_text("")
+    later = CppMetrics.plugin_path().stat().st_mtime + 10
+    os.utime(newer, (later, later))
+    monkeypatch.setattr(CppMetrics, "source_path", staticmethod(lambda: newer))
+    assert CppMetrics._outdated()
+
+
 def _compile_and_score(queue) -> None:
     from tabarena.metrics._cpp_metrics import CppMetrics
 

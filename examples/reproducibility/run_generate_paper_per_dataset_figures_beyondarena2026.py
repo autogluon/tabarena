@@ -19,7 +19,7 @@ from pathlib import Path
 
 from tabarena.contexts import BeyondArenaContext
 from tabarena.contexts.beyondarena.methods import beyond_method_metadata_2026_camera_ready_collection
-from tabarena.nips2025_utils.per_dataset_tables import write_per_dataset_combined_tex
+from tabarena.legacy.nips2025_utils.per_dataset_tables import write_per_dataset_combined_tex
 
 if __name__ == "__main__":
     save_path = Path("output_paper_per_dataset_beyondarena2026")  # folder to save all figures and tables

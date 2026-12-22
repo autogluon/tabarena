@@ -2,7 +2,7 @@
 
 A *system* manages its own budget, model selection and ensembling: AutoGluon, TabFM+ (TabFM's
 heavier ``ensemble`` interface), an AutoML library, an LLM-driven agent, a hosted API. It is
-wrapped as an :class:`~tabarena.benchmark.exec_models.ExternalSystemModel`, paired with a
+wrapped as an :class:`~tabarena.legacy.benchmark.exec_models.ExternalSystemModel`, paired with a
 :class:`~tabarena.utils.config_utils.SystemConfigGenerator`, and run through the experiment
 bundle's ``system_experiments=True`` mode.
 
@@ -24,6 +24,7 @@ from tabarena.systems._system_info import SystemInfo
 
 if TYPE_CHECKING:
     from tabarena.systems.autogluon.system import AutoGluonSystemModel
+    from tabarena.systems.hyperbox.system import HyperboxSystemModel
     from tabarena.systems.tabfm_plus.system import TabFMPlusSystemModel
     from tabarena.systems.tabldm_plus.system import TabLDMPlusSystemModel
 
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 # it drives, and `import tabarena.systems` should stay cheap.
 _LAZY_CLASSES: dict[str, str] = {
     "AutoGluonSystemModel": "tabarena.systems.autogluon.system",
+    "HyperboxSystemModel": "tabarena.systems.hyperbox.system",
     "TabFMPlusSystemModel": "tabarena.systems.tabfm_plus.system",
     "TabLDMPlusSystemModel": "tabarena.systems.tabldm_plus.system",
 }

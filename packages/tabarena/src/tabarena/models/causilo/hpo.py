@@ -3,11 +3,10 @@ from __future__ import annotations
 from tabarena.models.causilo.model import Causilo15Model, CausiloModel
 from tabarena.utils.config_utils import ConfigGenerator
 
-# One fixed release recipe per version. Causilo pins seed 42 for every fold and the refit model, as its
-# hosted runs did, so a rerun reproduces them; a ``random_state`` here overrides the bag's per-fold seeds.
+# One fixed release recipe per version. Causilo 1.0 pins its seed in the class (``fixed_random_state``).
 gen_causilo = ConfigGenerator(
     model_cls=CausiloModel,
-    manual_configs=[{"random_state": 42}],
+    manual_configs=[{}],
     search_space={},
 )
 

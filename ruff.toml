@@ -5,7 +5,7 @@ output-format = "full"
 src = [
     "packages/tabarena/src",
     "packages/bencheval/src",
-    "packages/tabflow_slurm/src",
+    "packages/tabflow/src",
     "tests",
     "examples",
 ]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tabarena.benchmark.experiment.experiment_constructor import AGExperiment
+from tabarena.legacy.benchmark.experiment.experiment_constructor import AGExperiment
 
 
 def generate_autogluon_experiments():

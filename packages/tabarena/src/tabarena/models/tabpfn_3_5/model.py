@@ -6,6 +6,8 @@ from autogluon.common.utils.pandas_utils import get_approximate_df_mem_usage
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._tabpfn_checkpoints import checkpoint_path, declare_weights
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -41,6 +43,8 @@ class TabPFN35Model(AbstractTorchModel):
     Model page: https://docs.priorlabs.ai/models
     """
 
+    #: The Hub commit a TabArena-v0.2 run reads the checkpoint from (``tabarena.method.weights``).
+    hub_weights = declare_weights("Prior-Labs/tabpfn_3_5", "tabpfn-v3.5-20260909.safetensors")
     ag_key = "TA-TABPFN-3.5"
     ag_name = "TA-TabPFN-3.5"
     ag_priority = 105
@@ -106,6 +110,10 @@ class TabPFN35Model(AbstractTorchModel):
     class_settings_per_subclass = True
     #: Knobs that make the warm-up's dummy fit cheap without touching the network.
     cheap_hyperparameters: ClassVar[dict] = {"n_estimators": 1}
+    #: The model reads the group of a row when a run hands one (a feature of AutoGluon's special type
+    #: ``S_GROUP_KEY``, which TabArena's ``GroupKey`` step writes) and passes it to tabpfn as ``group_col``.
+    #: Without such a feature the fit is the same as before.
+    uses_group_key = True
 
     _categorical_indices: list[int] | None = None
     """The indices of the categorical features, detected during training preprocessing."""
@@ -125,18 +133,38 @@ class TabPFN35Model(AbstractTorchModel):
 
         return TabPFNClassifier if self.problem_type in ["binary", "multiclass"] else TabPFNRegressor
 
+    def _group_col(self, X: pd.DataFrame) -> str | None:
+        """The column of ``X`` that names each row's group, for tabpfn's ``group_col``; ``None`` without one.
+
+        tabpfn replaces the column by one categorical feature: the code of the group among the training groups,
+        and a missing value for a group the fit did not see. A row's prediction then depends on the training
+        rows and on the row alone. tabpfn's two modes on top of it (``APPEND_GROUP_AGGREGATES`` and
+        ``POOL_GROUP_PREDICTIONS`` of its ``inference_config``) compute over the rows of one predict call, so
+        they stay off unless a config sets them.
+        """
+        import inspect
+
+        from autogluon.common.features.types import S_GROUP_KEY
+
+        keys = [c for c in self._feature_metadata.get_features(required_special_types=[S_GROUP_KEY]) if c in X]
+        if not keys:
+            return None
+        if len(keys) > 1:
+            raise ValueError(f"One column names the group of a row, got {keys}.")
+        if "group_col" not in inspect.signature(self._get_model_class().__init__).parameters:
+            raise RuntimeError("Passing the group of a row to tabpfn (`group_col`) needs tabpfn>=10.0.0.")
+        return keys[0]
+
     def _resolve_model_path(self, checkpoint_per_problem_type: dict[str, str] | None) -> str:
         """The checkpoint path for this task: the ``problem_type`` key of the override, then its
         ``"classification"`` umbrella key (binary/multiclass only), then ``default_checkpoint``,
         with the tabpfn cache dir prepended (a no-op for an absolute path).
         """
-        from tabpfn.model_loading import prepend_cache_path
-
         overrides = checkpoint_per_problem_type or {}
         checkpoint = overrides.get(self.problem_type)
         if checkpoint is None and self.problem_type in ["binary", "multiclass"]:
             checkpoint = overrides.get("classification")
-        return prepend_cache_path(checkpoint or self.default_checkpoint)
+        return checkpoint_path(checkpoint or self.default_checkpoint)
 
     def _fit(
         self,
@@ -163,6 +191,9 @@ class TabPFN35Model(AbstractTorchModel):
             "categorical_features_indices": self._categorical_indices,
             self.seed_name: self.fixed_random_state,
         }
+        group_col = self._group_col(X)
+        if group_col is not None:
+            default_hps["group_col"] = group_col
         hps = {**default_hps, **hps}  # the config wins over the defaults
 
         self.model = self._get_model_class()(**hps).fit(X=X, y=y)
@@ -212,9 +243,9 @@ class TabPFN35Model(AbstractTorchModel):
         from pathlib import Path
 
         from tabpfn.constants import ModelVersion
-        from tabpfn.model_loading import download_model, prepend_cache_path
+        from tabpfn.model_loading import download_model
 
-        target = Path(prepend_cache_path(cls.default_checkpoint))
+        target = Path(checkpoint_path(cls.default_checkpoint))
         # The multitask checkpoint serves both estimator types, so one download covers both.
         result = download_model(
             to=target,
@@ -235,6 +266,7 @@ class TabPFN35FastModel(TabPFN35Model):
     license and estimator surface as TabPFN-3.5; only the checkpoint differs.
     """
 
+    hub_weights = declare_weights("Prior-Labs/tabpfn_3_5", "tabpfn-v3.5-fast-20260909.safetensors")
     ag_key = "TA-TABPFN-3.5-FAST"
     ag_name = "TA-TabPFN-3.5-Fast"
 

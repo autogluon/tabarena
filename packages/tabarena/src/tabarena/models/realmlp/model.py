@@ -10,7 +10,10 @@ import numpy as np
 import pandas as pd
 from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
+from autogluon.tabular.models.realmlp.realmlp_model import RealMLPModel as _AutoGluonRealMLPModel
 from sklearn.impute import SimpleImputer
+
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,35 @@ def set_logger_level(logger_name: str, level: int):
         _logger.setLevel(old_level)
 
 
+@contextmanager
+def fused_adam(enabled: bool):
+    """Pytabkit's Adam with the update of each parameter group in one fused kernel.
+
+    pytabkit gives every parameter a group of its own (its learning rate factors differ), and ``torch.optim.Adam``
+    runs about ten small kernels per group and step. A fit on the GPU is bound by the time the host takes to launch
+    kernels (10 to 20% GPU utilization on an RTX PRO 6000), so the fused update made a fit 13 to 18% faster. The
+    arithmetic is the same. pytabkit builds its Adam inside the fit, so the block swaps the ``torch.optim``
+    namespace its optimizers module reads and restores it after.
+    """
+    if not enabled:
+        yield
+        return
+    import functools
+    import types
+
+    import torch
+    from pytabkit.models.optim import optimizers
+
+    own = optimizers.optim
+    optimizers.optim = types.SimpleNamespace(
+        **{**vars(torch.optim), "Adam": functools.partial(torch.optim.Adam, fused=True)}
+    )
+    try:
+        yield
+    finally:
+        optimizers.optim = own
+
+
 # pip install pytabkit
 class RealMLPModel(AbstractTorchModel):
     """RealMLP is an improved multilayer perception (MLP) model
@@ -37,6 +69,15 @@ class RealMLPModel(AbstractTorchModel):
     Authors: David Holzmüller, Léo Grinsztajn, Ingo Steinwart
     Codebase: https://github.com/dholzmueller/pytabkit
     License: Apache-2.0
+
+    A fit runs on all columns; the fallback steps cap them (``ag.keep_top_features``). The host memory estimate
+    is pytabkit's estimate of the model's tensors; the GPU estimate, which places the folds of a bag on the card, is
+    AutoGluon's (:meth:`_estimate_gpu_memory_usage_static`).
+
+    The time of a fit is its number of training steps: on an RTX PRO 6000 a step took about 3 ms whatever the
+    batch held, so a table of 1M rows trained for most of an hour at pytabkit's batch of 256. The default
+    ``batch_size="auto"`` therefore grows the batch with the rows (:meth:`_auto_batch_size`) and the learning rate
+    with the batch (:meth:`_set_batch_size`), and a fit on the GPU runs pytabkit's Adam fused (:func:`fused_adam`).
     """
 
     ag_key = "TA-REALMLP"
@@ -51,6 +92,26 @@ class RealMLPModel(AbstractTorchModel):
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
     default_resources_physical_cores_only = True
+    #: The batch size of pytabkit's defaults, which its learning rates are tuned for.
+    base_batch_size: ClassVar[int] = 256
+    #: The training steps an epoch keeps at least when ``batch_size="auto"`` grows the batch with the rows.
+    auto_batch_min_steps: ClassVar[int] = 150
+    #: The largest batch ``batch_size="auto"`` picks.
+    auto_batch_max: ClassVar[int] = 4096
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset. Step 1 fits the folds one after the other (one copy of the data on the card and the host).
+    #: gse40279_methylation_age, 656 rows x 473,035 columns, ran past its 4 h fit limit. On 656 rows (CPU, 96
+    #: cores) pytabkit's conversion of the table grows with the square of the columns (19 s at 80,000, 73 s at
+    #: 160,000, about 11 min at 473,035), and an epoch of RealMLP's training about linearly (about 10 s at
+    #: 160,000). At 50,000 columns the conversion takes about 7 s and the 256 epochs a fraction of the limit;
+    #: 25,000 columns halve the training. Steps 3 and 4 keep that cap and fit on a stratified sample of at most
+    #: 250,000 rows and 500M cells, then 100,000 rows and 200M cells, for numerai_v5_2_1m (1M x 2,377).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
+        {MAX_COLS: 25_000},
+        row_cap(250_000, 500_000_000),
+        row_cap(100_000, 200_000_000),
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -129,6 +190,7 @@ class RealMLPModel(AbstractTorchModel):
         hyp = self._get_model_params()
 
         default_hyperparameters = hyp.pop("default_hyperparameters", "td")
+        hyp = self._set_batch_size(hyp=hyp, n_rows=len(X), default_lr=self._library_lr(default_hyperparameters))
 
         model_cls = self.get_model_cls(default_hyperparameters=default_hyperparameters)
 
@@ -169,8 +231,9 @@ class RealMLPModel(AbstractTorchModel):
         impute_bool = hyp.pop("impute_bool", True)
         name_categories = hyp.pop("name_categories", True)
 
-        hyp = self._set_predict_batch_size(hyp=hyp, n_features=len(X.columns))
-        self._hp_override_large_features(hyp=hyp, n_features=len(X.columns))
+        n_features = min(X.shape[1], self.params_aux.get("keep_top_features") or X.shape[1])  # the columns kept
+        hyp = self._set_predict_batch_size(hyp=hyp, n_features=n_features)
+        self._hp_override_large_features(hyp=hyp, n_features=n_features)
         self.model = model_cls(
             n_threads=num_cpus,
             device=device,
@@ -194,7 +257,7 @@ class RealMLPModel(AbstractTorchModel):
         if X_val is not None:
             X_val = self.preprocess(X_val)
 
-        with set_logger_level("lightning.pytorch", _lightning_log_level):
+        with set_logger_level("lightning.pytorch", _lightning_log_level), fused_adam(device != "cpu"):
             self.model = self.model.fit(
                 X=X,
                 y=y,
@@ -203,6 +266,44 @@ class RealMLPModel(AbstractTorchModel):
                 time_to_fit_in_seconds=time_limit - (time.time() - start_time) if time_limit is not None else None,
                 **extra_fit_kwargs,
             )
+
+    def _library_lr(self, default_hyperparameters: str) -> float:
+        """The learning rate of pytabkit's defaults for this problem type."""
+        from pytabkit.models.sklearn.default_params import DefaultParams
+
+        kind = "CLASS" if self.problem_type in ["binary", "multiclass"] else "REG"
+        prefix = "RealMLP_TD" if default_hyperparameters == "td" else "RealMLP_TD_S"
+        return getattr(DefaultParams, f"{prefix}_{kind}")["lr"]
+
+    @classmethod
+    def _auto_batch_size(cls, n_rows: int) -> int:
+        """The batch size ``"auto"`` stands for on ``n_rows`` train rows.
+
+        The library's 256, doubled for as long as an epoch keeps :attr:`auto_batch_min_steps` steps, up to
+        :attr:`auto_batch_max`: 256 below 76,800 rows, 1,024 from 153,600 and 4,096 from 614,400.
+        """
+        batch_size = cls.base_batch_size
+        while batch_size < cls.auto_batch_max and n_rows // (2 * batch_size) >= cls.auto_batch_min_steps:
+            batch_size *= 2
+        return batch_size
+
+    @classmethod
+    def _set_batch_size(cls, *, hyp: dict, n_rows: int, default_lr: float) -> dict:
+        """Resolve ``batch_size="auto"``, and scale the learning rate with the batch it picks.
+
+        A larger batch at the library's learning rate lost accuracy (4 times the batch on 192,000 rows: 2.9% more
+        test error); with the learning rate grown by the same factor it did not (0.4% more, 0.3% less on a second
+        table), so the rate of the config, or the library's, is multiplied by the batch over 256. A config that
+        names a batch size keeps it and its learning rate.
+        """
+        if not (isinstance(hyp.get("batch_size"), str) and hyp["batch_size"] == "auto"):
+            return hyp
+        batch_size = cls._auto_batch_size(n_rows)
+        hyp["batch_size"] = batch_size
+        if batch_size != cls.base_batch_size:
+            lr = hyp.get("lr")
+            hyp["lr"] = (default_lr if lr is None else lr) * batch_size / cls.base_batch_size
+        return hyp
 
     @staticmethod
     def _set_predict_batch_size(*, hyp: dict, n_features: int):
@@ -265,15 +366,13 @@ class RealMLPModel(AbstractTorchModel):
                     valid_raw_types=["int", "float"],
                     invalid_special_types=["bool"],
                 )
-                self._features_to_keep = [
-                    f for f in self._feature_metadata.get_features() if f not in self._features_to_impute
-                ]
+                imputed = set(self._features_to_impute)
+                self._features_to_keep = [f for f in self._feature_metadata.get_features() if f not in imputed]
             if self._features_to_impute:
                 self._imputer = SimpleImputer(strategy="mean", add_indicator=True)
                 self._imputer.fit(X=X[self._features_to_impute])
-                self._indicator_columns = [
-                    c for c in self._imputer.get_feature_names_out() if c not in self._features_to_impute
-                ]
+                imputed = set(self._features_to_impute)
+                self._indicator_columns = [c for c in self._imputer.get_feature_names_out() if c not in imputed]
         if self._imputer is not None:
             X_impute = self._imputer.transform(X=X[self._features_to_impute])
             X_impute = pd.DataFrame(
@@ -317,6 +416,8 @@ class RealMLPModel(AbstractTorchModel):
         default_params = {
             # Don't use early stopping by default, seems to work well without
             "use_early_stopping": False,
+            # "auto" grows the batch with the rows and the learning rate with the batch; a number is used as is
+            "batch_size": "auto",
             "early_stopping_additive_patience": 40,
             "early_stopping_multiplicative_patience": 3,
             # verdict: use_ls="auto" is much better than None.
@@ -337,6 +438,18 @@ class RealMLPModel(AbstractTorchModel):
 
     def _get_default_stopping_metric(self):
         return self.eval_metric
+
+    @classmethod
+    def _estimate_gpu_memory_usage_static(
+        cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs
+    ) -> int:
+        """AutoGluon's estimate of the peak VRAM of a RealMLP fit and its prediction.
+
+        AutoGluon's fold scheduler reads it to put no more folds of a bag on one card than fit there; without a GPU
+        estimate every fold lands on the same card. It is calibrated on TabArena and BeyondArena tasks without an
+        underestimate (a 1.65 GB base, then terms per row, per feature and per cell).
+        """
+        return _AutoGluonRealMLPModel._estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
 
     @classmethod
     def _estimate_memory_usage_static(
@@ -361,6 +474,8 @@ class RealMLPModel(AbstractTorchModel):
             DefaultParams.RealMLP_TD_CLASS if num_classes > 1 else DefaultParams.RealMLP_TD_REG,
         )
         params.update(hyperparameters)
+        params.setdefault("batch_size", "auto")
+        params = cls._set_batch_size(hyp=params, n_rows=len(X), default_lr=params["lr"])
         params = RealMLPModel._set_predict_batch_size(hyp=params, n_features=X.shape[1])
         params = RealMLPModel._hp_override_large_features(hyp=params, n_features=X.shape[1])
 

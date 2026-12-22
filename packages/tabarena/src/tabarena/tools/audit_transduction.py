@@ -164,7 +164,7 @@ def audit_transduction(
     """Fit ``model_cls`` on the probe table and run :func:`run_probes` on its predictions."""
     from autogluon.core.metrics import get_metric
 
-    from tabarena.benchmark.task.metrics import default_eval_metric
+    from tabarena.legacy.benchmark.task.metrics import default_eval_metric
 
     X_train, y_train, X_query, X_decoy = make_probe_tables(problem_type)
     workdir = tempfile.mkdtemp(prefix="tabarena_audit_transduction_")

@@ -25,7 +25,8 @@ from autogluon.core.models import BaggedEnsembleModel, DummyModel
 from sklearn.datasets import make_classification, make_regression
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from tabarena.benchmark.experiment import (
+from tabarena.contexts import AbstractArenaContext
+from tabarena.legacy.benchmark.experiment import (
     AGModelBagExperiment,
     AGModelNoValidationExperiment,
     BeyondArenaExperimentBundle,
@@ -35,15 +36,14 @@ from tabarena.benchmark.experiment import (
     ValidationProtocolError,
     build_jobs,
 )
-from tabarena.benchmark.result import AGBagResult, BaselineResult
-from tabarena.benchmark.task import UserTask
-from tabarena.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
-from tabarena.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
-from tabarena.benchmark.validation_protocol import (
+from tabarena.legacy.benchmark.result import AGBagResult, BaselineResult
+from tabarena.legacy.benchmark.task import UserTask
+from tabarena.legacy.benchmark.task.metadata import TabArenaTaskMetadata, TaskMetadataCollection
+from tabarena.legacy.benchmark.task.user_task import from_sklearn_splits_to_user_task_splits
+from tabarena.legacy.benchmark.validation_protocol import (
     BEYONDARENA_VALIDATION_PROTOCOL,
     TABARENA_V0PT1_VALIDATION_PROTOCOL,
 )
-from tabarena.contexts import AbstractArenaContext
 from tabarena.utils.config_utils import ConfigGenerator
 
 
