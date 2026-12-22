@@ -25,7 +25,7 @@ epicl_method_metadata = epicl_descriptor.method_metadata(
     validation_protocol="8x1",
     suite="tabarena-2026-12-22",
     date="2026-12-22",
-    verified=False,
+    verified=True,
     cache_type="r2",
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )

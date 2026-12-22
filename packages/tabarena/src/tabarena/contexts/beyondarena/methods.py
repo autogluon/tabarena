@@ -389,7 +389,7 @@ beyond_epicl_kumo_metadata = epicl_descriptor.method_metadata(
     method="TA-EpICL-Kumo",
     ag_key="TA-EPICL-KUMO",
     config_default="TA-EpICL-Kumo_c1_BAG_L1",
-    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-22", "date": "2026-12-22", "verified": False},
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-22", "date": "2026-12-22", "verified": True},
 )
 
 # The roster as hosted before the group-feature fix below.
