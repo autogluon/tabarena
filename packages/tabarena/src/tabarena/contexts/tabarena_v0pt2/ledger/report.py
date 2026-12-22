@@ -446,8 +446,11 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
     return pd.DataFrame(rows, columns=list(RUN_COLUMNS))
 
 
-def plan_command(config: type[RunConfig], run: str, store: str = "<run store>") -> str:
+def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", results: str = "<result store>") -> str:
     """The ``tabflow plan`` command that writes the work items of a run of the ledger into a run store.
+
+    ``results`` is the store of the methods' earlier results, from which each dataset starts at the fallback step
+    its earlier run needed.
 
     A run with a scope names the datasets of its subset the scope holds, which reads the release.
 
@@ -462,7 +465,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>") 
             f"plan it with {config.__name__}.settings(run={run!r}).plan()."
         )
     counts = set(settings.configs().values())
-    parts = [f"tabflow plan --store {store} --release {settings.release} --arena tabarena-v0.2"]
+    parts = [f"tabflow plan --store {store} --release {settings.release} --arena tabarena-v0.2 --results {results}"]
     parts.append(f"--subset {settings.subset} --configs {counts.pop()}")
     parts += [f"--method {method}" for method in settings.roster]
     if settings.on is None:

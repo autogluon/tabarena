@@ -259,13 +259,16 @@ class ResultStore:
 
         Returns:
             The columns of a records file without the record itself, and the upload id. An upload packed before
-            the file had the column ``test_labels_hash`` gets it from its records.
+            the file had the column ``test_labels_hash`` or ``fallback`` gets it from its records.
         """
         ref = self._ref(method, upload)
         frame = self._tables(ref, where.get("dataset"))
         if "test_labels_hash" not in frame:
             stated = [(json.loads(text).get("data") or {}).get("test_labels_hash") for text in frame["json"]]
             frame = frame.assign(test_labels_hash=stated)
+        if "fallback" not in frame:
+            steps = [int((json.loads(text).get("item") or {}).get("fallback", 0)) for text in frame["json"]]
+            frame = frame.assign(fallback=steps)
         for column, value in where.items():
             frame = frame[frame[column] == value]
         return frame.drop(columns="json").assign(upload=ref.upload).reset_index(drop=True)
