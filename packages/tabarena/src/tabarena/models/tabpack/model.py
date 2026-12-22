@@ -11,6 +11,8 @@ import pandas as pd
 from autogluon.core.utils.exceptions import TimeLimitExceeded
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import MAX_COLS, ladder, row_cap
+
 logger = logging.getLogger(__name__)
 
 #: AutoGluon scorer name to the TabPack metric used for each member's checkpoint selection and early stopping.
@@ -70,6 +72,22 @@ def _max_pack_size(X: pd.DataFrame, hps: dict, memory_budget: float) -> int | No
     return max(n_fit, 1)
 
 
+def _resampled(X: pd.DataFrame, y, weight, *, seed: int):
+    """``X`` and ``y`` redrawn with replacement in proportion to ``weight``; unchanged without a weight.
+
+    TabPack's library takes no row weights, and it stops its members and builds its greedy ensemble with a metric
+    of its own on the validation rows, not with the task's weighted scorer. The wrapper therefore takes the weights
+    itself and redraws the training rows and the validation rows by them, as the pipeline's weighting element
+    redraws the training rows of a method without weights.
+    """
+    if weight is None:
+        return X, y
+    from tabarena.pipeline.elements.weighting import resample_positions
+
+    at = resample_positions(np.asarray(weight, dtype=float), seed=seed)
+    return X.iloc[at], (y.iloc[at] if hasattr(y, "iloc") else np.asarray(y)[at])
+
+
 def _drop_training_checkpoints(estimator) -> None:
     """Free the per-member training checkpoints a fitted TabPack estimator keeps but never predicts with.
 
@@ -90,7 +108,9 @@ class TabPackModel(AbstractTorchModel):
     One fit samples 64 MLPs (per-member depth, dropout, embedding and optimizer hyperparameters),
     trains them as one model pack with Muon + AdamW and early stopping on ``X_val``, and builds a
     greedy ensemble of their checkpoints on ``X_val`` while they train. Both steps use the validation
-    rows TabArena passes to ``_fit``; the library never splits the training data itself.
+    rows TabArena passes to ``_fit``; the library never splits the training data itself. The library
+    takes no row weights, so the wrapper takes them (``uses_sample_weight``) and redraws the training
+    rows and the validation rows in proportion to their weights (``_resampled``).
 
     ``time_limit`` becomes the library's ``training_loop_time_budget``: what is left of it after the
     preprocessing, less 5% headroom for building the predictor. The library checks the budget after
@@ -105,6 +125,18 @@ class TabPackModel(AbstractTorchModel):
     Codebase: https://github.com/yandex-research/tabpack
     License: Apache-2.0
     """
+
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset: the 5,000 columns of the highest F-score and a stratified sample of at most 250,000 rows and
+    #: 100M cells, then 2,000 columns, 100,000 rows and 40M cells. On the 96 GB card the fit ran out of memory on
+    #: kdd_cup_09_appetency (33,333 x 12,696), numerai_v5_2_1m (1M x 2,377) and gse40279_methylation_age
+    #: (506 x 473,035), and the prediction on sarcoma (134 x 25,817).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        {MAX_COLS: 5_000, **row_cap(250_000, 100_000_000)},
+        {MAX_COLS: 2_000, **row_cap(100_000, 40_000_000)},
+    )
+    uses_sample_weight = True  # the fit takes the row weights of both sides and redraws the rows by them
 
     ag_key = "TA-TABPACK"
     ag_name = "TA-TabPack"
@@ -152,6 +184,8 @@ class TabPackModel(AbstractTorchModel):
         device = self._resolve_fit_device(num_gpus=num_gpus)
         torch.set_num_threads(num_cpus)  # restored after the fit by the reset_torch_threads class tag
 
+        seed = self.random_seed if isinstance(self.random_seed, int) else 0
+        X, y = _resampled(X, y, kwargs.get("sample_weight"), seed=seed)
         if X_val is None:
             # The library needs held-out rows for early stopping and for building the ensemble.
             from autogluon.core.utils import generate_train_test_split
@@ -159,6 +193,8 @@ class TabPackModel(AbstractTorchModel):
             X, X_val, y, y_val = generate_train_test_split(
                 X=X, y=y, problem_type=self.problem_type, test_size=0.33, random_state=0
             )
+        else:
+            X_val, y_val = _resampled(X_val, y_val, kwargs.get("sample_weight_val"), seed=seed + 1)
 
         hps = self._get_model_params()
         criterion_metric = hps.pop("eval_criterion_metric", "auto")

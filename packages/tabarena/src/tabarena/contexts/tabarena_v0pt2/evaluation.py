@@ -1,9 +1,9 @@
 """From the entries of methods to a leaderboard: which methods are in, what stands in for a cell without a
-result, and the views of the board.
+result, and the views of the leaderboard.
 
 A method is ``complete`` when every planned item finished, ``complete_with_exclusions`` when every failure it has
 left was signed off as unfixable in its triage worklist, and ``incomplete`` otherwise. An incomplete method is on
-no board and in nobody's Elo. A cell of an entry without a result, in a method that is not incomplete, takes the
+no leaderboard and in nobody's Elo. A cell of an entry without a result, in a method that is not incomplete, takes the
 value of a reference entry. Imputation happens here and nowhere earlier, so the reference and the thresholds are
 settings of an evaluation and change without a rerun.
 
@@ -11,10 +11,12 @@ A release can hold a dataset that the release a method ran on did not: an added 
 again. Such a dataset does not make the method incomplete. The method is partial: it keeps its place with the
 datasets it has, takes no imputed value on the others, and is in the Elo of no headline entry.
 
-The seconds of an entry are stated per 1,000 rows here, from the stored seconds and the row counts of the split:
-the fit seconds per 1,000 rows a fit gets by default, the predict seconds per 1,000 predicted rows. Nothing is
-divided while a run is timed. An entry that fitted fewer rows through a sampler of its own keeps the task's
-count and has the sampler among its tags.
+The times and costs of an entry (:mod:`tabarena.contexts.tabarena_v0pt2.tuning`) are stated per 1,000 rows here,
+from the stored seconds and the row counts of the split (:data:`PER_1K`): a measure of the fit per 1,000 rows a fit
+gets by default, one of the prediction per 1,000 predicted rows, and an end-to-end one per 1,000 rows of both.
+Nothing is divided while a run is timed. An entry that fitted fewer rows through a sampler of its own keeps the
+task's count and has the sampler among its tags. The time to deploy is the train time of the leaderboard; the machine
+time of an entry stays with its entries and is on no leaderboard.
 """
 
 from __future__ import annotations
@@ -38,11 +40,38 @@ CELL = ["dataset", "fold"]
 UNSUPPORTED = "unsupported_input"
 """The triage class of a cell outside a method's declared limits."""
 VIEWS = ("headline", "common_support", "eligible")
-PER_1K = {"time_train_s": ("time_train_s_per_1k", "n_train"), "time_infer_s": ("time_infer_s_per_1k", "n_test")}
-"""Per time column of a result: the column of its seconds per 1,000 rows, and the row count it is divided by."""
-TOTAL = ("time_total_s", "time_total_s_per_1k")
-"""The time to fit and to predict of a cell, as seconds and as the sum of the two columns per 1,000 rows. The
-total is taken per cell, so its median over datasets is the median of totals and no sum of two medians."""
+ROWS = {"train": "n_train", "test": "n_test", "all": "n_rows"}
+"""Per side of a measure, the column of the cells with its row count; ``n_rows`` is the train and test rows."""
+MEASURES = {
+    "time_to_deploy_s": "train",
+    "time_infer_s": "test",
+    "time_end_to_end_s": "all",
+    "time_features_fit_s": "train",
+    "time_model_fit_s": "train",
+    "time_model_fit_sequential_s": "train",
+    "time_final_fit_s": "train",
+    "time_post_s": "train",
+    "time_features_predict_s": "test",
+    "time_model_predict_s": "test",
+    "cost_to_deploy_usd": "train",
+    "cost_infer_usd": "test",
+    "cost_end_to_end_usd": "all",
+}
+"""The times and costs of a result, by the side of a split whose rows a value per 1,000 rows is of."""
+PER_1K = {name: (f"{name}_per_1k", ROWS[side]) for name, side in MEASURES.items()}
+"""Per time or cost column of a result: the column of its value per 1,000 rows, and the row count it is divided
+by. The end-to-end values are taken per cell, so their median over datasets is the median of the cells' totals
+and no sum of two medians."""
+OWN_FIT_SIDE = (
+    "time_to_deploy_s",
+    "time_features_fit_s",
+    "time_model_fit_s",
+    "time_model_fit_sequential_s",
+    "time_post_s",
+    "cost_to_deploy_usd",
+)
+"""The columns of a result that a cell keeps from its own entry when its value is imputed: a failed run is
+charged what it used."""
 
 
 @dataclass(frozen=True)
@@ -51,10 +80,12 @@ class EvaluationSettings:
 
     reference: tuple[str, ...] = ("RandomForest (default)",)
     """The entries whose value stands in for a cell without a result: the first one that has the cell."""
-    max_imputed_share: float = 0.05
-    """An entry with a larger share of imputed cells is not in the headline."""
-    max_failed_share_of_dataset: float = 1 / 3
-    """An entry that failed on a larger share of a dataset's splits has the whole dataset imputed."""
+    max_imputed_share: float | None = None
+    """A share such as 0.05 keeps an entry with a larger share of imputed cells out of the headline. ``None``, the
+    current choice, sets no limit: every entry whose cells all have a value is in the headline."""
+    max_failed_share_of_dataset: float | None = None
+    """A share such as 1/3 imputes the whole dataset of an entry that failed on a larger share of its splits.
+    ``None``, the current choice, imputes only the splits that failed."""
     anchor_elo: int = 1000
     """The Elo of the first reference entry on every leaderboard that holds it."""
 
@@ -146,7 +177,7 @@ def method_state(
             ``specs``, a planned dataset whose build none of the releases the upload ran on holds does not count
             against the method (:attr:`MethodState.lacks`), as long as one planned item has a record. A method
             that ran on the release of ``specs`` lacks nothing: every missing item counts.
-        seed_replicate: The seed replicate whose records are held against the plan; 0 on the board.
+        seed_replicate: The seed replicate whose records are held against the plan; 0 on the leaderboard.
         limits: The budget the arena gives the method on every dataset, by name. With them a finished record
             whose fit or predict clock is past the deadline of that budget is no record of its planned item
             (:attr:`MethodState.over_limit`): an item of the arena is stopped there, so the record ran under
@@ -219,8 +250,9 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
     mean on that dataset. An entry that failed on more than the allowed share of a dataset's splits has every
     split of the dataset imputed.
 
-    The train time of a cell is the entry's own wherever it has one, because a failed run is charged the seconds
-    it used. Only a cell without a train time takes the reference's.
+    The time to deploy of a cell and the other values of :data:`OWN_FIT_SIDE` are the entry's own wherever it has
+    them, because a failed run is charged the seconds it used. Only a cell without one takes the reference's.
+    The end-to-end time and cost of a cell are then its time and cost to deploy plus those to infer.
 
     Args:
         entries: Entries as :meth:`TabArenaV0pt2Context.entries` gives them, of methods that are not incomplete.
@@ -228,9 +260,9 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
         settings: The settings of the evaluation.
 
     Returns:
-        One row per entry and cell with ``method``, ``base_method``, ``dataset``, ``fold``, ``metric_error``,
-        ``time_train_s``, ``time_infer_s``, ``imputed`` and ``impute_method`` (the reference that stood in; empty
-        for an own result). ``metric_error`` is missing where no reference has the cell either.
+        One row per entry and cell with ``method``, ``base_method``, ``dataset``, ``fold``, ``metric_error``, the
+        times and costs of :data:`MEASURES`, ``imputed`` and ``impute_method`` (the reference that stood in;
+        empty for an own result). ``metric_error`` is missing where no reference has the cell either.
     """
     from bencheval.imputation import (
         ImputationPolicy,
@@ -238,7 +270,8 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
     )
     from bencheval.schema import ResultsSchema
 
-    columns = ["method", "base_method", *CELL, "metric_error", "time_train_s", "time_infer_s", "imputed"]
+    columns = ["method", "base_method", *CELL, "metric_error", *MEASURES, "imputed"]
+    entries = entries.assign(**{name: np.nan for name in MEASURES if name not in entries})  # a measure not taken
     if entries.empty:
         return pd.DataFrame(columns=[*columns, "impute_method"])
     schema = ResultsSchema(method="method", task="dataset", seed="fold")
@@ -250,9 +283,12 @@ def impute(entries: pd.DataFrame, cells: pd.DataFrame, settings: EvaluationSetti
     )
     narrow = entries[[*columns[:-1], "status"]]
     filled = fill(narrow, policy, schema, splits=cells[CELL].drop_duplicates(), keep=["base_method"])
-    own_train = narrow.set_index(schema.key).time_train_s
-    charged = own_train.reindex(pd.MultiIndex.from_frame(filled[schema.key])).to_numpy()
-    filled["time_train_s"] = np.where(np.isnan(charged), filled.time_train_s, charged)
+    at = pd.MultiIndex.from_frame(filled[schema.key])
+    for name in OWN_FIT_SIDE:
+        own = narrow.set_index(schema.key)[name].reindex(at).to_numpy(dtype="float64")
+        filled[name] = np.where(np.isnan(own), filled[name], own)
+    filled["time_end_to_end_s"] = filled.time_to_deploy_s + filled.time_infer_s
+    filled["cost_end_to_end_usd"] = filled.cost_to_deploy_usd + filled.cost_infer_usd
     return filled[[*columns, "impute_method"]]
 
 
@@ -262,8 +298,8 @@ class Evaluation:
 
     Attributes:
         results: One row per entry and cell (:func:`impute`), of the methods that are not incomplete, with the
-            seconds per 1,000 rows (:data:`PER_1K`) when the cells state the rows of a split, and the total of
-            fit and predict (:data:`TOTAL`). A partial method has no row on a dataset it lacks.
+            values per 1,000 rows (:data:`PER_1K`) when the cells state the rows of a split. A partial method has
+            no row on a dataset it lacks.
         entries: One row per entry: ``method``, ``base_method``, ``kind`` (``model`` or ``system``), ``tags``
             (the elements of its runs that are not the default ones, as one text), ``state``, ``cells``,
             ``imputed`` (cells), ``imputed_share``, ``unimputable`` (cells no reference has), ``partial`` (its
@@ -288,7 +324,7 @@ class Evaluation:
         entries: Iterable[str] | None = None,
         eligible_for: Sequence[str] = (),
     ) -> pd.DataFrame:
-        """The rows of one view of the board: one per entry and cell, as :func:`impute` gives them.
+        """The rows of one view of the leaderboard: one per entry and cell, as :func:`impute` gives them.
 
         ``headline`` holds the entries of complete methods and of those with few enough imputed cells, on every
         cell. ``common_support`` holds every evaluated entry on the datasets where none of them has an imputed
@@ -303,7 +339,7 @@ class Evaluation:
         Args:
             name: ``headline``, ``common_support`` or ``eligible``.
             methods: The methods in view; every evaluated method when ``None``.
-            kinds: The kinds of entry in view, ``model`` or ``system``: the pool of the board. A config-system
+            kinds: The kinds of entry in view, ``model`` or ``system``: the pool of the leaderboard. A config-system
                 is a system. Every kind when ``None``.
             entries: The entries in view by name, such as those of an entrant pool; every entry when ``None``.
             eligible_for: The methods whose limits decide the datasets of the ``eligible`` view.
@@ -314,7 +350,9 @@ class Evaluation:
         """
         if not any(state.state != "incomplete" for state in self.states.values()):
             why = "; ".join(f"{name}: {state.why}" for name, state in self.states.items())
-            raise ValueError(f"no method is on the board, as every one is incomplete ({why or 'none was given'}).")
+            raise ValueError(
+                f"no method is on the leaderboard, as every one is incomplete ({why or 'none was given'})."
+            )
         entries = self._pool(methods, kinds, entries)
         results = self.results[self.results.method.isin(entries.method)]
         if name == "headline":
@@ -379,14 +417,17 @@ class Evaluation:
         states = [self.states[name] for name in methods if name in self.states]
         return {dataset for state in states if state.partial for dataset in state.lacks}
 
-    def _board(self, rows: pd.DataFrame, options: dict[str, Any]) -> pd.DataFrame:
+    def _leaderboard(self, rows: pd.DataFrame, options: dict[str, Any]) -> pd.DataFrame:
         """The leaderboard bencheval computes of some rows, with the Elo anchored to the first reference entry.
 
-        The board has the seconds of an entry and, when the rows state them, its seconds per 1,000 rows, each
-        aggregated as bencheval does, the ``kind`` and the ``tags`` of the entry, ``imputed`` (the share of the
-        entry's cells among ``rows`` that hold an imputed value) and ``normalized-error``: the entry's mean
+        The leaderboard has the times and costs of an entry (:data:`MEASURES`) and, when the rows state them, their
+        values per 1,000 rows, each aggregated as bencheval does (the mean over the datasets, and the median
+        as ``median_<column>``). A time or cost that a cell of ``rows`` lacks is not on the leaderboard, such as the
+        cost when a record ran on a machine without a price. The leaderboard also has the ``kind`` and the ``tags``
+        of the entry, ``imputed`` (the share of the entry's cells among ``rows`` that hold an imputed value)
+        and ``normalized-error``: the entry's mean
         error on a dataset between the best and the median entry of the dataset, averaged over the datasets,
-        as the boards of TabArena-v0.1 and BeyondArena state it.
+        as the leaderboards of TabArena-v0.1 and BeyondArena state it.
         """
         from bencheval.evaluator import BenchmarkEvaluator
         from bencheval.metrics import normalized_error_per_task
@@ -403,34 +444,36 @@ class Evaluation:
             anchor = first[0]
             elo.update(calibration_framework=anchor, calibration_elo=self.settings.anchor_elo)
         times = [name for seconds, (per_1k, _) in PER_1K.items() for name in (seconds, per_1k) if name in rows]
-        times += [name for name in TOTAL if name in rows]
+        times = [name for name in times if rows[name].notna().all()]  # bencheval aggregates no column with a gap
         evaluator = BenchmarkEvaluator(
             method_col="method", task_col="dataset", seed_column="fold", columns_to_agg_extra=times
         )
-        board = evaluator.leaderboard(rows[["method", *CELL, "metric_error", *times]], elo_kwargs=elo, **options)
+        leaderboard = evaluator.leaderboard(rows[["method", *CELL, "metric_error", *times]], elo_kwargs=elo, **options)
         described = self.entries.set_index("method")
         on_dataset = rows.groupby(["method", "dataset"], as_index=False).metric_error.mean()
         on_dataset["normalized"] = normalized_error_per_task(on_dataset, "dataset").to_numpy()
-        board = board.assign(
-            kind=described.kind.reindex(board.index).to_numpy(),
-            tags=described.tags.reindex(board.index).to_numpy(),
+        leaderboard = leaderboard.assign(
+            kind=described.kind.reindex(leaderboard.index).to_numpy(),
+            tags=described.tags.reindex(leaderboard.index).to_numpy(),
             partial=False,
             n_datasets=rows.dataset.nunique(),
-            imputed=rows.groupby("method").imputed.mean().reindex(board.index).to_numpy(),
-            **{"normalized-error": on_dataset.groupby("method").normalized.mean().reindex(board.index).to_numpy()},
+            imputed=rows.groupby("method").imputed.mean().reindex(leaderboard.index).to_numpy(),
+            **{
+                "normalized-error": on_dataset.groupby("method").normalized.mean().reindex(leaderboard.index).to_numpy()
+            },
         )
-        board.attrs["elo_anchor"] = anchor
-        return board
+        leaderboard.attrs["elo_anchor"] = anchor
+        return leaderboard
 
     def leaderboard(self, view: str = "headline", *, partial: bool = True, **options: Any) -> pd.DataFrame:
         """The leaderboard of one view, computed by bencheval.
 
-        The Elo is anchored: the first reference entry of the settings has ``anchor_elo`` on every board that
-        holds it, so the Elo of two boards of one release are on one scale. ``attrs["elo_anchor"]`` names the
-        entry, and is ``None`` for a board without it.
+        The Elo is anchored: the first reference entry of the settings has ``anchor_elo`` on every leaderboard that
+        holds it, so the Elo of two leaderboards of one release are on one scale. ``attrs["elo_anchor"]`` names the
+        entry, and is ``None`` for a leaderboard without it.
 
         The headline has the rows of partial methods next to its own. Such an entry lacks datasets, so the view
-        does not hold it. Its row comes from a second board: the headline entries and the partial entries with
+        does not hold it. Its row comes from a second leaderboard: the headline entries and the partial entries with
         the same datasets, on those datasets. The row has ``partial`` set and the ``n_datasets`` it was
         computed on. The rows of the headline entries are the ones of the view, so a partial method is in the
         Elo of no headline entry.
@@ -452,22 +495,29 @@ class Evaluation:
         chosen = {name: options.pop(name) for name in names if name in options}
         rows = self.view(view, **chosen)
         if view != "headline" or not partial:
-            return self._board(rows, options)
+            return self._leaderboard(rows, options)
         entries = self._pool(chosen.get("methods"), chosen.get("kinds"), chosen.get("entries"))
         entries = entries[
-            entries.partial & (entries.imputed_share <= self.settings.max_imputed_share) & (entries.unimputable == 0)
+            entries.partial
+            & _within(entries.imputed_share, self.settings.max_imputed_share)
+            & (entries.unimputable == 0)
         ]
         own = self.results[self.results.method.isin(entries.method)]
         by_datasets: dict[frozenset[str], list[str]] = {}
         for method, held in own.groupby("method", sort=False):
             by_datasets.setdefault(frozenset(held.dataset), []).append(method)
-        boards = [self._board(rows, options)] if len(rows) or not by_datasets else []
+        leaderboards = [self._leaderboard(rows, options)] if len(rows) or not by_datasets else []
         for datasets, methods in by_datasets.items():
             both = pd.concat([rows[rows.dataset.isin(datasets)], own[own.method.isin(methods)]], ignore_index=True)
-            boards.append(self._board(both, options).loc[methods].assign(partial=True))
-        out = pd.concat(boards) if len(boards) > 1 else boards[0]
-        out.attrs = dict(boards[0].attrs)
+            leaderboards.append(self._leaderboard(both, options).loc[methods].assign(partial=True))
+        out = pd.concat(leaderboards) if len(leaderboards) > 1 else leaderboards[0]
+        out.attrs = dict(leaderboards[0].attrs)
         return out
+
+
+def _within(share: Any, limit: float | None) -> Any:
+    """Whether an imputed share (a number or a column) is within the limit; every share is when there is none."""
+    return True if limit is None else share <= limit
 
 
 def _describe(
@@ -498,7 +548,7 @@ def _describe(
                 "imputed_share": share,
                 "unimputable": unimputable,
                 "partial": partial,
-                "headline": share <= settings.max_imputed_share and unimputable == 0 and not partial,
+                "headline": _within(share, settings.max_imputed_share) and unimputable == 0 and not partial,
             }
         )
     columns = [
@@ -534,11 +584,11 @@ def scored_other_rows(
     methods: Sequence[str],
     *,
     datasets: Collection[str] | None = None,
-    board: ResultStore | None = None,
+    leaderboard: ResultStore | None = None,
 ) -> list[str]:
     """Where records that are read next to each other were scored on other test rows of the same split.
 
-    Every finished record states the hash of the test labels it was scored on in its run. On the board that
+    Every finished record states the hash of the test labels it was scored on in its run. On the leaderboard that
     is the whole test side, so the hashes agree. In a study that samples its test side they agree when every
     method ran under the same sample: a rerun planned under another one, or two plans under one study name,
     would put errors of other rows next to each other. Records are held against each other when they are of
@@ -546,10 +596,10 @@ def scored_other_rows(
     corrected is not held against one that ran after.
 
     Args:
-        store: The store the methods are read from: the board, or a study.
+        store: The store the methods are read from: the leaderboard, or a study.
         methods: The methods.
         datasets: The datasets to look at; every dataset when ``None``.
-        board: The store of the board, for a study that is read against it: the records of the methods there
+        leaderboard: The store of the leaderboard, for a study that is read against it: the records of the methods there
             are held against those of the study.
 
     Returns:
@@ -558,7 +608,7 @@ def scored_other_rows(
         and the first five of the methods that agree.
     """
     held: dict[tuple, dict[str, set[str]]] = {}
-    for side, where in ((store, ""), (board, " on the board")):
+    for side, where in ((store, ""), (leaderboard, " on the leaderboard")):
         for method in methods if side is not None else ():
             rows = _test_label_hashes(side, method)
             if rows is None:
@@ -625,11 +675,10 @@ def evaluate(
     results = impute(entries[entries.base_method.isin(done)], cells, settings)
     if {"n_train", "n_test"} <= set(cells.columns):
         counts = cells.drop_duplicates(CELL).set_index(CELL)
+        counts = counts.assign(n_rows=counts.n_train + counts.n_test)
         at = pd.MultiIndex.from_frame(results[CELL])
         for seconds, (per_1k, count) in PER_1K.items():
             results[per_1k] = results[seconds].to_numpy() / counts[count].reindex(at).to_numpy() * 1000.0
-        results[TOTAL[1]] = sum(results[per_1k] for per_1k, _ in PER_1K.values())
-    results[TOTAL[0]] = sum(results[seconds] for seconds in PER_1K)
     lacked = [(name, dataset) for name in done for dataset in states[name].lacks]
     if lacked:  # a partial method has no value on a dataset it lacks, and none is imputed
         at = pd.MultiIndex.from_frame(results[["base_method", "dataset"]])

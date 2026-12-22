@@ -130,6 +130,9 @@ class PriorLabsAPISystemModel(ExternalSystemModel):
 
         set_access_token(key)
         y = y.rename(target_name)
+        if validation_metadata.grouping_context == "none":  # the prediction frame has no group column then
+            on = validation_metadata.group_on
+            X = X.drop(columns=[c for c in ([on] if isinstance(on, str) else list(on or [])) if c in X.columns])
         if problem_type != "regression" and y.dtype == object:
             y = y.infer_objects()
         self._estimator = self._make_estimator(

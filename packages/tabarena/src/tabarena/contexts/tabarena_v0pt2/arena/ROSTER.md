@@ -1,0 +1,129 @@
+# The roster of TabArena-v0.2
+
+Written by `python -P -m tabarena.contexts.tabarena_v0pt2.ledger write` from the ledger
+(`ledger.py` next to this file) and the histories of its methods (`frozen.json` in each model folder).
+Change those and write this file again; a test fails while it differs.
+
+The leaderboard is the chosen entrant of every line on the `core` subset of `TabArena-v0.2-dev-hub@2026.12.0-rc8`.
+An entrant is a method at one version of its history, named by the method and the day it was defined.
+
+## On the leaderboard
+
+Version is the method's version and the day it was frozen. Configs are those on the leaderboard, of those
+the version froze. Fallback steps are the steps an item takes after it ran out of memory or time.
+
+| Line | Entrant | Version | Kind | Machine | Validation | Configs | Fallback steps | Limits |
+|---|---|---|---|---|---|---|---|---|
+| Causilo-1.5 | Causilo-1.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 2 | none |
+| Kumo-Tabular | Kumo-Tabular@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 4 | none |
+| Kumo-Tabular-Medium | Kumo-Tabular-Medium@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 5 | none |
+| TabPFN-3.5 | TabPFN-3.5@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | classes ≤ 160 |
+| Seldon | Seldon@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | none |
+| LimiX-2-1016 | LimiX-2-1016@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 2 | none |
+| Causilo | Causilo@2026-12-19 | 2 (2026-12-19) | model | GPU | none, one fit | 1 of 2 | 2 | none |
+| Kumo-Tabular-Small | Kumo-Tabular-Small@2026-12-18 | 2 (2026-12-18) | model | GPU | none, one fit | 1 of 2 | 5 | none |
+| TabPFN-3.5-Fast | TabPFN-3.5-Fast@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | classes ≤ 160 |
+| Seldon-Mini | Seldon-Mini@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 0 | none |
+| LightPFN-2 | LightPFN-2@2026-12-17 | 1 (2026-12-17) | model | GPU | none, one fit | 1 of 2 | 2 | none |
+| KNN | KNN@2026-12-17 | 1 (2026-12-17) | model | CPU | none, one fit | 1 of 25 | 0 | none |
+| XGBoost | XGBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 4 | none |
+| Linear | Linear@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 3 | none |
+| RandomForest | RandomForest@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 4 | none |
+| ExtraTrees | ExtraTrees@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 4 | none |
+| RealMLP | RealMLP@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | 1 of 25 | 4 | none |
+| LightGBM | LightGBM@2026-12-20 | 2 (2026-12-20) | model | CPU | 5 folds | 1 of 25 | 3 | none |
+| CatBoost | CatBoost@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 3 | none |
+| TabM | TabM@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | 1 of 25 | 3 | none |
+| TabPack | TabPack@2026-12-18 | 3 (2026-12-18) | model | GPU | 5 folds | 1 of 2 | 2 | none |
+| EBM | EBM@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | 1 of 25 | 3 | none |
+
+## Other entrants
+
+None: every entrant of the ledger is on the leaderboard.
+
+## Core roster
+
+The entrants the core split counts are computed from, each at its default config on every split of a
+dataset. A new model does not join it.
+
+Causilo-1.5@2026-12-17, Kumo-Tabular@2026-12-18, Kumo-Tabular-Medium@2026-12-18, TabPFN-3.5@2026-12-17, Seldon@2026-12-17, LimiX-2-1016@2026-12-18, Causilo@2026-12-19, Kumo-Tabular-Small@2026-12-18, TabPFN-3.5-Fast@2026-12-17, Seldon-Mini@2026-12-17, LightPFN-2@2026-12-17, KNN@2026-12-17, XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18, RealMLP@2026-12-18, LightGBM@2026-12-20, CatBoost@2026-12-18, TabM@2026-12-18, TabPack@2026-12-18, EBM@2026-12-18.
+
+## Runs
+
+| Run | Kind | Subset | Configs | Entrants | Results under | Question |
+|---|---|---|---|---|---|---|
+| core-protocol-rc8 | datasets | full | 1 | the 22 of the core roster | the methods' own keys | How many outer splits does each of the 193 datasets of the release keep in the core subset? |
+| tuning-20-configs | model | lite | 20 | XGBoost@2026-12-18, Linear@2026-12-18, RandomForest@2026-12-18, ExtraTrees@2026-12-18 | the methods' own keys | What do 20 configs add over the default config of a tree model and of the linear model? |
+
+## Scopes
+
+The parts of the datasets an entrant can differ from its parent on.
+
+| Scope | Tasks |
+|---|---|
+| text | tasks with a text column |
+| smiles | tasks with a SMILES column |
+| datetime | tasks with a date or time column |
+| temporal | tasks whose rows a time orders |
+| grouped | tasks whose rows come in groups |
+| classification | binary and multiclass tasks |
+| regression | regression tasks |
+
+## Decisions
+
+| Day | Decision | Entrants | Evidence | Run | By |
+|---|---|---|---|---|---|
+| 2026-12-20 | core-roster, choose | the 22 of the core roster | The 22 methods of the first full run at their default config: complete on all 3,473 splits of the 193 datasets with no imputed cell. | core-protocol-rc8 | maintainers |
+
+## Versions
+
+Every version of a method of the ledger, with the entrant that runs it.
+
+| Method | Version | Frozen on | Entrant | What changed |
+|---|---|---|---|---|
+| Causilo-1.5 | 1 | 2026-12-17 | Causilo-1.5@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| Kumo-Tabular | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Kumo-Tabular | 2 | 2026-12-18 | Kumo-Tabular@2026-12-18 | The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| Kumo-Tabular-Medium | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Kumo-Tabular-Medium | 2 | 2026-12-18 | Kumo-Tabular-Medium@2026-12-18 | The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabPFN-3.5 | 1 | 2026-12-17 | TabPFN-3.5@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Seldon | 1 | 2026-12-17 | Seldon@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| LimiX-2-1016 | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| LimiX-2-1016 | 2 | 2026-12-18 | LimiX-2-1016@2026-12-18 | The fallback steps draw the training rows with the pipeline's sampler, which keeps whole groups and the newest rows (at most 20,000 rows and 2M cells, at least 5,000 rows; then 10,000 rows and 1M cells, at least 2,500), keep 200 then 100 columns and 16 then 8 members, and score the query rows in parts of 100,000 rows. Fits are no longer sized from a model of the predict time. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| Causilo | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Causilo | 2 | 2026-12-19 | Causilo@2026-12-19 | Fallback steps: AutoGluon's ag.keep_top_features and ag.subsample_cells, sampled per fit by AutoGluon (whole groups, each class's share). |
+| Kumo-Tabular-Small | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Kumo-Tabular-Small | 2 | 2026-12-18 | Kumo-Tabular-Small@2026-12-18 | The fallback steps first halve the members (8 for the large model, 4 for the medium and small ones after their fit without the KV cache), then keep 1,000 columns, then give each member a context of 100,000 training rows, then 50,000 rows and 500 columns, in place of caps computed from the cells of the contexts and the bytes of the KV cache. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabPFN-3.5-Fast | 1 | 2026-12-17 | TabPFN-3.5-Fast@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Seldon-Mini | 1 | 2026-12-17 | Seldon-Mini@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| LightPFN-2 | 1 | 2026-12-17 | LightPFN-2@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| KNN | 1 | 2026-12-17 | KNN@2026-12-17 | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| XGBoost | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| XGBoost | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, max_depth capped at 7, at most 50,000 then 25,000 columns, then a row sample. |
+| XGBoost | 3 | 2026-12-18 | XGBoost@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| Linear | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| Linear | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, then a row sample. |
+| Linear | 3 | 2026-12-18 | Linear@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
+| RandomForest | 1 | 2026-12-17 |  | classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203) |
+| RandomForest | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, max_features capped at 0.5, then a row sample. |
+| RandomForest | 3 | 2026-12-18 | RandomForest@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
+| ExtraTrees | 1 | 2026-12-17 |  | classification_criterion: entropy by default on classification, gini and entropy in the search space (issue #203) |
+| ExtraTrees | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, max_features capped at 0.25, then a row sample. |
+| ExtraTrees | 3 | 2026-12-18 | ExtraTrees@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. |
+| RealMLP | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| RealMLP | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, at most 50,000 then 25,000 columns, then a row sample. |
+| RealMLP | 3 | 2026-12-18 | RealMLP@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| LightGBM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| LightGBM | 2 | 2026-12-20 | LightGBM@2026-12-20 | fallback steps: column cap 50,000, then 25,000 columns and a row cap (as CatBoost) |
+| CatBoost | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| CatBoost | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, at most 50,000 then 25,000 columns, then a row sample. |
+| CatBoost | 3 | 2026-12-18 | CatBoost@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| TabM | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, then at most 20,000 then 5,000 columns with a row sample. |
+| TabM | 3 | 2026-12-18 | TabM@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| TabPack | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| TabPack | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: at most 5,000 then 2,000 columns with a row sample. |
+| TabPack | 3 | 2026-12-18 | TabPack@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |
+| EBM | 1 | 2026-12-17 |  | DefaultValidation v2: entities kept apart in grouped and IID folds; GroupContext v3: last value independent of row order at tied times |
+| EBM | 2 | 2026-12-17 |  | Fallback steps after a failure on memory or time: folds one after the other, interactions capped at 500 pairs, at most 5,000 then 1,000 columns, then a row sample. |
+| EBM | 3 | 2026-12-18 | EBM@2026-12-18 | The row-capped fallback steps draw within Data Foundry's rows for the row budget, with whole groups and the newest rows of a temporal task (stratified_subsample v2); the feature steps fit on Data Foundry's rows. Column cap: AutoGluon's ag.keep_top_features, same columns. |

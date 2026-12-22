@@ -368,6 +368,9 @@ class ValidationMetadata:
     """Column identifying time within groups."""
     group_labels: GroupLabelTypes | None = None
     """Whether ``group_on`` carries labels per sample or per group."""
+    grouping_context: str | None = None
+    """TabArena-v0.2: the rows of its group a row may read at prediction (``none``, ``all_rows``, ``past_rows``).
+    ``None`` on the legacy arenas, which state no context."""
     split_time_horizon: SplitTimeHorizonTypes | None = None
     """Time horizon for the deployment/test data."""
     split_time_horizon_unit: SplitTimeHorizonUnitTypes | None = None

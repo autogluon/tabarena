@@ -1,9 +1,10 @@
-"""The pages the leaderboard Space embeds for a board of TabArena-v0.2.
+"""The pages the leaderboard Space embeds for a leaderboard of TabArena-v0.2.
 
 The Space shows a leaderboard as self-contained HTML pages: the table, an overview chart of it, the Pareto front
 of error against time, and the matrix of win rates. They are the pages of TabArena-v0.1 and BeyondArena
-(:mod:`tabarena.plot.interactive`), built here from a board of v0.2. The pages know three variants of a method, so
-they are built for a table of one tuning view (:func:`tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
+(:mod:`tabarena.plot.interactive`), built here from a leaderboard of v0.2. The pages know three variants of a method,
+so they are built for a table of one tuning view
+(:func:`tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
 
 Two more pages read a second evaluation, the one of the tuning trajectories
 (:meth:`TabArenaV0pt2Context.evaluate` with ``ks``): the trajectory page, and the trajectory chart of the
@@ -44,18 +45,44 @@ OVERVIEW_FOLDER = "result_plots"
 """The folder of an entrant pool that holds its overview figures."""
 OVERVIEW_AXES = ("split", "size", "features")
 """The axes of the grid that an overview figure walks, one filter at a time."""
+PARETO_MEASURES = {
+    "end_to_end": ("time_end_to_end_s", ("End-to-end time", "End-to-end (deploy + infer) time", "End to end")),
+    "deploy": ("time_to_deploy_s", ("Time to deploy", "Time to deploy", "Deploy")),
+    "infer": ("time_infer_s", ("Inference time", "Inference time", "Inference")),
+    "model_fit": ("time_model_fit_s", ("Model fit time", "Model fit time", "Model fit")),
+    "final_fit": ("time_final_fit_s", ("Final fit time", "Final model fit time", "Final fit")),
+    "features_fit": ("time_features_fit_s", ("Feature time, train", "Feature time on the train rows", "Features")),
+    "model_predict": ("time_model_predict_s", ("Model predict time", "Model predict time", "Model predict")),
+    "features_predict": (
+        "time_features_predict_s",
+        ("Feature time, test", "Feature time on the test rows", "Features (test)"),
+    ),
+    "cost_end_to_end": ("cost_end_to_end_usd", ("End-to-end cost", "End-to-end cost", "End-to-end cost")),
+    "cost_deploy": ("cost_to_deploy_usd", ("Cost to deploy", "Cost to deploy", "Deploy cost")),
+    "cost_infer": ("cost_infer_usd", ("Inference cost", "Inference cost", "Inference cost")),
+}
+"""The x-axes of the Pareto and trajectory pages of v0.2, by measure: the column of a result, and the labels.
+The first, the end-to-end time per 1,000 rows, is the one a page shows at load. The machine time is no axis."""
+
+
+def pareto_axes() -> dict[str, dict]:
+    """The specs of the x-axes of :data:`PARETO_MEASURES`, for the explorer's ``axis_specs``."""
+    from tabarena.plot.interactive.pareto_explorer import x_axis_specs
+
+    kinds = {kind: labels for kind, (_, labels) in PARETO_MEASURES.items()}
+    return x_axis_specs(kinds, usd=[kind for kind, (column, _) in PARETO_MEASURES.items() if column.endswith("_usd")])
 
 
 def pareto_points(rows: pd.DataFrame) -> pd.DataFrame:
-    """The points of the Pareto page: one per row of a board, with its Elo, its improvability and its times.
+    """The points of the Pareto page: one per row of a leaderboard, with its Elo, its improvability, its times and
+    costs.
 
-    The time axes are those the board has: the seconds to fit, to predict and of both, per 1,000 rows and per
-    task, as the median and the mean over the datasets.
+    The x-axes are those of :data:`PARETO_MEASURES` the leaderboard has, per 1,000 rows and per task, as the median
+    and the mean over the datasets (:func:`pareto_axes`).
 
     Args:
-        rows: The rows of a board (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
+        rows: The rows of a leaderboard (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
     """
-    from tabarena.plot.interactive.pareto_explorer import X_AXIS_KEYS
     from tabarena.website.website_format import system_shade
 
     points = pd.DataFrame(
@@ -74,21 +101,23 @@ def pareto_points(rows: pd.DataFrame) -> pd.DataFrame:
             "imputed_pct": rows.imputed.fillna(0.0) * 100,
         }
     )
-    for key in X_AXIS_KEYS:
-        _, kind, *rest = key.split("_")
-        column = ("" if "mean" in rest else "median_") + f"time_{kind}_s" + ("" if "task" in rest else "_per_1k")
-        if column in rows:
-            points[key] = rows[column].to_numpy()
+    for kind, (column, _) in PARETO_MEASURES.items():
+        for per_task in (False, True):
+            for mean in (False, True):
+                name = ("" if mean else "median_") + column + ("" if per_task else "_per_1k")
+                if name in rows:
+                    key = f"x_{kind}" + ("_task" if per_task else "") + ("_mean" if mean else "")
+                    points[key] = rows[name].to_numpy()
     return points
 
 
 def winrate_matrix(rows: pd.DataFrame, results: pd.DataFrame) -> pd.DataFrame:
-    """The share of cells on which a row of a board beats another, by the names of the rows.
+    """The share of cells on which a row of a leaderboard beats another, by the names of the rows.
 
     Args:
-        rows: The rows of a board (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
-        results: The rows of the view the board was computed of (:meth:`Evaluation.view`). An entry of the
-            board that is not in the view, such as the entry of a partial method, is in no comparison.
+        rows: The rows of a leaderboard (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
+        results: The rows of the view the leaderboard was computed of (:meth:`Evaluation.view`). An entry of the
+            leaderboard that is not in the view, such as the entry of a partial method, is in no comparison.
     """
     from bencheval.evaluator import BenchmarkEvaluator
     from tabarena.contexts.tabarena_v0pt2.evaluation import CELL
@@ -111,10 +140,10 @@ def website_pages(
     """The pages of one leaderboard, by file name.
 
     Args:
-        rows: The rows of the board of one tuning view
+        rows: The rows of the leaderboard of one tuning view
             (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
-        table: The website table of the same board.
-        results: The rows of the view the board was computed of.
+        table: The website table of the same leaderboard.
+        results: The rows of the view the leaderboard was computed of.
         label: What the leaderboard is of, such as ``temporal · small``; it ends the title of a page.
         arena: The name that starts the title of a page.
 
@@ -151,6 +180,7 @@ def website_pages(
                 title=label,
                 page_title=title("Pareto explorer"),
                 drop_incomplete=False,  # a row without one of the times is on the axes of the times it has
+                axis_specs=pareto_axes(),
             )
         build_winrate_explorer_html(
             matrix,
@@ -203,21 +233,21 @@ def trajectory_points(
 ) -> pd.DataFrame:
     """The points of the trajectory page: one per method and config count, with its Elo and its times.
 
-    Every point is an entry of one board, so the Elo of a point is against every other point. The board has no
-    bootstrap, because the page shows no interval. The entries of a partial method are on no trajectory. The
+    Every point is an entry of one leaderboard, so the Elo of a point is against every other point. The leaderboard has
+    no bootstrap, because the page shows no interval. The entries of a partial method are on no trajectory. The
     common support of a trajectory is over its points, so it leaves out a dataset where a method has an imputed
     value at a low config count, also when the table of the method holds the dataset.
 
     Args:
         trajectories: The evaluation of the tuning trajectories.
         facts: The descriptor facts by method; read from the registries when ``None``.
-        view: The view of the board.
+        view: The view of the leaderboard.
         entries: The points to keep, by entry; every point when ``None``.
         **options: Passed to :meth:`Evaluation.leaderboard`, such as ``eligible_for`` of the ``eligible`` view.
 
     Returns:
         The columns of :func:`pareto_points` without the variant, and ``n_configs``. Empty when the view holds
-        fewer than two points. ``attrs["n_datasets"]`` is the number of datasets of the board.
+        fewer than two points. ``attrs["n_datasets"]`` is the number of datasets of the leaderboard.
     """
     from tabarena.contexts.tabarena_v0pt2.website.leaderboard import _view_options, website_rows
 
@@ -225,14 +255,14 @@ def trajectory_points(
     if trajectories.view(view, entries=chosen.entry, **_view_options(options)).method.nunique() < 2:
         return pd.DataFrame(columns=["method", "family", "n_configs"])
     elo = {**(options.get("elo_kwargs") or {}), "BOOTSTRAP_ROUNDS": 1}
-    board = trajectories.leaderboard(
+    leaderboard = trajectories.leaderboard(
         view, partial=False, **{**options, "entries": list(chosen.entry), "elo_kwargs": elo}
     )
-    rows = website_rows(trajectories, board, facts=facts)
+    rows = website_rows(trajectories, leaderboard, facts=facts)
     points = pareto_points(rows).drop(columns="variant")
     points["n_configs"] = rows.entry.map(chosen.set_index("entry").n_configs).to_numpy()
     points = points.sort_values(["method", "n_configs"], ignore_index=True)
-    points.attrs["n_datasets"] = int(board.n_datasets.max())
+    points.attrs["n_datasets"] = int(leaderboard.n_datasets.max())
     return points
 
 
@@ -256,7 +286,7 @@ def per_dataset_trajectories(
     Returns:
         Per ``dataset``, ``method`` (the display name) and ``n_configs``: ``err``, the mean error over the
         splits, ``imp``, the mean improvability in percent against the best point of a split, and ``train_s``,
-        the median seconds to fit. A point without an own result on a dataset has no row there.
+        the median time to deploy in seconds. A point without an own result on a dataset has no row there.
     """
     from bencheval.metrics import improvability_per_task
     from tabarena.contexts.tabarena_v0pt2.website.leaderboard import method_facts
@@ -271,7 +301,7 @@ def per_dataset_trajectories(
         n_configs=results.method.map(chosen.n_configs),
     )
     by_point = held.groupby(["dataset", "name", "n_configs"], as_index=False).agg(
-        err=("metric_error", "mean"), imp=("imp", "mean"), train_s=("time_train_s", "median")
+        err=("metric_error", "mean"), imp=("imp", "mean"), train_s=("time_to_deploy_s", "median")
     )
     return by_point.rename(columns={"name": "method"}).sort_values(
         ["dataset", "method", "n_configs"], ignore_index=True
@@ -321,6 +351,7 @@ def trajectory_page(
         title=label,
         page_title=f"{arena} tuning trajectories" + (f" — {label}" if label else ""),
         drop_incomplete=False,
+        axis_specs=pareto_axes(),
     )
 
 
@@ -334,13 +365,13 @@ def per_dataset_page(
     label: str | None = None,
     arena: str = ARENA,
 ) -> bytes | None:
-    """The per-dataset browser of one leaderboard: the entries of the board on each of its datasets.
+    """The per-dataset browser of one leaderboard: the entries of the leaderboard on each of its datasets.
 
     Args:
-        rows: The rows of the board of one tuning view
+        rows: The rows of the leaderboard of one tuning view
             (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
-        table: The website table of the same board. The page opens on its first row.
-        results: The rows the board was computed of: those of its view and, for a partial row, the own rows of
+        table: The website table of the same leaderboard. The page opens on its first row.
+        results: The rows the leaderboard was computed of: those of its view and, for a partial row, the own rows of
             its entry (``Evaluation.results``). An entry is left out on a dataset where it holds an imputed
             value.
         catalog: The datasets table of the release; the page filters and describes a dataset by it.
@@ -360,7 +391,11 @@ def per_dataset_page(
 
     of = catalog.set_index("name")
     held = results[results.method.isin(set(rows.entry))]
-    held = held.assign(problem_type=held.dataset.map(of.problem_type), metric=held.dataset.map(of.metric))
+    held = held.assign(
+        problem_type=held.dataset.map(of.problem_type),
+        metric=held.dataset.map(of.metric),
+        time_train_s=held.time_to_deploy_s,  # the browser of TabArena-v0.1 reads the time to deploy as train time
+    )
     methods = pd.DataFrame(
         {
             "method": rows.entry,
@@ -417,10 +452,10 @@ def overview_frame(rows: pd.DataFrame, n_datasets: int) -> pd.DataFrame:
 
     A method is named by its display name. A model has its variant as ``method_subtype``. A system has no
     subtype and one row, the one of its strongest variant, because a figure draws a system once. The rows of
-    partial methods are left out: their numbers are of another board.
+    partial methods are left out: their numbers are of another leaderboard.
 
     Args:
-        rows: The rows of the board of one tuning view
+        rows: The rows of the leaderboard of one tuning view
             (:func:`~tabarena.contexts.tabarena_v0pt2.website.leaderboard.website_rows`).
         n_datasets: The datasets of the table.
     """
@@ -447,7 +482,7 @@ def overview_figures(frames: Mapping[str, pd.DataFrame], folder: str | Path) -> 
 
     Per metric there are two figures (:func:`tabarena.plot.subset_results.plot_subset_results`): one line per
     family and variant with the best model of the family, and one marker per model. The families are those of
-    the registries, so every model of the board is in a figure.
+    the registries, so every model of the leaderboard is in a figure.
 
     Args:
         frames: Per column (:func:`overview_label`), the frame of its table (:func:`overview_frame`).

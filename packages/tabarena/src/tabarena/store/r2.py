@@ -5,7 +5,9 @@ reported and left as it is. The bucket lock on the write-once prefixes (:func:`l
 half of the same rule: it also stops a delete, and a writer that does not send the header. The one key that is
 overwritten is the pointer ``current/<arena>/<method>.json``, and every value it had is kept under ``pointers/``.
 
-The client is a ``boto3`` S3 client pointed at R2, or any object with the same calls.
+The client is a ``boto3`` S3 client pointed at R2, or any object with the same calls. A store without those
+calls is a subclass of :class:`Bucket` that overrides how a key is created, replaced and compared
+(:class:`tabarena.store.hub.HubBucket`); every function here reaches a store through those methods.
 """
 
 from __future__ import annotations
@@ -16,11 +18,14 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from tabarena.run.arrays import sha256_file
 from tabarena.store import layout
 from tabarena.store.pack import read_manifest
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 PART_BYTES = 64 * 1024 * 1024
 """A file above this size is uploaded in parts of this size."""
@@ -48,6 +53,8 @@ class Bucket:
 
     client: Any
     name: str
+    read_back: ClassVar[tuple[str, ...]] = layout.SMALL_TIERS
+    """The tiers of an upload whose files are read back and held against their sha256 after an upload."""
 
     @classmethod
     def from_env(cls, name: str) -> Bucket:
@@ -115,6 +122,71 @@ class Bucket:
             digest.update(chunk)
         return digest.hexdigest()
 
+    def create(self, key: str, source: Path | bytes, *, part_bytes: int = PART_BYTES) -> None:
+        """Create ``key`` from a file or from bytes; a key that exists is never replaced.
+
+        The condition ``If-None-Match: *`` is sent with a single write and with the completion of a write in parts.
+
+        Raises:
+            KeyExistsError: The bucket holds the key.
+        """
+        client, name = self.client, self.name
+        try:
+            if isinstance(source, bytes) or source.stat().st_size <= part_bytes:
+                body = source if isinstance(source, bytes) else source.read_bytes()
+                client.put_object(Bucket=name, Key=key, Body=body, IfNoneMatch="*")
+                return
+            upload = client.create_multipart_upload(Bucket=name, Key=key)["UploadId"]
+            try:
+                parts = []
+                with source.open("rb") as file:
+                    for number, part in enumerate(iter(lambda: file.read(part_bytes), b""), start=1):
+                        answer = client.upload_part(Bucket=name, Key=key, UploadId=upload, PartNumber=number, Body=part)
+                        parts.append({"PartNumber": number, "ETag": answer["ETag"]})
+                client.complete_multipart_upload(
+                    Bucket=name, Key=key, UploadId=upload, MultipartUpload={"Parts": parts}, IfNoneMatch="*"
+                )
+            except BaseException:
+                client.abort_multipart_upload(Bucket=name, Key=key, UploadId=upload)
+                raise
+        except Exception as error:
+            if _code(error) in EXISTS_CODES:
+                raise KeyExistsError(f"{name} holds {key} already; it was not replaced.") from error
+            raise
+
+    def replace(self, key: str, body: bytes) -> None:
+        """Write ``key`` whether it exists or not: for the pointer, the one key that is overwritten."""
+        self.client.put_object(Bucket=self.name, Key=key, Body=body)
+
+    def holds(self, key: str, source: Path | bytes, *, part_bytes: int = PART_BYTES) -> bool | None:
+        """Whether the bucket holds ``key`` with the bytes of ``source``, by size and ETag; ``None`` without the key."""
+        held = self.head(key)
+        if held is None:
+            return None
+        size = len(source) if isinstance(source, bytes) else source.stat().st_size
+        return held["bytes"] == size and held["etag"] == etag_of(source, part_bytes=part_bytes)
+
+    def compare(
+        self, files: Sequence[tuple[str, Path | bytes]], *, part_bytes: int = PART_BYTES
+    ) -> dict[str, bool | None]:
+        """:meth:`holds` of every key of ``files``, by key."""
+        return {key: self.holds(key, source, part_bytes=part_bytes) for key, source in files}
+
+    def missing(self, keys: Sequence[str]) -> list[str]:
+        """The keys of ``keys`` that the bucket does not hold."""
+        return [key for key in keys if self.head(key) is None]
+
+    def put_many(self, files: Sequence[tuple[str, Path | bytes]], *, part_bytes: int = PART_BYTES) -> int:
+        """Create every key of ``files``, or accept the key that exists when it holds the same bytes.
+
+        Returns:
+            The keys written now.
+
+        Raises:
+            KeyExistsError: A key exists with other bytes.
+        """
+        return sum(put_same_or_absent(self, key, source, part_bytes=part_bytes) for key, source in files)
+
 
 def etag_of(source: Path | bytes, *, part_bytes: int = PART_BYTES) -> str:
     """The ETag S3 and R2 give an object that :func:`put_if_absent` wrote from ``source``.
@@ -134,36 +206,12 @@ def etag_of(source: Path | bytes, *, part_bytes: int = PART_BYTES) -> str:
 
 
 def put_if_absent(bucket: Bucket, key: str, source: Path | bytes, *, part_bytes: int = PART_BYTES) -> None:
-    """Create ``key`` from a file or from bytes; a key that exists is never replaced.
-
-    The condition ``If-None-Match: *`` is sent with a single write and with the completion of a write in parts.
+    """Create ``key`` from a file or from bytes; a key that exists is never replaced (:meth:`Bucket.create`).
 
     Raises:
         KeyExistsError: The bucket holds the key.
     """
-    client, name = bucket.client, bucket.name
-    try:
-        if isinstance(source, bytes) or source.stat().st_size <= part_bytes:
-            body = source if isinstance(source, bytes) else source.read_bytes()
-            client.put_object(Bucket=name, Key=key, Body=body, IfNoneMatch="*")
-            return
-        upload = client.create_multipart_upload(Bucket=name, Key=key)["UploadId"]
-        try:
-            parts = []
-            with source.open("rb") as file:
-                for number, part in enumerate(iter(lambda: file.read(part_bytes), b""), start=1):
-                    answer = client.upload_part(Bucket=name, Key=key, UploadId=upload, PartNumber=number, Body=part)
-                    parts.append({"PartNumber": number, "ETag": answer["ETag"]})
-            client.complete_multipart_upload(
-                Bucket=name, Key=key, UploadId=upload, MultipartUpload={"Parts": parts}, IfNoneMatch="*"
-            )
-        except BaseException:
-            client.abort_multipart_upload(Bucket=name, Key=key, UploadId=upload)
-            raise
-    except Exception as error:
-        if _code(error) in EXISTS_CODES:
-            raise KeyExistsError(f"{name} holds {key} already; it was not replaced.") from error
-        raise
+    bucket.create(key, source, part_bytes=part_bytes)
 
 
 def put_same_or_absent(bucket: Bucket, key: str, source: Path | bytes, *, part_bytes: int = PART_BYTES) -> bool:
@@ -173,14 +221,12 @@ def put_same_or_absent(bucket: Bucket, key: str, source: Path | bytes, *, part_b
         Whether the key was written now.
 
     Raises:
-        KeyExistsError: The key exists with another size or another ETag.
+        KeyExistsError: The key exists with other bytes (:meth:`Bucket.holds`).
     """
     try:
         put_if_absent(bucket, key, source, part_bytes=part_bytes)
     except KeyExistsError:
-        held = bucket.head(key)
-        size = len(source) if isinstance(source, bytes) else source.stat().st_size
-        if held is None or held["bytes"] != size or held["etag"] != etag_of(source, part_bytes=part_bytes):
+        if not bucket.holds(key, source, part_bytes=part_bytes):
             raise
         return False
     return True
@@ -191,12 +237,13 @@ def verify_remote(
     ref: layout.UploadRef,
     run_dir: Path,
     *,
-    read_back: tuple[str, ...] = layout.SMALL_TIERS,
+    read_back: tuple[str, ...] | None = None,
     part_bytes: int = PART_BYTES,
 ) -> None:
     """Hold what the bucket has of an upload against the manifest in ``run_dir``.
 
-    Every file is checked by size and ETag. The files of the tiers in ``read_back``, the certificate, the triage
+    Every file is checked by size and by the checksum the store states of it (:meth:`Bucket.holds`: the ETag of
+    R2). The files of the tiers in ``read_back`` (the bucket's :attr:`Bucket.read_back` when ``None``), the certificate, the triage
     worklist and the manifest are also read back and checked by sha256.
 
     Raises:
@@ -205,13 +252,15 @@ def verify_remote(
     run_dir = Path(run_dir)
     manifest = read_manifest(run_dir)
     files = {**manifest["files"], layout.MANIFEST_FILE: None}
+    read_back = bucket.read_back if read_back is None else read_back
     wrong = []
+    same = bucket.compare([(ref.key(file), run_dir / file) for file in files], part_bytes=part_bytes)
     for file, stated in files.items():
         path, key = run_dir / file, ref.key(file)
-        held = bucket.head(key)
+        held = same[key]
         if held is None:
             wrong.append(f"{key}: missing")
-        elif held["bytes"] != path.stat().st_size or held["etag"] != etag_of(path, part_bytes=part_bytes):
+        elif not held:
             wrong.append(f"{key}: another size or ETag")
         elif stated is None or file.split("/", 1)[0] in (*read_back, *layout.SMALL_FILES):
             sha256 = sha256_file(path) if stated is None else stated["sha256"]
@@ -231,8 +280,7 @@ def copy_small_tiers(backup: Bucket, ref: layout.UploadRef, run_dir: Path) -> in
     run_dir = Path(run_dir)
     second = (*layout.SMALL_TIERS, *layout.SMALL_FILES)
     files = [f for f in read_manifest(run_dir)["files"] if f.split("/", 1)[0] in second]
-    for file in [*files, layout.MANIFEST_FILE]:
-        put_same_or_absent(backup, ref.key(file), run_dir / file)
+    backup.put_many([(ref.key(file), run_dir / file) for file in [*files, layout.MANIFEST_FILE]])
     return len(files) + 1
 
 
@@ -258,7 +306,7 @@ def write_pointer(bucket: Bucket, ref: layout.UploadRef, *, verified: bool = Fal
     }
     body = (json.dumps(pointer, sort_keys=True) + "\n").encode()
     put_if_absent(bucket, layout.pointer_key(ref.arena, ref.method, pointer["at"]), body)
-    bucket.client.put_object(Bucket=bucket.name, Key=layout.current_key(ref.arena, ref.method), Body=body)
+    bucket.replace(layout.current_key(ref.arena, ref.method), body)
     return pointer
 
 
@@ -277,14 +325,17 @@ def upload(
     backup: Bucket | None = None,
     resume: layout.UploadRef | None = None,
     now: float | None = None,
+    references: bool = True,
 ) -> layout.UploadRef:
     """Upload the packed results in ``run_dir`` under a new prefix and make them the live upload of the method.
 
     The manifest goes last, so a prefix with a manifest is complete. The pointer is written after the bucket's
-    copy was held against the manifest, and it starts as not verified.
+    copy was held against the manifest, and it starts as not verified. Before the pointer, the bucket gets the
+    reference file of every split of the results that it does not hold yet (:func:`upload_split_references`):
+    the tuned and ensembled entries of an evaluation score against them.
 
     The results of a study go under the keys of the study (:func:`tabarena.store.layout.study_arena`). The
-    manifest decides that and the caller cannot: a study never becomes the live upload of a method on the board.
+    manifest decides that and the caller cannot: a study never becomes the live upload of a method on the leaderboard.
 
     Args:
         run_dir: The folder :func:`tabarena.store.pack` wrote.
@@ -294,6 +345,8 @@ def upload(
         backup: The bucket of the second copy of the small tiers; no second copy when ``None``.
         resume: The reference of an upload that broke off: files the bucket holds with the same bytes are kept.
         now: The time of the upload id and the pointer; the clock when ``None``.
+        references: Write the missing reference files of the results' splits, which reads the labels of their
+            releases. ``False`` leaves them to :func:`upload_references`.
 
     Raises:
         KeyExistsError: A key exists with other bytes.
@@ -308,13 +361,41 @@ def upload(
     ref = layout.UploadRef.new(held, method, now=now) if resume is None else resume
     if (ref.arena, ref.method) != (held, method):
         raise ValueError(f"the upload to resume is {ref.arena}/{ref.method}, not {held}/{method}.")
-    for file in [*manifest["files"], layout.MANIFEST_FILE]:
-        put_same_or_absent(bucket, ref.key(file), run_dir / file)
+    bucket.put_many([(ref.key(file), run_dir / file) for file in manifest["files"]])
+    bucket.put_many([(ref.key(layout.MANIFEST_FILE), run_dir / layout.MANIFEST_FILE)])
     verify_remote(bucket, ref, run_dir)
     if backup is not None:
         copy_small_tiers(backup, ref, run_dir)
+    if references:
+        upload_split_references(bucket, run_dir, backup=backup)
     write_pointer(bucket, ref, verified=False, now=now)
     return ref
+
+
+def upload_split_references(bucket: Bucket, run_dir: str | Path, *, backup: Bucket | None = None) -> int:
+    """Write the reference files of the splits of packed results that ``bucket`` (or ``backup``) does not hold.
+
+    A reference file is a function of its release, so a key that exists is kept; a missing one is written from
+    the release (:func:`tabarena.store.pack.write_split_references`).
+
+    Returns:
+        The files written to ``bucket`` or ``backup``.
+    """
+    import tempfile
+
+    from tabarena.store.pack import split_references, write_split_references
+
+    splits = split_references(run_dir)
+    targets = [target for target in (bucket, backup) if target is not None]
+    keys = {layout.reference_key(*split): split for split in splits}
+    lacked = {key for target in targets for key in target.missing(list(keys))}
+    missing = [split for key, split in keys.items() if key in lacked]
+    if not missing:
+        return 0
+    with tempfile.TemporaryDirectory() as folder:
+        write_split_references(missing, folder)
+        files = [(key, Path(folder) / key) for key in (layout.reference_key(*split) for split in missing)]
+        return sum(target.put_many(files) for target in targets)
 
 
 def upload_references(bucket: Bucket, folder: str | Path, *, backup: Bucket | None = None) -> int:
@@ -343,11 +424,10 @@ def upload_rescored(bucket: Bucket, folder: str | Path, *, backup: Bucket | None
 def _upload_mirror(bucket: Bucket, folder: str | Path, prefix: str, backup: Bucket | None) -> int:
     folder = Path(folder)
     paths = sorted(path for path in folder.rglob("*.parquet") if path.is_file())
-    for path in paths:
-        key = f"{prefix}/{path.relative_to(folder).as_posix()}"
-        for target in (bucket, backup):
-            if target is not None:
-                put_same_or_absent(target, key, path)
+    files = [(f"{prefix}/{path.relative_to(folder).as_posix()}", path) for path in paths]
+    for target in (bucket, backup):
+        if target is not None:
+            target.put_many(files)
     return len(paths)
 
 

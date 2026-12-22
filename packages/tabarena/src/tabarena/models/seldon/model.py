@@ -25,6 +25,108 @@ HF_REVISIONS: dict[str, str] = {
 _TASK_SUFFIX = {BINARY: "classifier", MULTICLASS: "classifier", REGRESSION: "regressor"}
 
 
+def signed_categories(X: pd.DataFrame) -> pd.DataFrame:
+    """``X`` with the unsigned integer categories of its category columns as ``int64`` (``float64`` above its range).
+
+    The library builds a column's category values as a tensor of the categories' dtype, and its categorical
+    shuffle indexes that tensor (``category[permutation.argsort()]``), which torch does not implement for
+    ``uint32`` on CUDA: cooking_time_1m, delivery_eta_1m and maps_router_eta_1m have category columns with
+    ``uint32`` categories. The codes, the order of the categories and their values are unchanged.
+    """
+    import pandas as pd
+
+    casts = {}
+    for column, dtype in X.dtypes.items():
+        if isinstance(dtype, pd.CategoricalDtype) and dtype.categories.dtype.kind == "u":
+            categories = dtype.categories
+            fits = len(categories) == 0 or categories.max() <= np.iinfo(np.int64).max
+            casts[column] = X[column].cat.rename_categories(categories.astype("int64" if fits else "float64"))
+    return X.assign(**casts) if casts else X
+
+
+#: Context cells (rows x columns, over all members) above which the error-correcting output codes of a table with more
+#: classes than the network's head run one code task per forward pass instead of all at once: the library's own
+#: rule for running members one at a time (``neuralk_oss.inference._inference.MEMBER_BATCH_CELLS``).
+ECOC_TASK_CELLS = 400_000
+_SPLIT_KEY = "tabarena_ecoc_tasks_split"
+
+
+def patch_ecoc_tasks() -> None:
+    """Run the code tasks of sdm's ``ECOC`` one per forward pass on a large context (idempotent).
+
+    Above ``max_classes`` (10) classes, ``ECOC.forward`` expands the context to its 8 code tasks and passes them
+    through the network together, so a table of 11 classes needs eight times the memory of one member:
+    force_2020_well_well_log_and_lithofacies (973k rows, 11 classes, 200k rows per member) ran out of the
+    96 GB of an RTX PRO 6000 in the fit, where tables of up to 7 classes on the same context took 16 to 26 GB.
+    The tasks are independent along the batch dimension, so one per pass gives the same scores up to float
+    rounding. The codebook and the scoring are the library's; each task records and replays its own cache.
+    """
+    import torch
+    from sdm.cache import Cache
+    from sdm.models import ecoc
+
+    if getattr(ecoc.ECOC.forward, "_tabarena_split", False):
+        return
+    original = ecoc.ECOC.forward
+
+    def forward(self, model, x, y, *, num_classes, num_members=1, cache=None, generator=None, **kwargs):
+        replaying = cache is not None and cache.is_replaying
+        split = (
+            cache[_SPLIT_KEY] if replaying and _SPLIT_KEY in cache else (not replaying and x.numel() > ECOC_TASK_CELLS)
+        )
+        if num_classes <= self.max_classes or not split:
+            return original(
+                self,
+                model,
+                x,
+                y,
+                num_classes=num_classes,
+                num_members=num_members,
+                cache=cache,
+                generator=generator,
+                **kwargs,
+            )
+        if replaying:
+            codebook = cache["ecoc_codebook"]
+        elif num_members == 1:
+            codebook = self._draw_codebook(num_classes, x.device, generator)
+        else:
+            codebook = torch.stack([self._draw_codebook(num_classes, x.device, generator) for _ in range(num_members)])
+        if cache is not None and not replaying:
+            cache["ecoc_codebook"] = codebook
+            cache[_SPLIT_KEY] = True
+        T = codebook.size(-2)
+        if codebook.dim() == 2:
+            y = codebook.index_select(dim=1, index=y.reshape(-1)).view(T, *y.shape)
+        else:
+            E = codebook.size(0)
+            y = (
+                codebook.gather(dim=-1, index=y.long().reshape(E, 1, -1).expand(E, T, -1))
+                .view(E, T, *y.shape[1:])
+                .movedim(1, 0)
+            )
+        parts = []
+        for task in range(T):
+            if cache is not None:
+                key = ("ecoc_model", task)
+                if not replaying:
+                    cache[key] = Cache()
+                kwargs["cache"] = cache[key]
+            parts.append(model(x=x.expand(1, *x.shape), y=y[task : task + 1], **kwargs))
+        logits = torch.cat(parts, dim=0)
+        if codebook.dim() == 2:
+            index = codebook.view(T, *(1,) * (logits.dim() - 2), num_classes)
+        else:
+            index = codebook.movedim(1, 0).reshape(T, E, *(1,) * (logits.dim() - 3), num_classes)
+        scores = logits.log_softmax(dim=-1).gather(dim=-1, index=index.expand(*logits.shape[:-1], num_classes))
+        active = index != self.max_classes - 1
+        return scores.masked_fill(~active, 0).sum(dim=0) / active.sum(dim=0)
+
+    forward._tabarena_split = True
+    forward._tabarena_original = original
+    ecoc.ECOC.forward = forward
+
+
 @dataclass
 class FittedSeldon:
     """The shared network next to the fitted classifier or regressor, whose estimator holds it only during a call.
@@ -114,6 +216,7 @@ class SeldonModel(AbstractTorchModel):
         from tabarena.models.warmup import configure_cuda_allocator
 
         configure_cuda_allocator(pinned_cache=True)
+        patch_ecoc_tasks()
         X = self.preprocess(X, y=y)
         device = self._resolve_fit_device(num_gpus)
         regression = self.problem_type == REGRESSION
@@ -143,6 +246,7 @@ class SeldonModel(AbstractTorchModel):
     def _predict_proba(self, X: pd.DataFrame, **kwargs) -> np.ndarray:
         import torch
 
+        patch_ecoc_tasks()  # a fit with split code tasks replays them split
         X = self.preprocess(X, **kwargs)
         previous_threads = torch.get_num_threads()
         try:
@@ -161,7 +265,7 @@ class SeldonModel(AbstractTorchModel):
         return self._convert_proba_to_unified_form(predictions)
 
     def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
-        return to_signed_integers(super()._preprocess(X, **kwargs))
+        return signed_categories(to_signed_integers(super()._preprocess(X, **kwargs)))
 
     def get_device(self) -> str:
         param = next(self.model.network.parameters(), None)

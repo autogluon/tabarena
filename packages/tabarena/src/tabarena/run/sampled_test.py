@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 class SampledTest:
     """At most ``max_rows`` rows of a test side, drawn without a label or a feature.
 
-    The board predicts and scores every test row. A study that checks a run path, such as ``smoke``, needs
+    The leaderboard predicts and scores every test row. A study that checks a run path, such as ``smoke``, needs
     fewer: a prediction then costs little whatever the task's test side is, in time and in memory. The sample
     belongs to the plan and never to a method: every method of a study predicts the same rows of a split, and
     no pipeline element can name it.

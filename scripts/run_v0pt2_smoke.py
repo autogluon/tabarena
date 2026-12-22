@@ -4,8 +4,8 @@ The arena names a study ``smoke`` (:data:`tabarena.contexts.tabarena_v0pt2.STUDY
 task of a release, at most 10,000 train rows and a million train cells drawn with the seed all methods share,
 three inner folds, and 30 minutes for a fit, for the fit of a system and for a prediction. The test side is
 sampled under the same bounds, so every task runs on the default machine tier. This script plans a roster under
-it and turns the finished run stores into a leaderboard. The stages between the two are those of a real run, and the plan
-prints their commands.
+it and turns the finished run stores into a leaderboard. The stages between the two are those of a real run, and the
+plan prints their commands.
 
     # 1. Plan: one run store per machine kind below --store, and the commands of the next steps.
     python -P scripts/run_v0pt2_smoke.py plan --release TabArena-v0.2-dev-hub@2026.12.0-rc5 \
@@ -20,7 +20,7 @@ prints their commands.
         --run smoke/cpu --run smoke/gpu --out smoke/evaluation
 
 A smoke run passes when every planned item of every method finished. ``evaluate`` lists the failed items and
-exits with 1 while there is one, and no cell of the board is imputed. A failure of a smoke run is something to
+exits with 1 while there is one, and no cell of the leaderboard is imputed. A failure of a smoke run is something to
 fix, never something to sign off:
 
 * a crash outside the method (the machine, Ray, a network read): ``tabflow rerun --store <run> --cause exception
@@ -34,9 +34,9 @@ fix, never something to sign off:
   store>``), so the failed items run again under the study as it is now.
 
 A smoke test of one method on a few tasks is the same three steps with ``plan --method NAME --dataset TASK``
-(both repeat): ``evaluate`` writes the board of the tasks the run stores planned. A board compares entries, so
-it needs two of them: a second method, or a second config of the one (``--method NAME=2``). With one entry
-``evaluate`` writes its results per task and no board. The feature cache of the study serves any method, because
+(both repeat): ``evaluate`` writes the leaderboard of the tasks the run stores planned. A leaderboard compares entries,
+so it needs two of them: a second method, or a second config of the one (``--method NAME=2``). With one entry
+``evaluate`` writes its results per task and no leaderboard. The feature cache of the study serves any method, because
 an entry is keyed by the step, the dataset build, the split and the sampled rows.
 
 The default roster holds one method of every kind the run path treats differently: three CPU models with a second
@@ -45,9 +45,9 @@ models. ``--method NAME`` or ``--method NAME=CONFIGS`` names another roster. The
 they are in no leaderboard of the arena, and the numbers are never published: a fit on 10,000 rows that stops
 after 30 minutes says that the run path works, and little about the method.
 
-Every method's default is a reference of the board, in the order of the roster, and the first one anchors the
+Every method's default is a reference of the leaderboard, in the order of the roster, and the first one anchors the
 Elo. ``--allow-failures`` evaluates a run that is not finished: a method with a failed or missing item is left
-out, and the methods that are complete give the board, or the results per task when one entry is left. No cell is
+out, and the methods that are complete give the leaderboard, or the results per task when one entry is left. No cell is
 imputed for an item that failed: it is fixed and run again. Such an output is no result of a smoke run.
 """
 
@@ -181,10 +181,10 @@ def _counts(run: Path) -> dict[str, int]:
     return counts
 
 
-def _planned_subset(pilot, runs: list[Path]):
-    """The subset ``pilot`` on the tasks the run stores planned, and their number.
+def _planned_subset(lite, runs: list[Path]):
+    """The subset ``lite`` on the tasks the run stores planned, and their number.
 
-    A plan with ``--dataset`` names some tasks of the release. The board of such a run is of those tasks: on the
+    A plan with ``--dataset`` names some tasks of the release. The leaderboard of such a run is of those tasks: on the
     whole subset every method would lack the items nobody planned.
     """
     import dataclasses
@@ -192,17 +192,17 @@ def _planned_subset(pilot, runs: list[Path]):
     from tabarena.run import WorkBatch
 
     planned = {item.task.name for run in runs for item in WorkBatch.load(run / "batch.json").items}
-    return dataclasses.replace(pilot, tasks=lambda spec: pilot.tasks(spec) and spec.name in planned), len(planned)
+    return dataclasses.replace(lite, tasks=lambda spec: lite.tasks(spec) and spec.name in planned), len(planned)
 
 
-def _figure(board, path: Path, title: str) -> None:
+def _figure(leaderboard, path: Path, title: str) -> None:
     """The Elo of every entry of a leaderboard with its interval, best on top."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    rows = board.sort_values("elo")
+    rows = leaderboard.sort_values("elo")
     figure, axis = plt.subplots(figsize=(8, 0.32 * len(rows) + 1.4))
     spread = [rows["elo-"].to_numpy(), rows["elo+"].to_numpy()] if {"elo-", "elo+"} <= set(rows.columns) else None
     axis.errorbar(rows["elo"], range(len(rows)), xerr=spread, fmt="none", ecolor="#1f4e79", capsize=3)
@@ -307,14 +307,14 @@ def _evaluate(args: argparse.Namespace) -> int:
         print(f"Left out, as none of its items has a record: {', '.join(absent)}.", file=sys.stderr)
         counts = {method: count for method, count in counts.items() if method not in absent}
     if not counts:
-        print("No board: no planned item has a record.", file=sys.stderr)
+        print("No leaderboard: no planned item has a record.", file=sys.stderr)
         return 1
     if not _packed(runs, list(counts), bucket, packs, args.release):
         return 1
 
     context = TabArenaV0pt2Context(args.release).of_study(STUDY, n_configs=counts)
-    subset, planned = _planned_subset(context.subset("pilot"), runs)
-    of_release = len(context.tasks("pilot"))
+    subset, planned = _planned_subset(context.subset("lite"), runs)
+    of_release = len(context.tasks("lite"))
     if planned < of_release:
         print(
             f"The run stores planned {planned:,} of the {of_release:,} tasks of the release: the evaluation is of those."
@@ -322,14 +322,14 @@ def _evaluate(args: argparse.Namespace) -> int:
     store = ResultStore(bucket, ARENA).of_study(STUDY)
     first = [args.reference] if args.reference else []
     reference = tuple(f"{name} (default)" for name in dict.fromkeys([*first, *counts]))
-    # No entry with an imputed cell is on this board: a method with a failed item is left out instead.
+    # No entry with an imputed cell is on this leaderboard: a method with a failed item is left out instead.
     settings = EvaluationSettings(reference=reference, max_imputed_share=0.0)
     evaluation = context.evaluate(store, list(counts), subset=subset, settings=settings, workers=args.workers)
     for method, state in evaluation.states.items():
         print(f"{method}: {state.state}. {state.why}")
     states = {state.state for state in evaluation.states.values()}
     if states == {"incomplete"} or (states != {"complete"} and not unfinished):
-        print("No board: a method is not complete, as the lines above say.", file=sys.stderr)
+        print("No leaderboard: a method is not complete, as the lines above say.", file=sys.stderr)
         return 1
     results = evaluation.results
     unfilled = sorted(set(results[results.metric_error.isna()].dataset))
@@ -342,17 +342,27 @@ def _evaluate(args: argparse.Namespace) -> int:
         if unfinished or absent:
             missing = "no other planned method is complete, as the lines above say."
         else:
-            missing = "plan a second config (--method NAME=2) or a second method for a board."
+            missing = "plan a second config (--method NAME=2) or a second method for a leaderboard."
         print(
-            f"One entry ({', '.join(entries)}) is no board. Its results per task are {out / 'results.csv'}; " + missing
+            f"One entry ({', '.join(entries)}) is no leaderboard. Its results per task are {out / 'results.csv'}; "
+            + missing
         )
     else:
-        board = evaluation.leaderboard()
-        board.to_csv(out / "leaderboard.csv")
+        leaderboard = evaluation.leaderboard()
+        leaderboard.to_csv(out / "leaderboard.csv")
         pd.set_option("display.width", 200, "display.max_columns", 20)
-        columns = ("elo", "elo+", "elo-", "improvability", "imputed", "n_datasets", "time_total_s")
-        print(board[[name for name in columns if name in board]].to_string())
-        _figure(board, out / "leaderboard.png", f"TabArena-v0.2 smoke run\n{args.release}")
+        columns = (
+            "elo",
+            "elo+",
+            "elo-",
+            "improvability",
+            "imputed",
+            "n_datasets",
+            "time_end_to_end_s",
+            "cost_end_to_end_usd",
+        )
+        print(leaderboard[[name for name in columns if name in leaderboard]].to_string())
+        _figure(leaderboard, out / "leaderboard.png", f"TabArena-v0.2 smoke run\n{args.release}")
         if not args.no_website:
             tables = context.write_website_grid(store, evaluation, out / "site", count_categories=True)
             print(f"{len(tables):,} website tables written below {out / 'site'}.")

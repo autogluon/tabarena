@@ -15,12 +15,8 @@ from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorch
 from scipy.sparse.linalg import ArpackError
 from sklearn.decomposition import TruncatedSVD
 
-from tabarena.utils.wrapper_utils import (
-    import_many_class_classifier,
-    rows_within_budget,
-    stratified_row_subsample,
-    univariate_top_columns,
-)
+from tabarena.models._fallbacks import MAX_COLS, ladder, row_cap
+from tabarena.utils.wrapper_utils import import_many_class_classifier, rows_within_budget, stratified_row_subsample
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +41,16 @@ _DEFAULT_CONFIGS = {
 LIMIX2_MAX_CELLS = 10_000_000
 LIMIX2_MAX_COLS = 500
 LIMIX2_MAX_ROWS = 30_000
-#: Query rows per forward pass once a cap engaged; the library's default scores the whole query set first and
-#: only halves the batch after a CUDA out-of-memory error.
+#: Query rows per forward pass once the cap of a first attempt engaged; the library's default scores the whole
+#: query set first and only halves the batch after a CUDA out-of-memory error.
 LIMIX2_TEST_BATCH_SIZE = 4096
+#: In a fallback step the batch is sized for the stored table (:func:`limix2_test_batch`): every forward pass
+#: recomputes the training rows, so a narrow table takes larger batches, up to ``LIMIX2_MAX_TEST_BATCH_SIZE`` and as
+#: long as the training plus query rows of one pass stay within ``LIMIX2_FORWARD_CELLS`` cells. The batch does not
+#: change a prediction: query rows do not attend to each other, and every pass is seeded alike. 34k x 112 (a batch
+#: of 4096 on 30k x 112) ran on the 96 GB RTX PRO 6000; 34k x 246 needed one smaller-batch retry.
+LIMIX2_MAX_TEST_BATCH_SIZE = 65_536
+LIMIX2_FORWARD_CELLS = 4_000_000
 
 _INSTALL_HINT = "LimiX-2 needs the LimiX inference package, installed without its dependency tree: see the docstring."
 #: Per-row state a ``LimiXPredictor.predict`` leaves on the regression decoder (a copy of the training table).
@@ -157,6 +160,12 @@ def _drop_query_state(predictor) -> None:
             setattr(predictor, attr, None)
 
 
+def limix2_test_batch(n_rows: int, n_cols: int) -> int:
+    """The query rows of one forward pass over ``n_rows`` x ``n_cols`` stored training rows (see the constants)."""
+    room = LIMIX2_FORWARD_CELLS // max(int(n_cols), 1) - int(n_rows)
+    return int(min(LIMIX2_MAX_TEST_BATCH_SIZE, max(LIMIX2_TEST_BATCH_SIZE, room)))
+
+
 def _predict_proba_limix2(predictor, X_train, y_train, X_test, *, task_type: str) -> np.ndarray:
     """One in-context forward pass, factored out of ``LimiX2Model._predict_proba`` so both the
     plain and ECOC-wrapped paths share it.
@@ -244,8 +253,9 @@ class LimiX2Model(AbstractTorchModel):
     (highest univariate F-score), then to ``LIMIX2_MAX_ROWS`` rows and the cell cap (stratified sub-sample), and
     such a fit scores the query rows in fixed batches (:mod:`tabarena.utils.wrapper_utils`): LimiX has no cap
     of its own and, on tables of that size, spent hours per fold in its smaller-batch fallback before
-    AutoGluon's fold scheduler gave up. The ``max_cells``, ``max_cols`` and ``max_rows`` hyperparameters
-    override the defaults (``max_cells=None`` disables the caps).
+    AutoGluon's fold scheduler gave up. The ``max_cells`` and ``max_rows`` hyperparameters override the defaults
+    (``max_cells=None`` disables the cap). ``ag.keep_top_features`` is AutoGluon's column cap (``MAX_COLS``), and
+    ``max_members`` keeps at most that many of the packaged members.
 
     LimiX-2 is Stable AI's 400M-parameter tabular foundation model, a Contextual Mechanism Network
     pretrained with context-conditional masked modeling on synthetic data from structural causal
@@ -292,6 +302,25 @@ class LimiX2Model(AbstractTorchModel):
         "model.v2_0.loading",
         "huggingface_hub",
     )
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``). LimiX-2 stores
+    #: one training table that every member reads, so a step draws its rows with the pipeline's sampler
+    #: (``row_cap``), which keeps whole groups and the newest rows, and caps the columns and the members. Every
+    #: forward pass recomputes the stored table, so the predict time grows with the query rows x the training cells
+    #: x the members: on the 1M-row tasks of the first TabArena-v0.2 trial (500k query rows) 30k x 500 with 16
+    #: members needed up to 13 h, while the first step's tables need at most 2.2 h there (the cost model the first
+    #: trial fitted, within 15%). The cells count the task's columns as shipped, so ``min_rows`` keeps a wide task
+    #: from being cut below that many rows by its columns the cap drops.
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        {
+            **row_cap(20_000, 2_000_000, min_rows=5_000),
+            MAX_COLS: 200,
+            "max_members": 16,
+            "max_cells": None,  # the step states the table; the cap of a first attempt is off
+            "test_batch_mode": "fixed",
+            "ag.max_batch_size": 100_000,  # a regression member keeps about 10 kB per query row until all ran
+        },
+        {**row_cap(10_000, 1_000_000, min_rows=2_500), MAX_COLS: 100, "max_members": 8},
+    )
     gpu_strongly_recommended = True  # in-context inference over the training table is far slower on a CPU
 
     _supported_problem_types = ["binary", "multiclass", "regression"]
@@ -323,7 +352,6 @@ class LimiX2Model(AbstractTorchModel):
         super().__init__(**kwargs)
         self._X_train: pd.DataFrame | None = None
         self._y_train: np.ndarray | None = None
-        self._keep_cols: list | None = None  # the columns kept by the column cap, applied to the query rows too
         self._use_many_class = False  # True when ManyClassClassifier (ECOC) is active
 
     def _preprocess(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
@@ -380,19 +408,22 @@ class LimiX2Model(AbstractTorchModel):
 
         self._X_train = self.preprocess(X)
         self._y_train = y.to_numpy()
-        # Size caps (see the module constants): LimiX has no row or column cap of its own, and above the cell
-        # cap its smaller-batch fallback turns a fit into hours per fold.
+        # The size cap of a first attempt (see the module constants): LimiX has no row or column cap of its own, and
+        # above the cell cap its smaller-batch fallback turns a fit into hours per fold.
         max_cells = hps.pop("max_cells", LIMIX2_MAX_CELLS)
-        max_cols = hps.pop("max_cols", LIMIX2_MAX_COLS)
         max_rows = hps.pop("max_rows", LIMIX2_MAX_ROWS)
+        max_members = hps.pop("max_members", None)
         classification = self.problem_type in [BINARY, MULTICLASS]
         n_rows, n_cols = self._X_train.shape
         if max_cells is not None and n_rows * n_cols > max_cells:
-            if max_cols is not None and n_cols > max_cols:
-                self._keep_cols = univariate_top_columns(
-                    self._X_train, self._y_train, max_cols, classification=classification
+            if n_cols > LIMIX2_MAX_COLS:
+                from autogluon.core.utils.data_reduction import top_features_by_f_score
+
+                # AutoGluon keeps these for every later frame, as for its own ``ag.keep_top_features``
+                self._kept_features = top_features_by_f_score(
+                    self._X_train, self._y_train, LIMIX2_MAX_COLS, classification=classification
                 )
-                self._X_train = self._X_train[self._keep_cols]
+                self._X_train = self._X_train[self._kept_features]
             n_keep = rows_within_budget(n_rows, self._X_train.shape[1], max_cells)
             if max_rows is not None:
                 n_keep = min(n_keep, max_rows)
@@ -410,9 +441,13 @@ class LimiX2Model(AbstractTorchModel):
             logger.log(
                 20,
                 f"\tLimiX-2: training table {n_rows} x {n_cols} exceeds {max_cells} cells, cut to "
-                f"{self._X_train.shape[0]} x {self._X_train.shape[1]} (at most {max_rows} rows, {max_cols} "
+                f"{self._X_train.shape[0]} x {self._X_train.shape[1]} (at most {max_rows} rows, {LIMIX2_MAX_COLS} "
                 f"columns); query rows scored in batches of {hps['test_batch_size']}.",
             )
+        if max_members is not None and max_members < len(inference_config["pipelines"]):
+            inference_config = {**inference_config, "pipelines": inference_config["pipelines"][:max_members]}
+        if hps.get("test_batch_mode") == "fixed":
+            hps.setdefault("test_batch_size", limix2_test_batch(*self._X_train.shape))
         self._use_many_class = (
             self.problem_type in [BINARY, MULTICLASS]
             and self.num_classes is not None
@@ -465,9 +500,7 @@ class LimiX2Model(AbstractTorchModel):
         """One in-context pass over the stored training table and the query rows (LimiX has no
         sklearn fit API). The regression decoder can return a tensor; both come back as float32.
         """
-        X_test = self.preprocess(X, **kwargs)
-        if self._keep_cols is not None:
-            X_test = X_test[self._keep_cols]
+        X_test = self.preprocess(X, **kwargs)  # with the kept columns
         if self._use_many_class:
             # ManyClassClassifier (ECOC) exposes its own predict_proba, which internally
             # dispatches to each sub-estimator's predict_proba (i.e.

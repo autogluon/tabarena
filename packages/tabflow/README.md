@@ -26,10 +26,18 @@ SkyPilot with `--ship`) starts with a build of torch without CUDA. A worker asks
 whatever its launch gave it. `launch` can be repeated: it adds workers, and they pick up whatever is
 left.
 
+Every machine of a launch with `--ship` reads the whole environment and mirror from the run store, which
+for a full run is about 120 GB. A machine on another continent than the bucket pays for that transfer each
+time it starts, again after each preemption. `--ship-copy us=gs://cache-us` (repeat it per continent: `us`,
+`eu`, `asia`) copies the shipped files once, bucket to bucket, into the run store's path below that root, and a
+machine reads the copy on its own continent, which it takes from its zone. A copy is read only once it is
+complete for this ship: the launch writes its marker after every other file. Without a copy on its continent a
+machine reads the run store. The copies keep the files of earlier ships, so delete them with the run store.
+
 `features` computes the feature cache entries a batch can read (the text, group-context, SMILES and spectrum
 steps) into the mirror, and `prepare --features` fetches the ones a cache holds. A worker computes a cached step
 that has no entry. `launch --require-features` fails the item instead, so every method of a run reads the same
-columns with the same seconds: launch a board run with it, after `features` computed what was missing. It needs
+columns with the same seconds: launch a leaderboard run with it, after `features` computed what was missing. It needs
 `--mirror`. With a mirror the launching machine sees (the one it ships, or a shared disk), it starts no machine
 while a cached step has no entry there for a task of its items. Where a step has no column left on a split,
 `features` writes a note in place of the entry, which that check reads.
@@ -40,7 +48,7 @@ of the finished items of its method on its task in that store, which is what a p
 every task provides for the full run. The time a machine needs to start and the work a preemption throws away
 are not counted.
 
-`--study NAME` plans a study the arena names in place of the board: the study carries its change to the
+`--study NAME` plans a study the arena names in place of the leaderboard: the study carries its change to the
 pipeline, the tasks it runs on and, when it has them, a budget policy, a subset, a config count and a sample
 of the test side of its own.
 `smoke` is the study for a check of the whole path (the first split of every task, a small sample of its
@@ -76,6 +84,11 @@ A stale attempt gets a failure record with the cause `infra` from the next worke
 that failed as `infra` or `preempted` run again as the next attempt, up to three attempts. Every other
 failure waits for triage.
 
+`tabflow triage` lists the fit time of every lost attempt of an entry's examples under `lost_at`. Losses of
+one item at the same point of its fit on several machines suggest a host that ran out of memory faster than
+any look at it could act: it froze, and its scheduler took it for a lost machine and started the job again.
+The run keeps recording them as lost machines; triage decides whether the item takes its next fallback step.
+
 ## The launcher
 
 `tabflow.launcher.launch` starts the item in a session of its own, reads the heartbeat the item writes, and
@@ -91,6 +104,9 @@ kills the session when:
 An item that ends without a record gets one from the launcher, with the stage and the progress of its last
 heartbeat. After every item the launcher kills what the item left running, removes its local files, and on a
 GPU machine checks that no process holds GPU memory. A worker whose GPU is not free ends with exit code 2.
+A worker with a GPU then computes on the card again before it claims the next item, since a card can fail
+while the worker runs and a method that falls back to the CPU would run every later item there. A card that
+fails this probe ends the worker with exit code 5.
 
 A method with `fork_certified=True` in its settings runs in a fork of the worker, which saves the interpreter
 start and the imports. Every other method gets a fresh interpreter.

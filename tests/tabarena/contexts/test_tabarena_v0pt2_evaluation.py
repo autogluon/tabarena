@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+import shutil
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -20,7 +23,7 @@ from tabarena.contexts.tabarena_v0pt2.website.leaderboard import website_leaderb
 from tabarena.contexts.tabarena_v0pt2.website.pages import PER_DATASET_PAGE
 from tabarena.plot.interactive.leaderboard_table import leaderboard_table_points
 from tabarena.run import Budget, WorkItem, record_failure
-from tabarena.store import ResultStore, write_references
+from tabarena.store import ResultStore, layout, write_references
 from tabarena.website.page_pack import PAGES_FILE, read_page_pack
 from tests.tabarena.store.conftest import host
 from tests.tabarena.store.helpers import ARENA, RELEASE, _source, register_toys, release, run
@@ -28,6 +31,8 @@ from tests.tabarena.store.helpers import ARENA, RELEASE, _source, register_toys,
 DATASETS = ("toy_binary", "toy_reg")
 TWO_SPLITS = Subset("two", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
 REFERENCE = "ToySystem (default)"
+LIMITED = EvaluationSettings(reference=(REFERENCE,), max_imputed_share=0.05, max_failed_share_of_dataset=1 / 3)
+"""The reference with limits on the imputed share of an entry and the failed share of a dataset."""
 
 
 def _lost(tmp, method: str, dataset: str, *, config: int, fold: int) -> str:
@@ -119,7 +124,7 @@ def test_a_method_with_an_open_failure_or_a_planned_item_without_a_record_is_inc
     assert evaluation.entries.headline.all() and not evaluation.results.imputed.any()
 
     nothing = context.evaluate(store, ["ToyTuned"], subset=TWO_SPLITS)
-    with pytest.raises(ValueError, match="no method is on the board.*ToyTuned: 2 failures have no signed-off"):
+    with pytest.raises(ValueError, match="no method is on the leaderboard.*ToyTuned: 2 failures have no signed-off"):
         nothing.leaderboard()
 
     assert not signed_off({"status": "unfixable", "class": "infra"}), "a sign-off has a name"
@@ -195,30 +200,46 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     ]
     assert entries.loc[REFERENCE, ["state", "imputed", "headline"]].tolist() == ["complete", 0, True]
     assert len(evaluation.view("headline")) == 10 * 4, "five entries per method on four cells"
+    for limit, headline in ((0.2, False), (None, True)):
+        settings = dataclasses.replace(one_split, max_imputed_share=limit)
+        held = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=settings)
+        assert held.entries.set_index("method").loc["ToyTuned (tuned@2)", "headline"] == headline
 
     assert entries.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
     assert set(entries[entries.base_method == "ToyTuned"].tags) == {"calibration: temperature"}
     assert len(evaluation.view("headline", kinds=["system"])) == 10 * 4 and evaluation.view(kinds=["model"]).empty
     rows = context.cells(TWO_SPLITS).set_index(["dataset", "fold"])
     at = pd.MultiIndex.from_frame(evaluation.results[["dataset", "fold"]])
-    for seconds, count in (("time_train_s", "n_train"), ("time_infer_s", "n_test")):
+    rows = rows.assign(n_rows=rows.n_train + rows.n_test)
+    for seconds, count in (
+        ("time_to_deploy_s", "n_train"),
+        ("time_infer_s", "n_test"),
+        ("time_end_to_end_s", "n_rows"),
+    ):
         per_1k = evaluation.results[seconds].to_numpy() / rows[count].reindex(at).to_numpy() * 1000
         assert evaluation.results[f"{seconds}_per_1k"].to_numpy() == pytest.approx(per_1k)
     assert cell.time_infer_s_per_1k == reference.time_infer_s_per_1k, "an imputed cell has the reference's seconds"
-    board = evaluation.leaderboard(include_elo=False)
-    assert {"time_train_s", "time_train_s_per_1k", "time_infer_s", "median_time_infer_s_per_1k"} <= set(board.columns)
-    assert board.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
-    assert board.loc["ToyTuned (tuned@2)", "tags"] == "calibration: temperature"
-    assert board.loc[[REFERENCE, "ToyTuned (default)"], "imputed"].tolist() == [0.0, 0.25], "one of four cells"
+    measured = evaluation.results
+    assert np.allclose(measured.time_end_to_end_s, measured.time_to_deploy_s + measured.time_infer_s)
+    assert "time_machine_s" not in measured, "the machine time is on no leaderboard"
+    leaderboard = evaluation.leaderboard(include_elo=False)
+    named = {"time_to_deploy_s", "time_to_deploy_s_per_1k", "median_time_infer_s_per_1k", "median_time_final_fit_s"}
+    assert named | {"time_model_fit_s", "median_time_end_to_end_s_per_1k"} <= set(leaderboard.columns)
+    assert measured.cost_to_deploy_usd.isna().all(), "a toy machine has no price"
+    assert not any(column.startswith(("cost", "median_cost")) for column in leaderboard.columns), (
+        "nor a cost on a leaderboard"
+    )
+    assert not any("machine" in column or "time_train" in column for column in leaderboard.columns)
+    assert leaderboard.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
+    assert leaderboard.loc["ToyTuned (tuned@2)", "tags"] == "calibration: temperature"
+    assert leaderboard.loc[[REFERENCE, "ToyTuned (default)"], "imputed"].tolist() == [0.0, 0.25], "one of four cells"
     by_dataset = evaluation.view("headline").groupby(["method", "dataset"]).metric_error.mean().unstack("method")
     low, middle = by_dataset.min(axis=1), by_dataset.median(axis=1)
     normalized = ((by_dataset[REFERENCE] - low) / (middle - low)).clip(0, 1).mean()
-    assert board.loc[REFERENCE, "normalized-error"] == pytest.approx(normalized)
-    assert set(evaluation.leaderboard(include_elo=False, kinds=["system"]).index) == set(board.index)
+    assert leaderboard.loc[REFERENCE, "normalized-error"] == pytest.approx(normalized)
+    assert set(evaluation.leaderboard(include_elo=False, kinds=["system"]).index) == set(leaderboard.index)
 
-    working = context.evaluate(
-        store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=EvaluationSettings(reference=(REFERENCE,))
-    )
+    working = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
     tuned = working.results[working.results.method == "ToyTuned (default)"].set_index(["dataset", "fold"])
     assert tuned.imputed.to_dict() == {
         ("toy_binary", 0): False,
@@ -244,8 +265,10 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert not common.imputed.any()
     assert set(working.view("common_support", methods=["ToySystem"]).dataset) == set(DATASETS)
 
-    board = working.leaderboard("common_support", include_elo=False)
-    assert sorted(board.index) == sorted(common.method.unique()) and {"rank", "improvability"} <= set(board.columns)
+    leaderboard = working.leaderboard("common_support", include_elo=False)
+    assert sorted(leaderboard.index) == sorted(common.method.unique()) and {"rank", "improvability"} <= set(
+        leaderboard.columns
+    )
     with pytest.raises(ValueError, match="the views are"):
         working.view("everything")
 
@@ -256,9 +279,7 @@ def test_the_eligible_view_holds_the_tasks_inside_the_declared_limits_of_a_metho
     decided = {"class": "unsupported_input", "status": "unfixable", "decided_by": "maintainer"}
     store = _store(tmp, "unsupported", triage=_worklist(tmp, signature, "unsupported", **decided))
 
-    evaluation = context.evaluate(
-        store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=EvaluationSettings(reference=(REFERENCE,))
-    )
+    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
     assert evaluation.unsupported.to_dict("records") == [{"base_method": "ToyTuned", "dataset": "toy_reg"}]
     eligible = evaluation.view("eligible", eligible_for=["ToyTuned"])
     assert set(eligible.dataset) == {"toy_binary"} and set(eligible.base_method) == {"ToySystem", "ToyTuned"}
@@ -337,19 +358,21 @@ def test_a_method_is_partial_on_a_release_that_holds_datasets_its_own_release_do
     eligible = evaluation.view("eligible", eligible_for=["ToyCalibrated"])
     assert set(eligible.dataset) == {"toy_binary"} and set(eligible.base_method) == {"ToySystem", "ToyCalibrated"}
 
-    board = evaluation.leaderboard()
-    assert board.attrs["elo_anchor"] == REFERENCE and board.loc[REFERENCE, "elo"] == pytest.approx(1000)
-    marked = board[board.partial]
+    leaderboard = evaluation.leaderboard()
+    assert leaderboard.attrs["elo_anchor"] == REFERENCE and leaderboard.loc[REFERENCE, "elo"] == pytest.approx(1000)
+    marked = leaderboard[leaderboard.partial]
     assert set(marked.index) == set(entries.index[entries.partial]) and set(marked.n_datasets) == {1}
-    assert set(board[~board.partial].index) == set(entries.index[entries.headline])
-    assert set(board[~board.partial].n_datasets) == {3}
+    assert set(leaderboard[~leaderboard.partial].index) == set(entries.index[entries.headline])
+    assert set(leaderboard[~leaderboard.partial].n_datasets) == {3}
     headline = evaluation.leaderboard(partial=False)
-    assert list(headline.index) == list(board.index[~board.partial]) and not headline.partial.any()
-    assert headline["rank"].tolist() == board.loc[~board.partial, "rank"].tolist(), (
+    assert list(headline.index) == list(leaderboard.index[~leaderboard.partial]) and not headline.partial.any()
+    assert headline["rank"].tolist() == leaderboard.loc[~leaderboard.partial, "rank"].tolist(), (
         "a partial method changes no row of a headline entry"
     )
     alone = evaluation.leaderboard(methods=["ToyCalibrated"])
-    assert alone.partial.all() and alone.attrs["elo_anchor"] is None, "a board without the reference has no anchor"
+    assert alone.partial.all() and alone.attrs["elo_anchor"] is None, (
+        "a leaderboard without the reference has no anchor"
+    )
     shared = evaluation.leaderboard("common_support")
     assert not shared.partial.any() and set(shared.n_datasets) == {1}
     assert shared.loc[REFERENCE, "elo"] == pytest.approx(1000)
@@ -373,7 +396,9 @@ def test_a_cell_no_reference_has_keeps_its_entry_out_of_the_views_that_hold_it()
     cells = pd.DataFrame({"dataset": ["d", "d", "d", "e"], "fold": [0, 1, 2, 0]})
 
     def entry(method: str, errors: list[float | None]) -> pd.DataFrame:
-        frame = cells.assign(method=method, base_method=method, metric_error=errors, time_train_s=1.0, time_infer_s=0.1)
+        frame = cells.assign(
+            method=method, base_method=method, metric_error=errors, time_to_deploy_s=1.0, time_infer_s=0.1
+        )
         return frame.assign(status=np.where(frame.metric_error.isna(), "failed", "ok"))
 
     entries = pd.concat([entry("A", [0.2, 0.4, None, None]), entry("R", [0.5, 0.1, 0.3, None])], ignore_index=True)
@@ -388,3 +413,36 @@ def test_a_cell_no_reference_has_keeps_its_entry_out_of_the_views_that_hold_it()
     lenient = impute(entries.replace({"metric_error": {0.5: 0.05}}), cells, EvaluationSettings(reference=("R",)))
     lenient = lenient.set_index(["method", "dataset", "fold"])
     assert lenient.loc[("A", "d", 2)].metric_error == pytest.approx(0.3), "0.3 of the reference against a mean of 0.3"
+
+
+def test_a_dataset_is_imputed_whole_only_under_a_limit_on_its_failed_share():
+    cells = pd.DataFrame({"dataset": ["d", "d", "d"], "fold": [0, 1, 2]})
+    errors = {"A": [0.2, None, None], "R": [0.5, 0.1, 0.3]}
+    entries = pd.concat(
+        [
+            cells.assign(method=m, base_method=m, metric_error=e, time_to_deploy_s=1.0, time_infer_s=0.1)
+            for m, e in errors.items()
+        ],
+        ignore_index=True,
+    )
+    entries["status"] = np.where(entries.metric_error.isna(), "failed", "ok")
+
+    def imputed(settings: EvaluationSettings) -> list[bool]:
+        return impute(entries, cells, settings).set_index(["method", "fold"]).loc["A"].sort_index().imputed.tolist()
+
+    assert EvaluationSettings().max_failed_share_of_dataset is None
+    assert imputed(EvaluationSettings(reference=("R",))) == [False, True, True], "the split that ran keeps its value"
+    assert imputed(EvaluationSettings(reference=("R",), max_failed_share_of_dataset=1 / 3)) == [True, True, True]
+
+
+def test_an_evaluation_of_tuned_entries_fails_first_on_a_store_without_reference_files(ran, tmp_path):
+    tmp, _ = ran
+    store = _store(tmp, "no-references")
+    bare = tmp_path / "bucket"
+    shutil.copytree(store.root, bare, ignore=shutil.ignore_patterns(layout.REFERENCE))
+    with pytest.raises(FileNotFoundError, match=r"no reference file for 4 of the 4 splits the tuned entries score"):
+        _context().evaluate(ResultStore(bare, ARENA), ["ToySystem"], subset=TWO_SPLITS)
+    single = TabArenaV0pt2Context(RELEASE, n_configs=1).evaluate(
+        ResultStore(bare, ARENA), ["ToySystem"], subset=TWO_SPLITS
+    )
+    assert set(single.results.base_method) == {"ToySystem"}, "a default entry is the score its record states"

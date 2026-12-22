@@ -1,4 +1,4 @@
-"""A study next to the board: its entries, its difference to the board, and the spread over seeds."""
+"""A study next to the leaderboard: its entries, its difference to the leaderboard, and the spread over seeds."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from tabarena.contexts.tabarena_v0pt2 import (
     Subset,
     TabArenaV0pt2Context,
-    against_board,
+    against_leaderboard,
     evaluation,
     post_effect,
     seed_spread,
@@ -27,17 +27,17 @@ HASH = "test_labels_hash"
 
 @pytest.fixture(scope="module")
 def hosted(tmp_path_factory):
-    """ToyTuned on the board, and the same plan under two more seeds in the study ``seeds``."""
+    """ToyTuned on the leaderboard, and the same plan under two more seeds in the study ``seeds``."""
     tmp = tmp_path_factory.mktemp("study")
     with pytest.MonkeyPatch.context() as monkeypatch:
-        board = tuned_run(tmp, monkeypatch)
+        leaderboard = tuned_run(tmp, monkeypatch)
         for dataset in TUNED_DATASETS:
             for config in range(len(TUNED_CONFIGS)):
                 for replicate in (1, 2):
                     run(tmp, "ToyTuned", dataset, config=config, seed_replicate=replicate, study_name="seeds")
         pack(tmp / "items" / "ToyTuned", tmp / "packed-seeds", study="seeds")
         upload(tmp / "packed-seeds", arena=ARENA, method="ToyTuned", bucket=folder_bucket(tmp / "bucket"))
-        yield board
+        yield leaderboard
 
 
 @pytest.fixture(scope="module")
@@ -45,17 +45,17 @@ def entries(hosted) -> pd.DataFrame:
     return TabArenaV0pt2Context(RELEASE).study(hosted.store(), "seeds", ["ToyTuned"], seed_replicates=(1, 2))
 
 
-def test_a_study_is_read_next_to_the_board_and_changes_nothing_of_it(hosted, entries):
+def test_a_study_is_read_next_to_the_leaderboard_and_changes_nothing_of_it(hosted, entries):
     context, store = TabArenaV0pt2Context(RELEASE), hosted.store()
-    board = context.entries(store, "ToyTuned")
+    leaderboard = context.entries(store, "ToyTuned")
 
     assert set(zip(entries.study, entries.seed_replicate, strict=True)) == {("", 0), ("seeds", 1), ("seeds", 2)}
     own = entries[entries.study == ""].drop(columns=["study", "seed_replicate"]).reset_index(drop=True)
-    pd.testing.assert_frame_equal(own, board)
+    pd.testing.assert_frame_equal(own, leaderboard)
     for replicate in (1, 2):
         rows = entries[entries.seed_replicate == replicate]
-        assert list(rows.method) == list(board.method) and list(rows.dataset) == list(board.dataset)
-        assert list(rows.n_tried) == list(board.n_tried) and list(rows.status) == list(board.status)
+        assert list(rows.method) == list(leaderboard.method) and list(rows.dataset) == list(leaderboard.dataset)
+        assert list(rows.n_tried) == list(leaderboard.n_tried) and list(rows.status) == list(leaderboard.status)
     seeds = store.of_study("seeds")
     assert context.state(seeds, "ToyTuned", seed_replicate=1).state == context.state(store, "ToyTuned").state
     assert context.state(seeds, "ToyTuned").why.startswith(f"{len(context.planned('ToyTuned')):,} planned items")
@@ -76,17 +76,17 @@ def test_a_seed_study_gives_the_spread_of_an_entry_over_the_seeds(entries):
     assert seed_spread(entries[entries.seed_replicate == 0]).empty
 
 
-def test_a_study_is_held_against_the_board_on_the_splits_both_have(entries):
-    table = against_board(entries)
+def test_a_study_is_held_against_the_leaderboard_on_the_splits_both_have(entries):
+    table = against_leaderboard(entries)
     done = entries[(entries.study == "") & (entries.status == "ok")]
 
     assert len(table) == len(done) and set(table.n_splits) == {1}
     one = table.iloc[-1]
     rows = entries[(entries.method == one.method) & (entries.dataset == one.dataset)]
-    assert one.error_board == pytest.approx(float(rows[rows.study == ""].metric_error.iloc[0]))
+    assert one.error_leaderboard == pytest.approx(float(rows[rows.study == ""].metric_error.iloc[0]))
     assert one.error_study == pytest.approx(rows[rows.study == "seeds"].metric_error.astype(float).mean())
-    assert one.difference == pytest.approx(one.error_study - one.error_board)
-    assert against_board(entries[entries.study == ""]).empty
+    assert one.difference == pytest.approx(one.error_study - one.error_leaderboard)
+    assert against_leaderboard(entries[entries.study == ""]).empty
 
 
 def test_the_effect_of_calibration_and_the_decision_rule_is_read_from_the_two_errors_of_a_record(hosted):
@@ -168,7 +168,7 @@ def test_methods_that_scored_other_test_rows_of_a_split_are_not_evaluated_togeth
         assert store.records("ToySystem")[HASH].notna().all()
         assert scored_other_rows(store, ["ToyCalibrated", "ToySystem", "ToyTuned"]) == apart
 
-    # the methods no view shows are not held against the others, and a study is not read next to the board
+    # the methods no view shows are not held against the others, and a study is not read next to the leaderboard
     context, complete = TabArenaV0pt2Context(RELEASE), SimpleNamespace(state="complete")
     assert len(context.evaluate(store, ["ToySystem", "ToyTuned"]).results) == 0, "both are incomplete"
     with monkeypatch.context() as patch:
@@ -176,14 +176,16 @@ def test_methods_that_scored_other_test_rows_of_a_split_are_not_evaluated_togeth
         with pytest.raises(ValueError, match="scored on the same test rows:\\n  toy_multi r0_f0"):
             context.evaluate(store, ["ToySystem", "ToyTuned"])
     run(tmp_path, "ToySystem", "toy_multi")
-    pack(tmp_path / "items" / "ToySystem", tmp_path / "packed-board", study="")
-    upload(tmp_path / "packed-board", arena=ARENA, method="ToySystem", bucket=bucket)
-    with pytest.raises(ValueError, match="The study small is not read next to the board"):
+    pack(tmp_path / "items" / "ToySystem", tmp_path / "packed-leaderboard", study="")
+    upload(tmp_path / "packed-leaderboard", arena=ARENA, method="ToySystem", bucket=bucket)
+    with pytest.raises(ValueError, match="The study small is not read next to the leaderboard"):
         context.study(store.of_study(""), "small", ["ToySystem"])
     # a subset without the dataset is read: the rows of a dataset outside it are not looked at
     binary = Subset("binary", tasks=lambda spec: spec.name == "toy_binary", splits=lambda spec: [(0, 0)])
     assert (
-        scored_other_rows(store, ["ToySystem"], datasets=set(context.cells(binary).dataset), board=store.of_study(""))
+        scored_other_rows(
+            store, ["ToySystem"], datasets=set(context.cells(binary).dataset), leaderboard=store.of_study("")
+        )
         == []
     )
     with monkeypatch.context() as patch:  # both refusals name the first ten and count the rest
@@ -197,4 +199,4 @@ def test_methods_that_scored_other_test_rows_of_a_split_are_not_evaluated_togeth
     with monkeypatch.context() as patch:
         patch.setattr(evaluation, "scored_other_rows", lambda *_, **given: held.append(given) or [])
         study_entries(context, store.of_study(""), "small", ["ToySystem"], subset=binary)
-    assert held[0]["datasets"] == {"toy_binary"} and held[0]["board"] is not None
+    assert held[0]["datasets"] == {"toy_binary"} and held[0]["leaderboard"] is not None

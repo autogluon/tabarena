@@ -71,6 +71,8 @@ class AgenticMLPModel(AbstractTorchModel):
     License: MIT
     """
 
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+
     ag_key = "TA-MLP-A"
     ag_name = "TA-MLP-A"
     ag_priority = 75

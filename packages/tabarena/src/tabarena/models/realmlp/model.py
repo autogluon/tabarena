@@ -10,7 +10,10 @@ import numpy as np
 import pandas as pd
 from autogluon.tabular import __version__
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
+from autogluon.tabular.models.realmlp.realmlp_model import RealMLPModel as _AutoGluonRealMLPModel
 from sklearn.impute import SimpleImputer
+
+from tabarena.models._fallbacks import MAX_COLS, SEQUENTIAL_FOLDS, ladder, row_cap
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,10 @@ class RealMLPModel(AbstractTorchModel):
     Authors: David Holzmüller, Léo Grinsztajn, Ingo Steinwart
     Codebase: https://github.com/dholzmueller/pytabkit
     License: Apache-2.0
+
+    A fit runs on all columns; the fallback steps cap them (``ag.keep_top_features``). The host memory estimate
+    is pytabkit's estimate of the model's tensors; the GPU estimate, which places the folds of a bag on the card, is
+    AutoGluon's (:meth:`_estimate_gpu_memory_usage_static`).
     """
 
     ag_key = "TA-REALMLP"
@@ -51,6 +58,20 @@ class RealMLPModel(AbstractTorchModel):
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_num_gpus = 1
     default_resources_physical_cores_only = True
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the same for
+    #: every dataset. Step 1 fits the folds one after the other (one copy of the data on the card and the host).
+    #: gse40279_methylation_age, 656 rows x 473,035 columns, ran past its 4 h fit limit. On 656 rows (CPU, 96
+    #: cores) pytabkit's conversion of the table grows with the square of the columns (19 s at 80,000, 73 s at
+    #: 160,000, about 11 min at 473,035), and an epoch of RealMLP's training about linearly (about 10 s at
+    #: 160,000). At 50,000 columns the conversion takes about 7 s and the 256 epochs a fraction of the limit;
+    #: 25,000 columns halve the training. Steps 3 and 4 keep that cap and fit on a stratified sample of at most
+    #: 250,000 rows and 500M cells, then 100,000 rows and 200M cells, for numerai_v5_2_1m (1M x 2,377).
+    fallbacks: ClassVar[tuple[dict, ...]] = ladder(
+        {**SEQUENTIAL_FOLDS, MAX_COLS: 50_000},
+        {MAX_COLS: 25_000},
+        row_cap(250_000, 500_000_000),
+        row_cap(100_000, 200_000_000),
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -169,8 +190,9 @@ class RealMLPModel(AbstractTorchModel):
         impute_bool = hyp.pop("impute_bool", True)
         name_categories = hyp.pop("name_categories", True)
 
-        hyp = self._set_predict_batch_size(hyp=hyp, n_features=len(X.columns))
-        self._hp_override_large_features(hyp=hyp, n_features=len(X.columns))
+        n_features = min(X.shape[1], self.params_aux.get("keep_top_features") or X.shape[1])  # the columns kept
+        hyp = self._set_predict_batch_size(hyp=hyp, n_features=n_features)
+        self._hp_override_large_features(hyp=hyp, n_features=n_features)
         self.model = model_cls(
             n_threads=num_cpus,
             device=device,
@@ -265,15 +287,13 @@ class RealMLPModel(AbstractTorchModel):
                     valid_raw_types=["int", "float"],
                     invalid_special_types=["bool"],
                 )
-                self._features_to_keep = [
-                    f for f in self._feature_metadata.get_features() if f not in self._features_to_impute
-                ]
+                imputed = set(self._features_to_impute)
+                self._features_to_keep = [f for f in self._feature_metadata.get_features() if f not in imputed]
             if self._features_to_impute:
                 self._imputer = SimpleImputer(strategy="mean", add_indicator=True)
                 self._imputer.fit(X=X[self._features_to_impute])
-                self._indicator_columns = [
-                    c for c in self._imputer.get_feature_names_out() if c not in self._features_to_impute
-                ]
+                imputed = set(self._features_to_impute)
+                self._indicator_columns = [c for c in self._imputer.get_feature_names_out() if c not in imputed]
         if self._imputer is not None:
             X_impute = self._imputer.transform(X=X[self._features_to_impute])
             X_impute = pd.DataFrame(
@@ -337,6 +357,18 @@ class RealMLPModel(AbstractTorchModel):
 
     def _get_default_stopping_metric(self):
         return self.eval_metric
+
+    @classmethod
+    def _estimate_gpu_memory_usage_static(
+        cls, *, X: pd.DataFrame, hyperparameters: dict | None = None, **kwargs
+    ) -> int:
+        """AutoGluon's estimate of the peak VRAM of a RealMLP fit and its prediction.
+
+        AutoGluon's fold scheduler reads it to put no more folds of a bag on one card than fit there; without a GPU
+        estimate every fold lands on the same card. It is calibrated on TabArena and BeyondArena tasks without an
+        underestimate (a 1.65 GB base, then terms per row, per feature and per cell).
+        """
+        return _AutoGluonRealMLPModel._estimate_gpu_memory_usage_static(X=X, hyperparameters=hyperparameters, **kwargs)
 
     @classmethod
     def _estimate_memory_usage_static(

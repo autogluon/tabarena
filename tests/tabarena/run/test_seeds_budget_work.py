@@ -28,7 +28,7 @@ def test_the_seed_derivation_is_frozen():
         assert (seeds.data, seeds.model, seeds.refit) == expected, (root, repeat, fold, config, replicate)
 
 
-def test_seeds_follow_the_rules_of_the_board():
+def test_seeds_follow_the_rules_of_the_leaderboard():
     a, b = Seeds.derive(7, 0, 0, 0), Seeds.derive(7, 0, 0, 5)
     assert a.data == b.data  # every config of a method shares its inner folds
     assert a.model != b.model

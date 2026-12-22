@@ -130,12 +130,13 @@ class TaskKernel:
     @classmethod
     def of(cls, scorer: Any) -> TaskKernel | None:
         """The kernel of a :class:`~data_foundry.task.RowScorer`; ``None`` where the kernels do not compute its
-        metric or where the task's scorer refuses its rows (it then raises on every call, as before).
+        metric, where the task's scorer refuses its rows (it then raises on every call, as before), or for a
+        subclass, which may change what a call does (count it, hold its values to a range).
         """
         from data_foundry.metrics import metric_optimum
         from data_foundry.task import RowScorer
 
-        if not isinstance(scorer, RowScorer) or not _computes(scorer):
+        if type(scorer) is not RowScorer or not _computes(scorer):
             return None
         spec = scorer.info.metric
         try:

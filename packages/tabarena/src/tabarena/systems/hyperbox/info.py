@@ -45,5 +45,5 @@ hyperbox_info = SystemInfo(
     system_cls=HyperboxSystemModel,
     config_generator=gen_hyperbox,
     method_metadata=hyperbox_method_metadata,
-    pip_extra=("hyperbox-gbdt==0.1.2",),
+    pip_extra=("hyperbox-gbdt==0.1.3",),
 )

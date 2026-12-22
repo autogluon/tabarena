@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from data_foundry.task import TaskSpec
 
@@ -19,12 +20,39 @@ def _first_split(spec: TaskSpec) -> list[tuple[int, int]]:
     return sorted((facts.repeat, facts.fold) for facts in spec.split_facts)[:1]
 
 
+@cache
+def _committed_counts() -> dict[str, int]:
+    from tabarena.contexts.tabarena_v0pt2.core import load_counts
+
+    return load_counts()
+
+
+def core_subset(counts: Mapping[str, int] | None = None, name: str = "core") -> Subset:
+    """The core subset: the first splits of every task, as many as its count, ordered by repeat and fold.
+
+    Args:
+        counts: The split count of every task; the committed counts (``core.CORE_COUNTS``) when ``None``.
+        name: The name of the subset.
+    """
+
+    def splits(spec: TaskSpec) -> list[tuple[int, int]]:
+        known = _committed_counts() if counts is None else counts
+        if spec.name not in known:
+            raise KeyError(
+                f"{spec.name} has no core split count yet: run the core roster on all its splits, then "
+                "`python -P -m tabarena.contexts.tabarena_v0pt2.core --store <store> --write`."
+            )
+        return sorted((facts.repeat, facts.fold) for facts in spec.split_facts)[: known[spec.name]]
+
+    return Subset(name, splits=splits)
+
+
 @dataclass(frozen=True)
 class Subset:
     """A named part of a release.
 
     Args:
-        name: The name a plan and a board state.
+        name: The name a plan and a leaderboard state.
         tasks: Whether a task is in the subset; it reads the task spec only.
         splits: The outer splits of a task in the subset, as ``(repeat, fold)`` pairs; every split when ``None``.
         published: Whether numbers on the subset may leave the team.
@@ -44,7 +72,11 @@ class Subset:
 
 SUBSETS: dict[str, Subset] = {
     "full": Subset("full"),
-    "pilot": Subset("pilot", splits=_first_split, published=False),
+    "lite": Subset("lite", splits=_first_split, published=False),
+    "core": core_subset(),
 }
-"""``full`` is every split of every task and the reference until a default subset is chosen. ``pilot`` is the first
-split of every task: for the pilot and the budget values, and its numbers are never published."""
+"""``core`` is the subset of the leaderboard: the first splits of every task, as many as its count in the committed
+counts (:mod:`tabarena.contexts.tabarena_v0pt2.core`), at least 3, more where the ranks vary between splits and a
+split is cheap. ``full`` is every split of every task: the core roster runs it, which is what the counts are
+computed from. ``lite`` is the first split of every task, as TabArena-Lite was in v0.1: for pilots and the budget
+values, and its numbers are not published."""

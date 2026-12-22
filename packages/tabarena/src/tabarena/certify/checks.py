@@ -7,9 +7,12 @@ method's own noise, the distance between two identical runs, is the yardstick of
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import json
 import pickle
-import statistics
+import subprocess
+import sys
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -17,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+import pandas as pd
 from data_foundry.task import Predictions
 
 from tabarena.certify import cases, toys
@@ -38,12 +42,10 @@ from tabarena.pipeline import (
     checks as suites,
     pooled_oof,
 )
-from tabarena.run import Budget, deadline
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
-    import pandas as pd
     from data_foundry.task import Task
 
     from tabarena.method import MethodSettings
@@ -62,7 +64,8 @@ STATE_TABLE_MULTIPLE = 16
 HUB_PREFIXES = ("models--", "datasets--", "spaces--")
 CACHE_NOISE = ("matplotlib", "fontconfig", "pip", "uv", "data_foundry", "tabarena", "pre-commit", "ruff")
 """Folders of ``~/.cache`` that hold no download of a method."""
-BATCH_SIZES = (1, 100, 1_000)
+AT_SIZE_ROWS = 45_000
+"""The rows of the toy task of ``predicts_rows_jointly_at_size``."""
 TIMED_PHASES = ("fit", "prepare_predict", "predict")
 """The phases of a run inside one of its two clocks."""
 DATASET_HOSTS = ("openml.org", "kaggle.com", "archive.ics.uci.edu")
@@ -88,7 +91,7 @@ class Check:
 
     name: str
     kind: Literal["gate", "property"]
-    tier: Literal["fast", "large", "contamination"]
+    tier: Literal["fast", "contamination"]
     run: Callable[[Session], Verdict]
     about: str
 
@@ -112,9 +115,6 @@ class Session:
 
     Args:
         probe: Runs the method.
-        large_task: The task of the large tier; a wide toy task when ``None``.
-        short_budget_s: The fit budget of the time-limit check.
-        limit_configs: Further configs the time-limit check runs.
         release: The release whose tasks the contamination tier probes, as ``name@version``.
         release_store: Where the release is read from; Data Foundry's default when ``None``.
         datasets: The tasks of the release the contamination tier probes; every plain one when ``None``.
@@ -125,18 +125,14 @@ class Session:
         self,
         probe: Probe,
         *,
-        large_task: Task | None = None,
-        short_budget_s: float = 30.0,
-        limit_configs: tuple[int, ...] = (),
         release: str | None = None,
         release_store: str | None = None,
         datasets: tuple[str, ...] | None = None,
         contamination_options: dict[str, Any] | None = None,
     ):
-        self.probe, self.large_task = probe, large_task
+        self.probe = probe
         self.release, self.release_store, self.datasets = release, release_store, datasets
         self.contamination_options = dict(contamination_options or {})
-        self.short_budget_s, self.limit_configs = short_budget_s, limit_configs
         self.settings: MethodSettings = probe.own_settings
         stated = self.settings.problem_types
         self.problems = tuple(p for p in toys.PROBLEMS if stated is None or p in stated)
@@ -204,13 +200,11 @@ class Session:
             self._direct[problem] = self.probe.fit(self.base(problem))
         return self._direct[problem]
 
-    def large(self) -> Task:
-        """The task of the large tier: the one given, or a toy with 20,000 rows and 24 features."""
-        if self.large_task is not None:
-            return self.large_task
+    def at_size(self) -> Task:
+        """A toy task of :data:`AT_SIZE_ROWS` rows: 30,000 train rows and 15,000 test rows over three folds."""
         problem = self.first
         return self.task(
-            f"large_{problem}", lambda: toys.toy_frame(problem, rows=20_000, features=20, seed=11), problem
+            f"at_size_{problem}", lambda: toys.toy_frame(problem, rows=AT_SIZE_ROWS, features=20, seed=11), problem
         )
 
 
@@ -279,7 +273,12 @@ def validation_report(s: Session) -> Verdict:
 
 
 def weights(s: Session) -> Verdict:
-    """A method that declares weight use changes its predictions when the weights favour the other population."""
+    """A method that declares weight use changes its predictions when the weights favour the other population.
+
+    The weight column is the toy's training weight and its validation weight, as the weighted tasks of a release
+    state it: a method that picks checkpoints or ensemble members on its validation rows scores them with the
+    weights there, as it does on such a task.
+    """
     problem = s.first
     runs = []
     for favour in (0, 1):
@@ -288,6 +287,7 @@ def weights(s: Session) -> Verdict:
             lambda f=favour: toys.weighted_frame(problem, favour=f),
             problem,
             sample_weight=toys.WEIGHT,
+            validation_weight=toys.WEIGHT,
         )
         runs.append(s.probe.run(task, f"{problem}-weights{favour}").ok())
     gap = distance(runs[0].arrays.pred_test, runs[1].arrays.pred_test)
@@ -323,8 +323,9 @@ def metric_in_fit(s: Session) -> Verdict:
         pooled.append(set(index[(fold_of >= 0).any(axis=0)].tolist()))
     per_child = [0] * len(children)
     elsewhere = 0
+    named = direct.train_ids.names if direct.train_ids is not None else np.asarray
     for call in calls:
-        rows = set(call["rows"])
+        rows = set(named(call["rows"]).tolist())
         child = next((k for k, side in enumerate(children) if rows <= side), None)
         if child is not None:
             per_child[child] += 1
@@ -627,6 +628,88 @@ def fit_without_validation(s: Session) -> Verdict:
     return Verdict("pass", detail=detail, note=note)
 
 
+SPLIT_FUNCTIONS = (
+    ("autogluon.core.utils", "generate_train_test_split"),
+    ("autogluon.core.utils.utils", "generate_train_test_split"),
+    ("sklearn.model_selection", "train_test_split"),
+    ("sklearn.model_selection._split", "train_test_split"),
+)
+"""The functions a model calls to hold out rows of its own; a call to one in a fit without validation is recorded."""
+
+
+@contextlib.contextmanager
+def _split_calls() -> Iterator[list[str]]:
+    """The callers of :data:`SPLIT_FUNCTIONS` while the block runs, as ``file:line`` of the frame that called."""
+    import importlib
+
+    calls: list[str] = []
+    patched = []
+    for module_name, name in SPLIT_FUNCTIONS:
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        original = getattr(module, name, None)
+        if original is None:
+            continue
+
+        def watched(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            caller = traceback.extract_stack(limit=3)[0]
+            calls.append(f"{caller.filename}:{caller.lineno}")
+            return _original(*args, **kwargs)
+
+        setattr(module, name, watched)
+        patched.append((module, name, original))
+    try:
+        yield calls
+    finally:
+        for module, name, original in patched:
+            setattr(module, name, original)
+
+
+def own_split(s: Session) -> Verdict:
+    """A model that does not state ``needs_validation`` holds out no rows of its own in a fit without validation.
+
+    The run gives most methods no validation rows. A model that then splits a random hold-out off its training
+    rows for early stopping ignores the task's groups and time. Such a model states ``needs_validation`` and is
+    never run without validation; one that does not is fit here under ``NoValidation`` while the split functions
+    models use are watched (:data:`SPLIT_FUNCTIONS`). A split inside a library's own code is not seen.
+    """
+    if s.probe.entry.kind == "system":
+        return Verdict("skip", note="a system makes its own folds; it keeps groups apart in them as it states.")
+    if s.settings.needs_validation:
+        return Verdict("skip", note="the method states needs_validation and is never run without validation.")
+    from tabarena.pipeline import NoValidation
+
+    with _split_calls() as calls:
+        s.probe.fit(s.base(s.first), pipeline={"validation": NoValidation()})
+    detail = {"calls": sorted(set(calls))}
+    if calls:
+        note = f"a fit without validation holds out rows of its own at {sorted(set(calls))}: state needs_validation."
+        return Verdict("fail", detail=detail, note=note)
+    return Verdict("pass", detail=detail)
+
+
+def label_time(s: Session) -> Verdict:
+    """On a task whose time dates the label, a method fits with the time in its train rows only and predicts test
+    rows that come without it. The detail states the kind of its inner splits, which is the method's choice.
+    """
+    if "regression" not in s.problems:
+        return Verdict("skip", note="the toy task of a time that dates the label is a regression task.")
+    frame, problem, options = toys.case_frames()["label_time"]
+    task = s.task("label_time", lambda: frame, problem, **options)
+    try:
+        direct = s.probe.fit(task)
+        values = np.asarray(direct.predict().values, dtype=np.float64)
+    except ValueError as error:
+        return Verdict("fail", detail={"error": str(error)[:400]}, note=f"the fit is refused: {error}"[:300])
+    validation = direct.fitted.validation
+    detail = {"validation": None if validation is None else validation.kind, "rows": len(values)}
+    if not np.isfinite(values).all():
+        return Verdict("fail", detail=detail, note="the predictions of rows without a time are not all finite.")
+    return Verdict("pass", detail=detail)
+
+
 # -------------------------------------------------------------------------------------------- fast properties
 def forked_start(s: Session) -> Verdict:
     """``fork_safe``: an item in a fork of a process that has only imported predicts like one in a fresh process."""
@@ -648,6 +731,61 @@ def forked_start(s: Session) -> Verdict:
     return Verdict("recorded", value=not changed, detail=detail)
 
 
+def reloads_alike(s: Session) -> Verdict:
+    """Gate: the fitted method, pickled and loaded in a fresh process, predicts the test rows as the one in memory.
+
+    A run predicts with the object it fitted, so a model could predict from something the fitting process keeps
+    outside its fitted object: a module-level cache of training rows, a server it started, a file it deletes. The
+    fresh process (:mod:`tabarena.certify.reload`) has the pickle, the files the pickle names and the declared
+    weights, and nothing else. Its predictions have to match within the method's own repeat noise.
+    """
+    problem = s.first
+    direct = s.direct(problem)
+    test = direct.steps.transform(direct.test)
+    here = direct.fitted.predict(test)
+    noise = distance(here, direct.fitted.predict(test))
+    folder = s.probe.folder / "reload"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        (folder / "fitted.pkl").write_bytes(pickle.dumps(direct.fitted))
+    except Exception as error:
+        return Verdict("fail", note=f"the fitted method does not pickle: {type(error).__name__}: {error}"[:400])
+    (folder / "test.pkl").write_bytes(pickle.dumps(test))
+    hub = s.probe.hub()
+    spec = {"method": s.probe.method, "config": s.probe.config, "hub": None if hub is None else str(hub)}
+    (folder / "spec.json").write_text(json.dumps(spec))
+    started = time.perf_counter()
+    with (folder / "reload.log").open("wb") as log:
+        try:
+            done = subprocess.run(  # noqa: S603 - this interpreter, a module of this package
+                [sys.executable, "-P", "-m", "tabarena.certify.reload", str(folder)],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                timeout=s.probe.timeout_s,
+                check=False,
+            )
+            code = done.returncode
+        except subprocess.TimeoutExpired:
+            code = None
+    seconds = time.perf_counter() - started
+    written = folder / "predictions.pkl"
+    if code != 0 or not written.is_file():
+        tail = (folder / "reload.log").read_text(errors="replace").strip().splitlines()[-3:]
+        cause = "timed out" if code is None else f"exit code {code}"
+        return Verdict(
+            "fail",
+            detail={"seconds": seconds},
+            note=f"the reloaded method did not predict ({cause}): {' | '.join(tail)}"[:400],
+        )
+    there = pickle.loads(written.read_bytes())
+    gap = distance(here, there)
+    detail = {"problem": problem, "distance": gap, "repeat_noise": noise, "seconds": seconds}
+    if moved(gap, noise):
+        return Verdict("fail", detail=detail, note="the reloaded method predicts other values than the one in memory.")
+    return Verdict("pass", detail=detail)
+
+
 def seed(s: Session) -> Verdict:
     """``seed_sensitive``: another model seed on the same inner folds gives other predictions."""
     problem = s.first
@@ -663,29 +801,205 @@ def _on(pred: Predictions, rows: Any) -> Predictions:
     return Predictions(np.asarray(pred.values)[at], kind=pred.kind, index=rows)
 
 
-def joint_prediction(s: Session) -> Verdict:
-    """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
-    problem = s.first
-    direct = s.direct(problem)
+def with_decoys(test: Any, *, seed: int = 0) -> tuple[Any, pd.Index]:
+    """The test side with as many decoy rows again, shuffled in among the real ones, and the labels of the real rows.
+
+    A decoy is a row like the real ones: each feature column of the test rows permuted on its own, so the values
+    and their distribution are real and only their combination is not. The other row fields (groups, time) are
+    those of a permuted real row. A decoy's label is ``decoy-<k>``.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(test.X)
+    labels = pd.Index([f"decoy-{k}" for k in range(n)])
+    decoy_X = pd.DataFrame(
+        {c: test.X[c].iloc[rng.permutation(n)].to_numpy() for c in test.X.columns}, index=labels
+    ).astype(test.X.dtypes.to_dict())
+    picked, order = rng.permutation(n), rng.permutation(2 * n)
+    fields: dict[str, Any] = {}
+    for f in dataclasses.fields(test):
+        value = getattr(test, f.name)
+        if not hasattr(value, "iloc") or len(value) != n:
+            continue
+        other = decoy_X if f.name == "X" else value.iloc[picked].set_axis(labels)
+        fields[f.name] = pd.concat([value.set_axis(value.index.astype(object)), other]).iloc[order]
+    return dataclasses.replace(test, **fields), test.X.index
+
+
+def _joint_gaps(direct: Direct, *, parts: tuple[str, ...], singles: int) -> tuple[dict[str, float], float, str]:
+    """The distances of predictions of parts of the test rows from the same rows predicted all at once.
+
+    Args:
+        direct: The fitted method.
+        parts: Of ``half`` (every second row), ``reversed``, ``tenth`` (every tenth row) and ``decoys`` (the test
+            rows with as many decoys shuffled in, :func:`with_decoys`).
+        singles: The rows predicted one at a time, spread over the test rows.
+    """
     full = direct.predict()
     repeat = distance(full, direct.predict())
     n = len(full.index)
     gaps: dict[str, float] = {}
     batches = {"half": np.arange(0, n, 2), "reversed": np.arange(n)[::-1], "tenth": np.arange(0, n, 10)}
-    for name, rows in batches.items():
-        part = direct.predict(rows)
+    for name in parts:
+        if name == "decoys":
+            mixed, real = with_decoys(direct.test)
+            gaps[name] = distance(full, _on(direct.predict_on(mixed), real))
+            continue
+        part = direct.predict(batches[name])
         gaps[name] = distance(_on(full, part.index), part)
     try:
-        singles = [direct.predict(np.array([k])) for k in range(0, n, max(n // 8, 1))]
+        singles = [direct.predict(np.array([k])) for k in range(0, n, max(n // singles, 1))]
         gaps["single_rows"] = max(distance(_on(full, one.index), one) for one in singles)
     except Exception as error:
         gaps["single_rows"] = float("nan")
         note = f"a single row cannot be predicted: {type(error).__name__}."
     else:
         note = ""
+    return gaps, repeat, note
+
+
+def joint_prediction(s: Session) -> Verdict:
+    """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
+    problem = s.first
+    gaps, repeat, note = _joint_gaps(s.direct(problem), parts=("half", "reversed", "tenth", "decoys"), singles=8)
     worst = float(np.nanmax(list(gaps.values())))
     detail = {"problem": problem, "distances": gaps, "repeat_noise": repeat}
     return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
+
+
+def joint_prediction_at_size(s: Session) -> Verdict:
+    """``predicts_rows_jointly_at_size``: the comparison of ``predicts_rows_jointly`` on :meth:`Session.at_size`.
+
+    The base toy task is small enough that a wrapper never takes the paths it takes on large data: test rows
+    predicted in chunks, a training table cut to a row or cell cap, a capped context. 30,000 train rows and 15,000
+    test rows take most of them, so a prediction that depends on which rows share a chunk shows here. A
+    foundation model pays for its training rows in every predict call, so the check makes six calls: the full
+    test rows twice, every second row, the test rows with as many decoys and two single rows.
+    """
+    task = s.at_size()
+    gaps, repeat, note = _joint_gaps(s.probe.fit(task), parts=("half", "decoys"), singles=2)
+    worst = float(np.nanmax(list(gaps.values())))
+    detail = {"task": task.name, "distances": gaps, "repeat_noise": repeat}
+    return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
+
+
+GROUP_FLOOR = 0.01
+"""The distance a prediction may move when rows it may not read change, beyond its order noise.
+
+Predicting rows jointly moves a foundation model's predictions by 1e-5 to 1e-3 with the batch alone
+(``predicts_rows_jointly``); a model that reads rows of other groups moves them by far more on the grouped toy.
+"""
+
+GROUPS_PROBED = 8
+
+
+def _contrast(direct: Direct, rows: np.ndarray, context_a: np.ndarray, context_b: np.ndarray) -> tuple[float, float]:
+    """How far the predictions of ``rows`` move when the rows next to them change, and the order noise.
+
+    Returns:
+        The distance between ``rows`` predicted next to ``context_a`` and next to ``context_b``, and the distance
+        between ``rows`` next to ``context_a`` in two orders.
+    """
+    labels = direct.test.X.index[rows]
+    first = direct.predict(np.concatenate([rows, context_a]))
+    reordered = direct.predict(np.concatenate([context_a[::-1], rows[::-1]]))
+    other = direct.predict(np.concatenate([rows, context_b]))
+    return distance(_on(first, labels), _on(other, labels)), distance(_on(first, labels), _on(reordered, labels))
+
+
+def _relabelled(direct: Direct) -> Direct:
+    """The fit with other names for the test groups: the same rows in the same groups.
+
+    The names change in the group key and in the group columns of the roles, which a system reads.
+    """
+    test = direct.test
+    groups = test.groups
+    names = {g: f"renamed_{k}" for k, g in enumerate(pd.unique(groups))}
+    roles = test.roles
+    on = [c for c in test.info.column_roles.group if roles is not None and c in roles.columns]
+    if on:
+        roles = roles.copy()
+        for col in on:
+            values = roles[col]
+            roles[col] = values.map({v: f"renamed_{col}_{k}" for k, v in enumerate(pd.unique(values))})
+    return dataclasses.replace(direct, test=dataclasses.replace(test, groups=groups.map(names), roles=roles))
+
+
+def _renamed_groups(frame: pd.DataFrame, on: str) -> pd.DataFrame:
+    """``frame`` with the names of its groups permuted among themselves: the same rows in the same groups, in the
+    same order of first appearance.
+    """
+    names = pd.unique(frame[on])
+    moved = dict(zip(names, np.random.default_rng(toys.SEED).permutation(names), strict=True))
+    return frame.assign(**{on: frame[on].map(moved)})
+
+
+def groups(s: Session) -> Verdict:
+    """A prediction reads only the rows the task's grouping context allows, whichever rows come with it.
+
+    On a toy task whose groups carry signal, for each grouping context, with the steps of a run:
+
+    - ``other_groups``: a group's rows next to rows of other groups, and next to rows of yet other groups.
+    - ``partial_group``: the same with half of the group's rows, as when a test side holds part of a group.
+    - ``own_group`` (``none``): half of a group next to its other half, and next to as many rows of other groups.
+    - ``later_rows`` (``past_rows``): the early rows of a group next to its later rows, and next to as many rows
+      of other groups.
+    - ``group_names``: the test groups renamed, in the group key and in the group columns a system reads.
+    - ``fit_group_names`` (``none``): a fit on the same rows with the group names permuted, against a second fit
+      on the original names. A model or system that takes a group name as a feature moves.
+
+    The grouped toys cover two rows at each step under ``past_rows`` and a group named by two columns.
+
+    Each must leave the predictions in place beyond their order noise and :data:`GROUP_FLOOR`: rows of other
+    groups, and under ``none`` every other row, under ``past_rows`` every later row, are not the model's to read.
+    The order noise itself (the same rows in another order, ``row_order``) may not pass :data:`GROUP_FLOOR`.
+    """
+    problem = s.first
+    rng = np.random.default_rng(toys.SEED)
+    detail: dict[str, Any] = {"problem": problem}
+    failed: list[str] = []
+    for context, columns in toys.GROUP_CASES:
+        frame, roles = toys.grouped_case(problem, context, columns=columns)
+        case = context if columns == 1 else f"{context}_{columns}_columns"
+        task = s.task(f"toy_{problem}_groups_{case}", lambda f=frame: f, problem, **roles)
+        direct = s.probe.fit(task)
+        group = direct.test.groups.to_numpy()
+        step = direct.test.time.to_numpy() if context == "past_rows" else None
+        gaps: dict[str, list[tuple[float, float]]] = {}
+        for g in rng.permutation(pd.unique(group))[:GROUPS_PROBED]:
+            members = np.flatnonzero(group == g)
+            if step is not None:
+                members = members[np.argsort(step[members], kind="stable")]
+            others = rng.permutation(np.flatnonzero(group != g))
+            k, half = len(members), len(members) // 2
+            gaps.setdefault("other_groups", []).append(_contrast(direct, members, others[:k], others[k : 2 * k]))
+            first, second = members[:half], members[half:]
+            gaps.setdefault("partial_group", []).append(_contrast(direct, first, others[:half], others[k : k + half]))
+            if context == "none":
+                gaps.setdefault("own_group", []).append(_contrast(direct, first, second, others[: len(second)]))
+            if context == "past_rows":
+                gaps.setdefault("later_rows", []).append(_contrast(direct, first, second, others[: len(second)]))
+        full = direct.predict()
+        renamed = _relabelled(direct).predict()
+        gaps["group_names"] = [(distance(full, renamed), distance(full, direct.predict(np.arange(len(group))[::-1])))]
+        if context == "none":
+            other = s.task(
+                f"toy_{problem}_groups_{case}_renamed", lambda f=frame: _renamed_groups(f, toys.GROUP), problem, **roles
+            )
+            again = distance(full, s.probe.fit(task).predict())
+            gaps["fit_group_names"] = [(distance(full, s.probe.fit(other).predict()), again)]
+        found = {}
+        order = max(p[1] for pairs in gaps.values() for p in pairs)
+        if order > GROUP_FLOOR:  # the same rows in another order: a feature or a model that reads the row order
+            failed.append(f"{case}/row_order")
+        for name, pairs in gaps.items():
+            gap, noise = max(p[0] for p in pairs), max(p[1] for p in pairs)
+            found[name] = {"distance": gap, "order_noise": noise}
+            if moved(gap, noise, floor=GROUP_FLOOR):
+                failed.append(f"{case}/{name}")
+        detail[case] = found
+    if failed:
+        return Verdict("fail", detail=detail, note=f"predictions read rows the grouping context withholds: {failed}.")
+    return Verdict("pass", detail=detail)
 
 
 def column_names(s: Session) -> Verdict:
@@ -706,127 +1020,6 @@ def column_names(s: Session) -> Verdict:
     detail = {"problem": problem, "distance": gap, **held_against, "distance_between_seed_replicates": between_seeds}
     note = "both runs have the rows in the same other order, so only the columns differ."
     return Verdict("recorded", value=changed and gap > between_seeds, detail=detail, note=note)
-
-
-# -------------------------------------------------------------------------------------------------- large tier
-def time_limit(s: Session) -> Verdict:
-    """With a short budget the fit ends as ``ok`` or ``graceful_time_limit`` before its deadline."""
-    task = s.large()
-    budget = Budget(fit_s=s.short_budget_s, predict_s=s.probe.budget.predict_s, setup_s=s.probe.budget.setup_s)
-    over = deadline(s.short_budget_s)
-    detail, late = {}, []
-    for config in dict.fromkeys((s.probe.config, *s.limit_configs)):
-        probe = dataclasses.replace(s.probe, config=config, timeout_s=over + budget.setup_s + 600.0, _runs={})
-        try:
-            run = probe.run_child(task, f"time-limit-c{config}", budget=budget)
-        except RunFailedError as error:
-            detail[f"c{config}"] = {"outcome": "no record", "error": str(error)}
-            late.append(config)
-            continue
-        cause = None if run.record.failure is None else run.record.failure.exit_cause
-        parts = {} if run.record.failure is None else run.record.failure.budget_use.get("parts", {})
-        fit_s = run.record.timing.fit_s if run.record.timing is not None else parts.get("fit")
-        detail[f"c{config}"] = {"outcome": cause or "ok", "fit_s": fit_s, "budget_s": s.short_budget_s}
-        if cause not in (None, "graceful_time_limit") or (fit_s is not None and fit_s > over):
-            late.append(config)
-    detail["deadline_s"] = over
-    if late:
-        return Verdict("fail", detail=detail, note=f"configs {late} do not end in time or end with another failure.")
-    return Verdict("pass", detail=detail)
-
-
-def _limit_frames(settings: MethodSettings, problem: str) -> dict[str, Callable[[float], tuple[pd.DataFrame, str]]]:
-    """Per declared size limit, a function from a multiple of the limit to a toy frame of that size."""
-    frames: dict[str, Callable[[float], tuple[pd.DataFrame, str]]] = {}
-    folds = toys.FOLDS
-    if settings.max_rows:
-        frames["max_rows"] = lambda m: (
-            toys.toy_frame(problem, rows=int(m * settings.max_rows) * folds // (folds - 1), seed=21),
-            problem,
-        )
-    if settings.max_features:
-        frames["max_features"] = lambda m: (
-            toys.toy_frame(problem, rows=1_500, features=max(int(m * settings.max_features) - 4, 0), seed=22),
-            problem,
-        )
-    if settings.max_cells:
-        width = min(settings.max_features or 100, 100)
-        rows = settings.max_cells // width
-        frames["max_cells"] = lambda m: (
-            toys.toy_frame(problem, rows=int(m * rows) * folds // (folds - 1), features=width - 4, seed=23),
-            problem,
-        )
-    if settings.max_classes and (settings.problem_types is None or "multiclass" in settings.problem_types):
-        frames["max_classes"] = lambda m: (
-            toys.toy_frame("multiclass", rows=max(1_500, 60 * int(m * settings.max_classes)), seed=24,
-                           classes=int(m * settings.max_classes)),
-            "multiclass",
-        )  # fmt: skip
-    return frames
-
-
-def limits(s: Session) -> Verdict:
-    """A fit at each declared size limit finishes within budget and memory; one above it is recorded."""
-    frames = _limit_frames(s.settings, s.first)
-    if not frames:
-        return Verdict("skip", note="the method declares no size limit.")
-    detail, broken = {}, []
-    for name, make in frames.items():
-        entry: dict[str, Any] = {"limit": getattr(s.settings, name)}
-        for label, multiple in (("at", 1.0), ("above", 1.25)):
-            frame, problem = make(multiple)
-            task = s.task(f"limit_{name}_{label}", lambda f=frame: f, problem)
-            try:
-                run = s.probe.run_child(task, f"limit-{name}-{label}")
-            except RunFailedError as error:
-                entry[label] = {"outcome": "no record", "error": str(error)}
-            else:
-                cause = None if run.record.failure is None else run.record.failure.exit_cause
-                peak = None if run.record.resources is None else run.record.resources.peak_memory_gb
-                entry[label] = {"outcome": cause or "ok", "seconds": run.seconds, "peak_memory_gb": peak}
-        if entry["at"]["outcome"] != "ok":
-            broken.append(name)
-        detail[name] = entry
-    if broken:
-        return Verdict("fail", detail=detail, note=f"a fit at the declared limit fails for {broken}.")
-    fine = [name for name, entry in detail.items() if entry["above"]["outcome"] == "ok"]
-    note = f"a fit above the limit is fine for {fine}: review the limit." if fine else ""
-    return Verdict("pass", detail=detail, note=note)
-
-
-def inference_profile(s: Session) -> Verdict:
-    """The seconds of a prediction at batch sizes 1, 100, 1,000 and all test rows."""
-    direct = s.probe.fit(s.large())
-    n = len(direct.test)
-    profile: dict[str, float] = {}
-    for size in (*BATCH_SIZES, n):
-        if size > n:
-            continue
-        times = []
-        for _ in range(1 if size == n else 5):
-            started = time.perf_counter()
-            direct.predict(np.arange(size))
-            times.append(time.perf_counter() - started)
-        profile["full" if size == n else str(size)] = statistics.median(times)
-    return Verdict("recorded", value=profile, detail={"test_rows": n, "task": s.large().name})
-
-
-def memory(s: Session) -> Verdict:
-    """The peak memory of one run at the row budget, next to what the method estimated."""
-    run = s.probe.run_child(s.large(), "large").ok()
-    resources = run.record.resources
-    value = {
-        "peak_memory_gb": resources.peak_memory_gb,
-        "peak_gpu_memory_gb": resources.peak_gpu_memory_gb,
-        "memory_estimate_gb": resources.memory_estimate_gb,
-        "gpu_memory_estimate_gb": resources.gpu_memory_estimate_gb,
-    }
-    detail = {"task": s.large().name, "fit_rows": run.record.data.n_fit_rows, "machine_memory_gb": resources.memory_gb}
-    if resources.memory_estimate_gb is None:
-        return Verdict("recorded", value=value, detail=detail, note="the method reported no memory estimate.")
-    # The peak is of the whole item: the process, the data and every model in memory at one time.
-    detail["estimate_over_peak"] = resources.memory_estimate_gb / max(resources.peak_memory_gb, 1e-9)
-    return Verdict("recorded", value=value, detail=detail)
 
 
 def contamination(s: Session) -> Verdict:
@@ -866,13 +1059,20 @@ CHECKS: tuple[Check, ...] = (
         "fit_without_validation", "gate", "fast", fit_without_validation, "a fit without validation trains as stated"
     ),
     Check("fork_safe", "property", "fast", forked_start, "a forked item predicts like a fresh one"),
+    Check("reloads_alike", "gate", "fast", reloads_alike, "a fitted method reloaded in a fresh process predicts alike"),
     Check("seed_sensitive", "property", "fast", seed, "the model seed changes predictions"),
+    Check("own_split", "gate", "fast", own_split, "a fit without validation holds out no rows of its own"),
+    Check("respects_groups", "gate", "fast", groups, "a prediction reads only the rows its grouping context allows"),
+    Check("label_time", "gate", "fast", label_time, "a time that dates the label: test rows come without it"),
     Check("predicts_rows_jointly", "property", "fast", joint_prediction, "a prediction depends on its batch"),
+    Check(
+        "predicts_rows_jointly_at_size",
+        "property",
+        "fast",
+        joint_prediction_at_size,
+        "the same on a task large enough for the paths a wrapper takes on large data",
+    ),
     Check("uses_column_names", "property", "fast", column_names, "column names or order change predictions"),
-    Check("time_limit", "gate", "large", time_limit, "a short budget ends the fit in time"),
-    Check("limits", "gate", "large", limits, "a fit at each declared limit works"),
-    Check("inference_profile", "property", "large", inference_profile, "prediction seconds by batch size"),
-    Check("memory", "property", "large", memory, "peak memory at the row budget, next to the method's estimate"),
     Check(
         "contamination",
         "gate",

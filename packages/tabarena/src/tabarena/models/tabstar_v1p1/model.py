@@ -36,6 +36,8 @@ class TabSTARv1p1Model(AbstractTorchModel):
     in the same ``tabstar`` package. Classification and regression load different checkpoints.
     """
 
+    needs_validation = True  # without X_val the fit holds out a random third of the training rows
+
     #: The Hub commits a TabArena-v0.2 run reads from (``tabarena.method.weights``): the heads of ``main`` on
     #: 2026-12-07 of the two checkpoints tabstar 1.2.0 names and of its text encoder. The library names no commit.
     hub_weights = (

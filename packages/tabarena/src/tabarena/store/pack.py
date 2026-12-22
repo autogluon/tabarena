@@ -23,7 +23,7 @@ from tabarena.run.recorder import INFO_FILE, RECORD_FILE
 from tabarena.store import layout
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
 MANIFEST_SCHEMA = 1
 KINDS_KEY = b"tabarena_kinds"
@@ -219,12 +219,12 @@ def _frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
 def find_items(
     items: str | Path | Sequence[str | Path], method: str | None = None, study: str | None = None
 ) -> list[_Item]:
-    """Every item folder below ``items`` that holds a record, for one method on the board or in one study.
+    """Every item folder below ``items`` that holds a record, for one method on the leaderboard or in one study.
 
     ``items`` is one folder or several: the items of a run and those of its reruns.
 
     Raises:
-        PackError: The folders hold several methods and ``method`` names none, hold the board results and a
+        PackError: The folders hold several methods and ``method`` names none, hold the leaderboard results and a
             study or several studies and ``study`` names none, hold no record, or hold a failure without a
             build for a dataset that has several.
     """
@@ -240,9 +240,9 @@ def find_items(
         raise PackError(f"{items} holds records of {methods or 'no method'}; an upload holds one method.")
     studies = sorted({record.item.study for record, _ in read})
     if len(studies) != 1:
-        named = ", ".join(f"the study {name}" if name else "the board" for name in studies)
+        named = ", ".join(f"the study {name}" if name else "the leaderboard" for name in studies)
         raise PackError(
-            f"{items} holds records of {named}; an upload holds the board results of a method or one study of it."
+            f"{items} holds records of {named}; an upload holds the leaderboard results of a method or one study of it."
         )
     builds: dict[str, set[str]] = defaultdict(set)
     for record, _ in read:
@@ -302,8 +302,8 @@ def pack(
             folders are the run and its reruns.
         out: An empty folder for the upload's files.
         method: The method to pack, when the folder holds several.
-        study: The study to pack, when the folder holds the board results and a study, or several studies; an
-            empty string is the board. The manifest states it, and the upload goes where it says.
+        study: The study to pack, when the folder holds the leaderboard results and a study, or several studies; an
+            empty string is the leaderboard. The manifest states it, and the upload goes where it says.
         certificate: The certificate the method ran under; it is stored with the results.
         triage: The triage worklist of the run for this method version (``tabflow triage`` writes it); what
             was decided about each failure is stored with the results, where evaluation reads it.
@@ -313,9 +313,9 @@ def pack(
 
     Raises:
         PackError: A file is not the one its record states, two records name one attempt, the configs of a split
-            name other test rows, a record of the board states a sample of the test side, the certificate is of another
-            method, the worklist is none, ``out`` is not
-            empty, or the folder holds records of the board and of a study and ``study`` names none.
+            name other test rows, a record of the leaderboard states a sample of the test side, the certificate is of
+            another method, the worklist is none, ``out`` is not empty, or the folder holds records of the leaderboard
+            and of a study and ``study`` names none.
     """
     out = Path(out)
     if out.exists() and any(out.iterdir()):
@@ -324,8 +324,8 @@ def pack(
     sampled = [i for i in found if not i.record.item.study and i.record.data and i.record.data.test_sample]
     if sampled:
         raise PackError(
-            f"{len(sampled):,} records of the board state a sample of the test side, the first in "
-            f"{sampled[0].folder}: the board predicts every test row, and a sample belongs to a study."
+            f"{len(sampled):,} records of the leaderboard state a sample of the test side, the first in "
+            f"{sampled[0].folder}: the leaderboard predicts every test row, and a sample belongs to a study."
         )
     last: dict[tuple, _Item] = {}
     seen: set[tuple] = set()
@@ -389,7 +389,8 @@ def write_references(release: str, out: str | Path, *, datasets: Sequence[str] |
     """Write the reference file of every outer split of a release, under the keys a result store reads.
 
     A reference file holds the labels and role columns of a split and no feature. It is a function of the
-    release, so it is written once per release and shared by every method.
+    release, so it is written once per release and shared by every method. The tuned and ensembled entries of an
+    evaluation score against them; :func:`tabarena.store.r2.upload` writes those of the splits it uploads.
 
     Args:
         release: The release, as ``"<line>@<version>"``.
@@ -401,14 +402,55 @@ def write_references(release: str, out: str | Path, *, datasets: Sequence[str] |
     """
     from data_foundry.release import get_release
 
-    released, written = get_release(release), 0
-    for dataset in released.manifest.names if datasets is None else datasets:
-        task = released.task(dataset)
-        for facts in task.spec.split_facts:
-            key = layout.reference_key(release, dataset, task.fit_key, facts.repeat, facts.fold)
-            task.split(facts.repeat, facts.fold).reference().write(Path(out) / key)
-            written += 1
+    released = get_release(release)
+    splits = [
+        (release, dataset, task.fit_key, facts.repeat, facts.fold)
+        for dataset in (released.manifest.names if datasets is None else datasets)
+        for task in [released.task(dataset)]
+        for facts in task.spec.split_facts
+    ]
+    return write_split_references(splits, out)
+
+
+def write_split_references(splits: Iterable[tuple[str, str, str, int, int]], out: str | Path) -> int:
+    """Write the reference files of some splits, each a ``(release, dataset, fit_key, repeat, fold)``.
+
+    Raises:
+        ValueError: A split names a fit key that is not the one of its dataset in its release.
+    """
+    from data_foundry.release import get_release
+
+    released: dict[str, Any] = {}
+    written = 0
+    for release, dataset, fit_key, repeat, fold in sorted(set(splits)):
+        if release not in released:
+            released[release] = get_release(release)
+        task = released[release].task(dataset)
+        if task.fit_key != fit_key:
+            raise ValueError(f"{dataset} of {release} has the build {task.fit_key}, not {fit_key}.")
+        key = layout.reference_key(release, dataset, fit_key, int(repeat), int(fold))
+        task.split(repeat, fold).reference().write(Path(out) / key)
+        written += 1
     return written
+
+
+def split_references(run_dir: str | Path) -> list[tuple[str, str, str, int, int]]:
+    """The splits whose labels score the results :func:`pack` wrote to ``run_dir``.
+
+    One ``(release, dataset, fit_key, repeat, fold)`` per split with a successful record that names its release.
+    """
+    run_dir = Path(run_dir)
+    found: set[tuple[str, str, str, int, int]] = set()
+    for file in read_manifest(run_dir)["files"]:
+        if not file.startswith(f"{layout.RECORDS}/"):
+            continue
+        frame = pd.read_parquet(run_dir / file, columns=["release", "dataset", "fit_key", "repeat", "fold", "status"])
+        frame = frame[(frame.status == "ok") & frame.release.notna()]
+        found |= {
+            (str(r.release), str(r.dataset), str(r.fit_key), int(r.repeat), int(r.fold))
+            for r in frame.itertuples(index=False)
+        }
+    return sorted(found)
 
 
 def _log(folder: Path) -> str | None:

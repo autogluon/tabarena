@@ -227,6 +227,30 @@ def test_a_property_is_false_for_the_plain_toy_and_true_for_the_one_that_has_it(
     assert (other.status, other.value) == ("recorded", True)
 
 
+def test_decoys_among_the_test_rows_move_a_model_that_reads_its_neighbours(tmp_path):
+    plain = check(tmp_path / "a", "predicts_rows_jointly")
+    assert plain.detail["distances"]["decoys"] == 0.0
+    joint = check(tmp_path / "b", "predicts_rows_jointly", fault="neighbours")
+    assert joint.value is True and joint.detail["distances"]["decoys"] > 0
+
+
+def test_a_method_that_keeps_state_outside_its_fitted_object_does_not_reload_alike(tmp_path):
+    honest = check(tmp_path / "a", "reloads_alike")
+    assert honest.status == "pass" and honest.detail["distance"] == 0.0
+    stashed = check(tmp_path / "b", "reloads_alike", fault="stashed")
+    assert stashed.status == "fail" and stashed.detail["distance"] > 0
+
+
+def test_a_prediction_in_chunks_shows_only_on_the_task_at_size(tmp_path):
+    small = check(tmp_path / "a", "predicts_rows_jointly", fault="chunked")
+    assert (small.status, small.value) == ("recorded", False)  # the toy's test rows fit in one chunk
+    plain = check(tmp_path / "b", "predicts_rows_jointly_at_size")
+    assert (plain.status, plain.value) == ("recorded", False)
+    chunked = check(tmp_path / "c", "predicts_rows_jointly_at_size", fault="chunked")
+    assert (chunked.status, chunked.value) == ("recorded", True)
+    assert chunked.detail["task"] == "at_size_binary" and chunked.detail["distances"]["half"] > 0
+
+
 def test_a_named_element_runs_through_the_suite_of_its_interface(tmp_path):
     assert check(tmp_path / "a", "element_suites").status == "skip"
 
@@ -266,3 +290,23 @@ def test_a_run_that_fails_makes_its_check_an_error_and_no_pass(tmp_path):
     broken = check(tmp_path, "ignores_test_labels", fault="crash")
     assert broken.status == "error"
     assert "the fit broke" in broken.note
+
+
+def test_a_prediction_reads_only_the_rows_its_grouping_context_allows(tmp_path):
+    honest = check(tmp_path / "a", "respects_groups")
+    assert honest.status == "pass"
+    assert {"none", "all_rows", "past_rows"} <= set(honest.detail)
+    assert all(v["distance"] == 0.0 for c in ("none", "all_rows", "past_rows") for v in honest.detail[c].values())
+
+    centred = check(tmp_path / "b", "respects_groups", fault="joint")
+    assert centred.status == "fail"
+    assert "all_rows/other_groups" in centred.note and "none/own_group" in centred.note
+
+    mates = check(tmp_path / "c", "respects_groups", fault="group_mates")
+    assert mates.status == "fail"
+    assert "none/own_group" in mates.note and "past_rows/later_rows" in mates.note
+    assert "all_rows/other_groups" not in mates.note
+
+    names = check(tmp_path / "d", "respects_groups", fault="group_names")
+    assert names.status == "fail"
+    assert "group_names" in names.note

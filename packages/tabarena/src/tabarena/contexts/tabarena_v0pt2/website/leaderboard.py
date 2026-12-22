@@ -1,6 +1,6 @@
-"""The board of TabArena-v0.2 as the leaderboard Space reads a leaderboard: ``website_leaderboard.csv``.
+"""The leaderboard of TabArena-v0.2 as the leaderboard Space reads a leaderboard: ``website_leaderboard.csv``.
 
-A website row is a row of the board with the descriptor facts of its method next to the numbers. The numbers come
+A website row is a row of the leaderboard with the descriptor facts of its method next to the numbers. The numbers come
 from an :class:`~tabarena.contexts.tabarena_v0pt2.evaluation.Evaluation`. The facts come from the registries
 (``models/<key>/info.py``, ``systems/<key>/info.py``): the name a reader sees, who develops the method, its
 license, its hardware and its entrant tags. Whether the results are verified is a fact of the upload, so it is
@@ -9,7 +9,7 @@ given by the caller (:meth:`tabarena.store.ResultStore.verified`).
 The columns and their rounding are those of the tables of TabArena-v0.1 and BeyondArena
 (:func:`tabarena.website.website_format.format_columns`), so the Space reads a table of v0.2 with the code it has.
 
-A method has five entries on the board of v0.2: its default, and a tuned and an ensembled entry for each of the
+A method has five entries on the leaderboard of v0.2: its default, and a tuned and an ensembled entry for each of the
 two tuning views. The Space and its explorer pages know three variants of a method: default, tuned, and tuned and
 ensembled. A website table of one tuning view (``tuning``) holds the default entries and those of that view, named
 as the Space names the variants (:data:`VARIANTS`), so every page of the Space reads it. Without a tuning view a
@@ -105,8 +105,9 @@ VARIANTS = {"default": "default", "tuned": "tuned", "tuned_ensemble": "tuned + e
 """Per variant of an entry, how a website row of one tuning view names it after the name of the method. The table
 spells the last one ``tuned + ensembled``, as the tables of TabArena-v0.1 do
 (:func:`tabarena.website.website_format.format_columns`)."""
-WEBSITE_TIMES = {"time_train_s": "median_time_train_s_per_1K", "time_infer_s": "median_time_infer_s_per_1K"}
-"""Per time column of a result, the column of a website table that holds its median seconds per 1,000 rows."""
+WEBSITE_TIMES = {"time_to_deploy_s": "median_time_train_s_per_1K", "time_infer_s": "median_time_infer_s_per_1K"}
+"""Per time column of a result, the column of a website table that holds its median seconds per 1,000 rows. The
+Space reads the time to deploy under the name of the train time of the tables of TabArena-v0.1."""
 
 
 def _metadata(name: str) -> Any | None:
@@ -196,25 +197,25 @@ def view_entries(evaluation: Evaluation, tuning: str) -> list[str]:
 
 def website_rows(
     evaluation: Evaluation,
-    board: pd.DataFrame,
+    leaderboard: pd.DataFrame,
     *,
     verified: Mapping[str, bool] | None = None,
     facts: pd.DataFrame | None = None,
     tuning: str | None = None,
 ) -> pd.DataFrame:
-    """The rows of a board with what a website says about each: its name, its type and the facts of its method.
+    """The rows of a leaderboard with what a website says about each: its name, its type and the facts of its method.
 
     Args:
-        evaluation: The evaluation the board was computed of.
-        board: A leaderboard of the evaluation (:meth:`Evaluation.leaderboard`) with the reciprocal rank.
+        evaluation: The evaluation the leaderboard was computed of.
+        leaderboard: A leaderboard of the evaluation (:meth:`Evaluation.leaderboard`) with the reciprocal rank.
         verified: Per method, whether a maintainer has verified its upload; a method it does not name shows
             ``Unknown``.
         facts: The descriptor facts by method (:func:`method_facts`); read from the registries when ``None``.
-        tuning: The tuning view the board holds, when it holds one: the tuned entries are then named without
+        tuning: The tuning view the leaderboard holds, when it holds one: the tuned entries are then named without
             it (:data:`VARIANTS`).
 
     Returns:
-        The board with the entry as ``entry``, and next to its numbers ``method`` (the name of the row),
+        The leaderboard with the entry as ``entry``, and next to its numbers ``method`` (the name of the row),
         ``base_method``, ``model`` (the display name of its method), ``variant`` (``default``, ``tuned`` or
         ``tuned_ensemble``), ``Type``, ``TypeName``, ``Verified``, ``MethodClass``, the other facts, and the
         median seconds per 1,000 rows under the names of a website table.
@@ -223,13 +224,13 @@ def website_rows(
     from tabarena.website.website_format import Constants, get_model_family, model_type_emoji
 
     entries = evaluation.entries.set_index("method")
-    base = entries.base_method.reindex(board.index)
+    base = entries.base_method.reindex(leaderboard.index)
     facts = method_facts(base.unique()) if facts is None else facts
     held = facts.reindex(base.to_numpy())
-    rows = board.rename_axis("entry").reset_index()
-    for seconds, (per_1k, _) in PER_1K.items():
-        median = f"median_{per_1k}"  # bencheval's median over the datasets, next to its mean
-        rows[WEBSITE_TIMES[seconds]] = rows[median] if median in rows else float("nan")
+    rows = leaderboard.rename_axis("entry").reset_index()
+    for seconds, column in WEBSITE_TIMES.items():
+        median = f"median_{PER_1K[seconds][0]}"  # bencheval's median over the datasets, next to its mean
+        rows[column] = rows[median] if median in rows else float("nan")
     system = (rows.kind == "system").to_numpy()
     families = [
         Constants.system if is_system else get_model_family(family)
@@ -274,9 +275,9 @@ def _website(
         shown = set(view_entries(evaluation, tuning))
         named = options.get("entries")
         options["entries"] = sorted(shown if named is None else shown & set(named))
-    board = evaluation.leaderboard(view, **options)
-    rows = website_rows(evaluation, board, verified=verified, facts=facts, tuning=tuning)
-    n_datasets = int(board.n_datasets[~board.partial].max()) if (~board.partial).any() else 0
+    leaderboard = evaluation.leaderboard(view, **options)
+    rows = website_rows(evaluation, leaderboard, verified=verified, facts=facts, tuning=tuning)
+    n_datasets = int(leaderboard.n_datasets[~leaderboard.partial].max()) if (~leaderboard.partial).any() else 0
     of = n_datasets or evaluation.results.dataset.nunique()
     named = [
         f"{name} {partial_tag(int(n), of)}" if partial else name
@@ -301,9 +302,9 @@ def website_leaderboard(
 
     The name of a row is the name of its entry with the display name of its method, such as
     ``RealMLP (tuned@25 + ensemble)``, or ``RealMLP (tuned + ensembled)`` in a table of one tuning view. A row is
-    a system when the board says so, which holds for a config-system too. The row of a partial method has the
-    numbers of the board it was computed on (:meth:`Evaluation.leaderboard`), and its name ends with the
-    datasets of that board (:func:`tabarena.website.website_format.partial_tag`), which the table page shows
+    a system when the leaderboard says so, which holds for a config-system too. The row of a partial method has the
+    numbers of the leaderboard it was computed on (:meth:`Evaluation.leaderboard`), and its name ends with the
+    datasets of that leaderboard (:func:`tabarena.website.website_format.partial_tag`), which the table page shows
     as a mark.
 
     Args:
@@ -313,7 +314,7 @@ def website_leaderboard(
             ``Unknown``.
         facts: The descriptor facts by method (:func:`method_facts`); read from the registries when ``None``.
         include_type: Whether the table has the descriptor columns the Space filters and labels by.
-        tuning: The tuning view of the table, a name of :data:`TUNING_VIEWS`: the board is then the one of the
+        tuning: The tuning view of the table, a name of :data:`TUNING_VIEWS`: the leaderboard is then the one of the
             default entries and the entries of that view (:func:`view_entries`). Every entry when ``None``.
         **options: Passed to :meth:`Evaluation.leaderboard`. The reciprocal rank is always computed, because
             the table shows the harmonic rank.
@@ -322,7 +323,7 @@ def website_leaderboard(
         The table, by Elo. ``attrs["n_datasets"]`` is the number of datasets of the view.
 
     Raises:
-        ValueError: The board has no Elo, which a website table needs, or ``tuning`` is no tuning view.
+        ValueError: The leaderboard has no Elo, which a website table needs, or ``tuning`` is no tuning view.
     """
     return _website(
         evaluation, view, verified=verified, facts=facts, include_type=include_type, tuning=tuning, options=options
@@ -374,7 +375,7 @@ def grid_cells(
 def pool_entries(evaluation: Evaluation, facts: pd.DataFrame | None = None) -> dict[str, list[str]]:
     """The entries of an evaluation that compete in each entrant pool, by the key of the pool.
 
-    An entry competes as what the board calls it, so the entry of a config-system needs a pool with systems. Its
+    An entry competes as what the leaderboard calls it, so the entry of a config-system needs a pool with systems. Its
     tags and its leakage warning are those of its method in the registry.
 
     Args:
@@ -425,7 +426,7 @@ def write_website_grid(
     (:func:`cell_path`). It is the leaderboard of the pool's entries on the cell's datasets
     (:meth:`Evaluation.on`), so the headline of a cell holds the entries with few enough imputed cells on its
     datasets. ``n_datasets.json`` states the datasets of every table written, by its folder. A cell is not
-    written for a pool with fewer than two entries in the view, and a board is computed once for the pools with
+    written for a pool with fewer than two entries in the view, and a leaderboard is computed once for the pools with
     the same entries and the cells with the same datasets.
 
     With ``pages`` the folder also gets ``pages.sqlite``: the pages the Space embeds for every table
@@ -455,7 +456,7 @@ def write_website_grid(
         pages: Whether the pages are written. They know three variants of a method, so they need a tuning
             view: ``None`` writes them when ``tuning`` is given.
         trajectories: The evaluation of the tuning trajectories of the same methods
-            (:meth:`TabArenaV0pt2Context.evaluate` with ``ks``). One board over every point is computed per
+            (:meth:`TabArenaV0pt2Context.evaluate` with ``ks``). One leaderboard over every point is computed per
             table, without a bootstrap. A trajectory page on fewer datasets than its table says so in its title.
         figures: Whether the overview figures of every pool are written; ``None`` writes them with the pages.
         **options: Passed to :meth:`Evaluation.leaderboard`. ``entries`` keeps the named entries of every pool.
@@ -571,7 +572,7 @@ def write_website_grid(
     if failed:
         lines = "\n".join(f"  {path}: {type(error).__name__}: {error}" for path, error in failed.items())
         raise RuntimeError(
-            f"{len(failed)} boards of the grid could not be computed, each named by its first table. The other "
+            f"{len(failed)} leaderboards of the grid could not be computed, each named by its first table. The other "
             f"tables are written into {folder}.\n{lines}"
         ) from next(iter(failed.values()))
     return counts
@@ -592,7 +593,7 @@ def _trajectories(
     The points are those of :func:`~tabarena.contexts.tabarena_v0pt2.website.pages.trajectory_points` and the
     second frame, computed with ``curves``, the one of
     :func:`~tabarena.contexts.tabarena_v0pt2.website.pages.per_dataset_trajectories`. Both take the ``options``
-    of the table, so a point is in the view and on the board of its table.
+    of the table, so a point is in the view and on the leaderboard of its table.
     """
     from tabarena.contexts.tabarena_v0pt2.website import pages as built
 

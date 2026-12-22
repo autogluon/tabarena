@@ -13,6 +13,10 @@ if TYPE_CHECKING:
     from tabarena.legacy.benchmark.task.metadata import ValidationMetadata
 
 
+FOLD_COLUMN = "__fold__"
+"""The column of the run's inner folds, which AutoGluon bags on as its ``groups``."""
+
+
 class AutoGluonSystemModel(ExternalSystemModel):
     """AutoGluon's ``TabularPredictor`` benchmarked as a system.
 
@@ -38,6 +42,9 @@ class AutoGluonSystemModel(ExternalSystemModel):
 
     # The presets bag and fit folds in parallel through Ray.
     uses_ray = True
+    # AutoGluon bags on the run's inner folds where rows are not exchangeable: its own folds would put rows of
+    # one group, or newer rows, on both sides, and its `groups` option makes one fold per group.
+    uses_run_folds = True
 
     def __init__(self, *, preset: str = "best_quality", path: str | None = None, **kwargs):
         super().__init__(**kwargs)
@@ -73,10 +80,12 @@ class AutoGluonSystemModel(ExternalSystemModel):
         # when known -- so its semantic meaning is preserved. `X` is ours to edit in place (the
         # base handled the copy-vs-in-place decision) and `y` shares its index.
         X[target_name] = y
+        X, groups = self._run_folds(X, validation_metadata)
 
         self._predictor_path = self.path or tempfile.mkdtemp(prefix="tabarena_autogluon_")
         self._predictor = TabularPredictor(
             label=target_name,
+            groups=groups,
             problem_type=problem_type,
             eval_metric=eval_metric,
             path=self._predictor_path,
@@ -100,11 +109,32 @@ class AutoGluonSystemModel(ExternalSystemModel):
         """
         return {"preset": self.preset, **self._trained}
 
+    def _run_folds(self, X: pd.DataFrame, validation_metadata: ValidationMetadata) -> tuple[pd.DataFrame, str | None]:
+        """On a task whose rows are not exchangeable, the column AutoGluon bags on: the run's inner folds
+        (``fold_of``, set by the v0.2 run path), with the group columns taken out of the features so that no
+        group name is a feature.
+
+        Returns:
+            The frame to fit, and the fold column's name, or ``None`` where AutoGluon draws its own folds: a task
+            with exchangeable rows, and every task of the legacy arenas.
+        """
+        fold_of = getattr(self, "fold_of", None)
+        on = validation_metadata.group_on
+        self._group_columns = [] if fold_of is None else [on] if isinstance(on, str) else list(on or [])
+        X = X.drop(columns=[c for c in self._group_columns if c in X.columns])
+        if fold_of is None:
+            return X, None
+        X[FOLD_COLUMN] = fold_of.reindex(X.index).to_numpy()
+        return X, FOLD_COLUMN
+
+    def _without_groups(self, X: pd.DataFrame) -> pd.DataFrame:
+        return X.drop(columns=[c for c in getattr(self, "_group_columns", []) if c in X.columns])
+
     def _predict(self, X: pd.DataFrame) -> pd.Series:
-        return self._predictor.predict(X)
+        return self._predictor.predict(self._without_groups(X))
 
     def _predict_proba(self, X: pd.DataFrame) -> pd.DataFrame:
-        return self._predictor.predict_proba(X)
+        return self._predictor.predict_proba(self._without_groups(X))
 
     def cleanup(self):
         # Only remove a directory we created: an explicit `path` belongs to the caller.

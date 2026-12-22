@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, ClassVar
 
 from autogluon.core.models.abstract import SharedWeights
 from autogluon.tabular.models.abstract.abstract_torch_model import AbstractTorchModel
 
+from tabarena.models._fallbacks import MAX_COLS, SUBSAMPLE_CELLS
 from tabarena.models._weights import SharedWeightsClassSettings
 
 if TYPE_CHECKING:
     import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 class CausiloModelBase(AbstractTorchModel):
@@ -28,6 +32,11 @@ class CausiloModelBase(AbstractTorchModel):
     ``_fit`` does not read ``time_limit``: fitting prepares the context without training, and the
     library has no time budget for prediction, whose cost grows with context rows times query rows
     (the out-of-fold predictions inside a bagged fit included).
+
+    Size caps are AutoGluon's: ``ag.keep_top_features`` keeps the columns of the highest univariate F-score, then
+    ``ag.subsample_cells`` fits on a stratified sample of the rows within that many cells. The query rows are never
+    dropped. Both come in only through ``fallbacks``, the steps an attempt after a failure on memory or time runs
+    at. The library has no column cap, and above its GPU budget a fit fails instead of shrinking.
     """
 
     ag_key = "NOTSET"
@@ -36,6 +45,8 @@ class CausiloModelBase(AbstractTorchModel):
     model_version: ClassVar[str] = "NOTSET"
     ag_priority = 65
     seed_name = "random_state"
+    #: A seed the library always gets in place of the run's; ``None`` passes the run's seed on.
+    fixed_random_state: ClassVar[int | None] = None
     _supported_problem_types = ["binary", "multiclass", "regression"]
     default_resources_physical_cores_only = True
     default_num_gpus = 1
@@ -55,6 +66,8 @@ class CausiloModelBase(AbstractTorchModel):
 
         # Context fitting has no iterative training, early stopping or validation split.
         params = self._get_model_params().copy()
+        if self.fixed_random_state is not None:
+            params[self.seed_name] = self.fixed_random_state
         requested_device = params.pop("device", "auto")
         if requested_device == "cpu":
             device = "cpu"
@@ -177,6 +190,9 @@ class CausiloModel(CausiloModelBase):
     ag_key = "TA-CAUSILO"
     ag_name = "Causilo"
     model_version: ClassVar[str] = "1.0"
+    #: Causilo 1.0 pins seed 42 for every fold and the refit model, as its hosted runs did, so a rerun reproduces
+    #: them.
+    fixed_random_state: ClassVar[int | None] = 42
     warmup_modules: ClassVar[tuple[str, ...]] = (
         "causilo",
         "causilo.serialization",
@@ -191,8 +207,22 @@ class CausiloModel(CausiloModelBase):
     )
     #: Causilo 1.0 and 1.5 are registered separately; each owns its ``share_weights`` class setting.
     class_settings_per_subclass = True
+    #: The steps of the attempts after a failure on memory or time (``MethodSettings.fallbacks``), the least
+    #: reduction first; each bounds the columns and the cells, so one ladder serves wide and long tables.
+    #: Columns: 1.0 holds the column summaries of every feature group (three columns) on the GPU, 393 kB per
+    #: column while the second summaries are computed, against 80% of the free memory, which bounds a fit at
+    #: about 200k columns on the 96 GB RTX PRO 6000 (a 506 x 473k methylation table failed the library's
+    #: budget check). 140k keeps 30% of that free, and the second step halves it. Cells: the encoded context
+    #: lives on the host, about 65 bytes per training cell on a CPU fit of maps_router_eta_1m (6.8 GB at
+    #: 100M cells, 19.3 GB at 299M), so 1.5B cells take about 100 GB of the 176 GB host. The second step,
+    #: 750M cells, holds at the highest rate the GPU runs recorded (160 bytes per cell, about 125 GB).
+    fallbacks: ClassVar[tuple[dict, ...]] = (
+        {MAX_COLS: 140_000, SUBSAMPLE_CELLS: 1_500_000_000},
+        {MAX_COLS: 70_000, SUBSAMPLE_CELLS: 750_000_000},
+    )
 
     def _set_default_params(self):
+        super()._set_default_params()
         self._set_default_param_value("n_estimators", 8)
 
 
@@ -240,6 +270,18 @@ class Causilo15Model(CausiloModelBase):
     )
     #: The ``share_weights`` switch of ``model_class_settings``, as a declaring wrapper gets it.
     class_settings_cls = SharedWeightsClassSettings
+    #: The steps of the attempts after a failure on memory or time, the least reduction first; each bounds
+    #: the columns and the cells. Columns: 1.5 keeps the K/V summaries of all eight column layers on the
+    #: GPU, 4.2 MB per column by the library's own estimate, against 80% of the free memory, which bounds a
+    #: fit at about 21k columns on the 96 GB card (a 506 x 473k methylation table failed the library's budget
+    #: check; kdd_cup_09_appetency, 12.7k columns, fitted at a 43 GB peak). 15k keeps 30% of that free, and
+    #: the second step halves it. Cells: ``max_context`` already bounds the rows each member attends to,
+    #: and the largest table fitted, numerai_v5_2_1m at 2.4B cells, peaked at 101 GB of host memory; 3B cells
+    #: stay within the 176 GB host at that rate, and the second step halves it.
+    fallbacks: ClassVar[tuple[dict, ...]] = (
+        {MAX_COLS: 15_000, SUBSAMPLE_CELLS: 3_000_000_000},
+        {MAX_COLS: 7_500, SUBSAMPLE_CELLS: 1_500_000_000},
+    )
 
     def _set_default_params(self):
         super()._set_default_params()

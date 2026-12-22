@@ -319,6 +319,7 @@ class Recorder:
             seed_replicate=item.seed_replicate,
             attempt=item.attempt,
             study=item.study_name,
+            fallback=item.fallback,
         )
 
     def _settings_dict(self) -> dict:
@@ -516,7 +517,8 @@ def exit_cause(error: BaseException) -> str:  # noqa: PLR0911 - one return per c
     if "TimeLimitExceeded" in names:
         return "graceful_time_limit"
     text = str(error).lower()
-    if "OutOfMemoryError" in names or "cuda out of memory" in text or "cuda error: out of memory" in text:
+    gpu_names = {"OutOfMemoryError", "NotEnoughCudaMemoryError"}  # torch's error, AutoGluon's check before a fit
+    if names & gpu_names or "cuda out of memory" in text or "cuda error: out of memory" in text:
         return "oom_gpu"
     if isinstance(error, MemoryError) or "NotEnoughMemoryError" in names:
         return "oom_host"
