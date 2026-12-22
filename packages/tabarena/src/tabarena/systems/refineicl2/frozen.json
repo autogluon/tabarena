@@ -1,0 +1,418 @@
+{
+ "RefineICL2-DualR": {
+  "method": "RefineICL2-DualR",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.3.5"
+    },
+    "fingerprint": "b66e50a8ecf429fd",
+    "frozen": {
+     "configs": {
+      "count": 1,
+      "sha256": "257488b18414b6209b89647d3ea0559b60ec082076e3524056e42d9c2f524942"
+     },
+     "default_config": {
+      "entry": "trs"
+     },
+     "kind": "system",
+     "pipeline": {
+      "calibration": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "decision": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": []
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": false,
+      "fit_metric": null,
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": null,
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": null,
+      "seed_per_child": null,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "f91ddf9cb99fe7d91e38b8eee359952ea00b6342",
+        "files": [
+         "weights/classification/config.json",
+         "weights/classification/model.safetensors",
+         "weights/regression/config.json",
+         "weights/regression/model.safetensors"
+        ],
+        "folder_env": "",
+        "refs": [],
+        "repo": "inclusionAI/LingSante-Pulse-RefineICL-2",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-22",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ },
+ "RefineICL2-Routes2": {
+  "method": "RefineICL2-Routes2",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.3.5"
+    },
+    "fingerprint": "9be676bfed91fc58",
+    "frozen": {
+     "configs": {
+      "count": 1,
+      "sha256": "8a7a75ea2ab6f8d546c61c300c45d68c5c7a2928f8390cc38667dd5c5b3385db"
+     },
+     "default_config": {
+      "entry": "bcs"
+     },
+     "kind": "system",
+     "pipeline": {
+      "calibration": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "decision": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": []
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": false,
+      "fit_metric": null,
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": null,
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": null,
+      "seed_per_child": null,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "f91ddf9cb99fe7d91e38b8eee359952ea00b6342",
+        "files": [
+         "weights/classification/config.json",
+         "weights/classification/model.safetensors",
+         "weights/regression/config.json",
+         "weights/regression/model.safetensors"
+        ],
+        "folder_env": "",
+        "refs": [],
+        "repo": "inclusionAI/LingSante-Pulse-RefineICL-2",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-22",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ },
+ "RefineICL2-SplitC": {
+  "method": "RefineICL2-SplitC",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.3.5"
+    },
+    "fingerprint": "09475b18a8bf65bd",
+    "frozen": {
+     "configs": {
+      "count": 1,
+      "sha256": "c54aec1f120e7adefffea137156d2aea833ef4e34f5380e0cb655643f32b05f0"
+     },
+     "default_config": {
+      "entry": "tcs"
+     },
+     "kind": "system",
+     "pipeline": {
+      "calibration": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "decision": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": []
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": false,
+      "fit_metric": null,
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": null,
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": null,
+      "seed_per_child": null,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "f91ddf9cb99fe7d91e38b8eee359952ea00b6342",
+        "files": [
+         "weights/classification/config.json",
+         "weights/classification/model.safetensors",
+         "weights/regression/config.json",
+         "weights/regression/model.safetensors"
+        ],
+        "folder_env": "",
+        "refs": [],
+        "repo": "inclusionAI/LingSante-Pulse-RefineICL-2",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-22",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ },
+ "RefineICL2-SplitR": {
+  "method": "RefineICL2-SplitR",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.3.5"
+    },
+    "fingerprint": "b8d44cf1e1c0249c",
+    "frozen": {
+     "configs": {
+      "count": 1,
+      "sha256": "2766f3a01ccd6c652e4f33d34e54dc65a492b9aa9a42bb37d67d36642b89655b"
+     },
+     "default_config": {
+      "entry": "brs"
+     },
+     "kind": "system",
+     "pipeline": {
+      "calibration": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "decision": {
+       "id": "none",
+       "params": {},
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": []
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": false,
+      "fit_metric": null,
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": null,
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": null,
+      "seed_per_child": null,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "f91ddf9cb99fe7d91e38b8eee359952ea00b6342",
+        "files": [
+         "weights/classification/config.json",
+         "weights/classification/model.safetensors",
+         "weights/regression/config.json",
+         "weights/regression/model.safetensors"
+        ],
+        "folder_env": "",
+        "refs": [],
+        "repo": "inclusionAI/LingSante-Pulse-RefineICL-2",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-22",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ }
+}
