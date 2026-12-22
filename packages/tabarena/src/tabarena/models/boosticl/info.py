@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+from tabarena.models._method_metadata import ModelDescriptor
+from tabarena.models._model_info import ModelInfo
+from tabarena.models.boosticl.hpo import gen_boosticl
+from tabarena.models.boosticl.model import BoostICLModel
+
+#: Keep in sync with packages/tabarena/pyproject.toml. The package ships its 1.6 MB checkpoint, so there
+#: is nothing to prefetch.
+_PIP_EXTRA = ("boosticl @ git+https://github.com/Ofirlin/BoostICL@4441d4c13db578880c103a7f1c80a09e2d516b33",)
+
+boosticl_descriptor = ModelDescriptor(
+    display_name="BoostICL",
+    compute="gpu",
+    is_bag=False,
+    reference_url="https://github.com/Ofirlin/BoostICL",
+    license="Apache-2.0",
+    commercial_use=True,
+    organization="Bar-Ilan University",
+    date_introduced="2026-12-17",
+)
+
+boosticl_method_metadata = boosticl_descriptor.method_metadata(
+    method="BoostICL",
+    date="2026-12-17",
+    ag_key=BoostICLModel.ag_key,
+    model_key="BOOSTICL",
+    can_hpo=False,
+    validation_protocol="8x1",
+    suite="tabarena-2026-12-17",
+    verified=False,
+)
+
+boosticl_info = ModelInfo(
+    model_cls=BoostICLModel,
+    search_space=gen_boosticl,
+    method_metadata=boosticl_method_metadata,
+    pip_extra=_PIP_EXTRA,
+)
