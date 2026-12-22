@@ -184,6 +184,21 @@ model's pickle grows with the training rows) costs every item of the run time an
 their RAM, so fix it before the launch, not after (Seldon, #701, ran twice; see add-model's "Keep the
 cache out of the pickle").
 
+A finding that inflates the train or predict time gets the same treatment, even when the predictions do
+not change and the review found no blocker. Typical findings: work thrown away on pickling and redone at
+predict, weights loaded again on every call, query batches far smaller than the card needs. The run's
+times are half of its result: the time axis of every Pareto figure, and a column of the leaderboard. A
+time cost that comes from the wrapper or the library's handling, not from the method, puts the model in
+the wrong place there, and the times can only be corrected by running everything again. Before the launch,
+measure it: a probe of the fitted model before and after a pickle round trip, or the cost per call against
+the closest hosted model of the same kind. Then bring it to the maintainer with the numbers as a decision,
+never as a caveat in the review: ask the authors for a fix first, fix it in the wrapper, or run as it is
+and accept the inflated times. RefineICLV2 (#833) is the precedent. The library dropped its fitted context
+cache on pickle, so every predict after a load encoded the training context again. The review noted it,
+the run went ahead, and inference came out at 0.84 s per 1K rows against 0.15 s for Kumo-Tabular-Medium,
+which uses the same architecture. A probe made after the run cut one predict from 15.5 s to 1.4 s with
+identical predictions, so the run gave a valid Elo but times that needed a second run.
+
 Fixing what the review finds, on top of the PR, follows the add-model skill and its
 `references/model_patterns.md`, which hold the conventions a wrapper is held to: the `_fit` contract
 (the passed `X_val`, `time_limit`, `num_cpus` / `num_gpus`, `seed_name`, global state), base-class
