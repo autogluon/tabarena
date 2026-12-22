@@ -345,6 +345,213 @@
     "frozen_on": "2026-12-21",
     "note": "Fallback steps after a failure on memory or time: TabM's column and row caps (at most 20,000 then 5,000 columns with a row sample). Inductive inference: regression inference 6 scales the head variance by its median over training rows, and the test-time noise (regression inference 4, classification inference 2) uses the same noise vectors for every row, so no prediction reads the rows predicted with it.",
     "version": "2"
+   },
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "aceb80f395a3dc58",
+    "frozen": {
+     "configs": {
+      "count": 25,
+      "sha256": "8984b29a22442dac56895420c6bd606ce622eea116fbab141fdc606d0d096414"
+     },
+     "default_config": {},
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": false,
+      "fallbacks": [
+       {
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
+         },
+         "version": 2
+        }
+       },
+       {
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 100000000,
+          "max_rows": 250000,
+          "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
+         },
+         "version": 2
+        }
+       },
+       {
+        "pipe.sampler": {
+         "id": "stratified_subsample",
+         "params": {
+          "above_classes": null,
+          "max_cells": 40000000,
+          "max_rows": 100000,
+          "min_rows": 1
+         },
+         "version": 2
+        },
+        "pipe.validation": {
+         "id": "holdout",
+         "params": {
+          "fraction": 0.2
+         },
+         "version": 2
+        }
+       }
+      ],
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": false,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": true,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": []
+     }
+    },
+    "frozen_on": "2026-12-21",
+    "note": "A fit keeps the 1,000 columns of the highest F-score (the fallback steps take no column cap of TabM's). Wrapper: fused AdamW and foreach Lion, the out-of-fold prediction from the fit, the train loop compiled on the GPU from 5M training cells; shared training batches as a hyperparameter, off by default. Numerical preprocessing 6 takes its clipping bounds over the values a column has, so a column with a missing value is kept (the package emptied it); a config whose numerical preprocessing leaves no input feature fits with the reference preprocessing, index 0, and records it. After a failure on memory or time an attempt fits one model on a holdout of a fifth of the rows instead of the bag, then also on TabM's row caps.",
+    "version": "3"
    }
   ]
  }

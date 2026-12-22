@@ -164,3 +164,19 @@ def test_a_time_gives_blocked_folds_and_is_a_feature(tmp_path):
     forward = TabArenaEstimator("ToyLightGBM", study={"validation": DefaultValidation(temporal="forward")})
     with pytest.raises(ValueError, match="these rows have none"):
         forward.fit(X, y, time=day)
+
+
+class _SequentialBelowAll(LGBModel):
+    parallel_folds_min_rows = 10**9
+
+
+def test_a_bag_below_the_rows_of_parallel_folds_fits_its_folds_one_after_the_other(tmp_path):
+    task = _task(tmp_path, "binary")
+    train = task.split(0, 0).train()
+    roles = dict(groups=train.groups, sample_weight=train.sample_weight, outer=task.info.outer)
+    strategies = {}
+    for name, model_cls in (("ToyLightGBM", LGBModel), ("ToySequential", _SequentialBelowAll)):
+        register_method(MethodEntry(name, model_cls, ({"num_boost_round": 25},)), replace=True)
+        args = _estimator(task, name, "binary").to_autogluon(train.X, train.y, **roles)
+        strategies[name] = args.fit["ag_args_ensemble"].get("fold_fitting_strategy")
+    assert strategies == {"ToyLightGBM": None, "ToySequential": "sequential_local"}

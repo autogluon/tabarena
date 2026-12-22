@@ -140,7 +140,21 @@ ENTRANTS = (
         parent="RealMLP@2026-12-18",
         note=(
             "The default batch grows with the rows and the learning rate with it, and Adam runs fused on the GPU: "
-            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000."
+            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000. After the column caps the "
+            "fallback steps fit one model on a holdout of a fifth of the rows instead of the bag."
+        ),
+    ),
+    # a faster fit
+    Entrant(
+        "TabM-A@2026-12-21b",
+        version="3",
+        parent="TabM-A@2026-12-21",
+        note=(
+            "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
+            "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there. "
+            "Numerical preprocessing 6 keeps the columns with missing values. A prediction batch holds at most "
+            "262,144 cells, so a fit on 700 to 1,000 columns no longer fills the card. After a failure on memory or "
+            "time the first fallback step fits one model on a holdout of a fifth of the rows instead of the bag."
         ),
     ),
 )
@@ -236,7 +250,7 @@ RUNS = (
         "tabm-a-tuning",
         kind="model",
         question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
-        entrants=("TabM-A@2026-12-21",),
+        entrants=("TabM-A@2026-12-21b",),
         subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
         configs=5,
     ),
