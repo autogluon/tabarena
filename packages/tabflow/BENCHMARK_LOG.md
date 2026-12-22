@@ -34,6 +34,88 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-22 — epicl_22122026 and beyondarena_epicl_22122026
+
+- **Model(s):** EpICL-Kumo (0, default only), autogluon/tabarena#782, a subset submission agreed by the steering group:
+  regression tasks with at most 10,000 training rows (exact conditioning is O(n^3) in the training rows). Hosted as
+  suite `tabarena-2026-12-22` (`epicl_method_metadata`, method `EpICL-Kumo`) and `beyondarena-2026-12-22`
+  (`beyond_epicl_kumo_metadata`, method `TA-EpICL-Kumo`), not verified.
+- **Git SHA:** `596fbf80` (local merge of the PR head `67fd99df` and main `b575c148`) plus the review fixes, committed
+  afterwards as `c2275c2f` (rename to EpICL-Kumo, `epicl==0.1.0`, weights PotoSacho/epicl at commit `55c16395`, the
+  fitted model's training copies dropped from the pickle). torch 2.14.1 from PyPI; venv
+  `~/.venvs/tabarena_epicl_22122026`, env manifest `a29b3c3da220`.
+- **Validation protocol:** `8x1` on TabArena; BeyondArena's official protocol on `core2k`.
+- **Purpose:** the maintainer run of PR #782 on its agreed subset, TabArena-v0.1 and BeyondArena.
+- **Notes:** SkyPilot job pools of spot RTX PRO 6000 (`g4-standard-48`, 96 GB, `fake_memory_for_estimates=96`) in
+  us-east1 / us-west1, one item per bundle, 32 workers per pool. TabArena: 177 items (`["regression", "small"]`, every
+  split) on `epicl-2212`, jobs 100247-100278; BeyondArena: 496 items (`core2k` regression without `medium` and
+  `large`, 4 h limit) on `epicl-ba-2212`, jobs 100279-100310. No item failed. `audit_transduction` passes with little
+  margin (largest probe difference 6.0e-6 on the default config against a tolerance of 1e-5).
+
+`_path_setup()` is `PathSetup(workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_epicl_22122026/bin/python")`; `_scheduler_setup` returns
+`SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name=<pool>, infra=("gcp/us-east1", "gcp/us-west1"))`
+(pool `epicl-2212` on TabArena, `epicl-ba-2212` on BeyondArena) and 96 GB VRAM.
+
+TabArena `setup()` as run:
+
+```python
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
+    """Generate the job files and emit the launch command(s) for ``scheduler``."""
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    plan = TabArenaV0pt1BenchmarkPlan(
+        benchmark_name="epicl_22122026",
+        model_jobs=[
+            ModelJob(
+                models=("EpICL-Kumo", 0),
+                name="gpu",
+                resources={
+                    "num_gpus": 1,
+                    "fake_memory_for_estimates": vram_gb,
+                },
+            ),
+        ],
+        # Subset submission: regression datasets with at most 10,000 training rows, every split.
+        task_subset=TaskSubset(subset=["regression", "small"]),
+        path_setup=_path_setup(),
+        experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+        resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+```
+
+BeyondArena `setup()` as run:
+
+```python
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
+    """Generate the job files and emit the launch command(s) for ``scheduler``."""
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    gpu = {"num_gpus": 1, "fake_memory_for_estimates": vram_gb}
+
+    def job(name: str, tasks: list[str], time_limit: int) -> ModelJob:
+        return ModelJob(
+            models=[(model, 0) for model in ("EpICL-Kumo",)],
+            name=name,
+            resources={**gpu, "time_limit": time_limit},
+            tasks=TaskSubset(subset=tasks),
+        )
+
+    plan = TabArenaBenchmarkPlan(
+        benchmark_name="beyondarena_epicl_22122026",
+        model_jobs=[job("gpu", ["core2k", "regression", "!medium", "!large"], 4 * 3600)],
+        task_subset=TaskSubset(subset=["core2k"]),
+        context=BeyondArenaContext(),
+        experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+        path_setup=_path_setup(),
+        resources_setup=BeyondArenaResourcesSetup(),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+```
+
+---
+
 ## 2026-12-18 — hyperbox_18122026
 
 - **Model(s):** Hyperbox, a local CPU system (autogluon/tabarena#795), three manual configs: `Hyperbox_c1_default`

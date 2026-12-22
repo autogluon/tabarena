@@ -61,6 +61,7 @@ from tabarena.models.ebm.info import (
     ebm_method_metadata as ebm_metadata,
     ebm_new_method_metadata,
 )
+from tabarena.models.epicl.info import epicl_method_metadata
 from tabarena.models.exaone_tabular.info import (
     exaone_tabular_method_metadata,
     exaone_tabular_new_method_metadata,
@@ -308,6 +309,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         causilo15_method_metadata,
         firepfn_method_metadata,
         exaone_tabular_v15_method_metadata,
+        epicl_method_metadata,
     ],
 )
 

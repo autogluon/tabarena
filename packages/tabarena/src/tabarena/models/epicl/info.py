@@ -15,11 +15,19 @@ epicl_descriptor = ModelDescriptor(
     date_introduced="2026-12-02",  # arXiv submission
 )
 
-# Not benchmarked yet: no hosted results.
+# Run epicl_22122026 (BENCHMARK_LOG.md): a subset submission, the 8 regression datasets with at most 10,000 training
+# rows, every split, on a SkyPilot pool of 32 RTX PRO 6000. The larger tables are imputed on the leaderboard.
 epicl_method_metadata = epicl_descriptor.method_metadata(
     method="EpICL-Kumo",
     ag_key="TA-EPICL-KUMO",
+    config_default="EpICL-Kumo_c1_default_BAG_L1",
     can_hpo=False,
+    validation_protocol="8x1",
+    suite="tabarena-2026-12-22",
+    date="2026-12-22",
+    verified=False,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 epicl_info = ModelInfo(
