@@ -245,10 +245,12 @@ def test_spectrum_step_equals_data_foundrys_chain_for_raw_mass_spectra_and_passe
     fitted, out = FeatureSteps((("spectrum", SpectrumBasic()),)).fit_transform(train)
     expected = spectra.encode_spectrum(raw, axis, spectra.MS_RAW_ENCODING)
     assert list(out.X.columns) == list(train.X.columns)
-    assert np.allclose(out.X[raw.columns], expected, equal_nan=True, rtol=1e-12, atol=0)
+    # atol: the encoded values are at most about 1e-3 and many are 0, which the last bits of a sum can miss by a
+    # residue that depends on the CPU's vector width
+    assert np.allclose(out.X[raw.columns], expected, equal_nan=True, rtol=1e-12, atol=1e-15)
     assert out.X.loc[3, raw.columns].isna().all() and out.X[infrared.columns].equals(infrared)
     one_row = fitted.transform(as_test(rows_of(train, np.array([9])))).X  # a row step: each row on its own
-    assert np.allclose(one_row[raw.columns], expected.iloc[[9]], rtol=1e-12, atol=0)
+    assert np.allclose(one_row[raw.columns], expected.iloc[[9]], rtol=1e-12, atol=1e-15)
 
 
 def test_smiles_step_equals_data_foundrys_encoding_and_gives_missing_for_an_unparsable_string():

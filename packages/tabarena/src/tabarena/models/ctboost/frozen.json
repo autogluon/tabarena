@@ -8,11 +8,11 @@
      "autogluon.tabular": "1.6.4.dev0",
      "numpy": "2.5.5"
     },
-    "fingerprint": "2af67f81a6225827",
+    "fingerprint": "a72070b57ed16717",
     "frozen": {
      "configs": {
       "count": 25,
-      "sha256": "55f65c04a34c53db445f0cfacba7871353ad19346d90166d402a1eb2a43faaa3"
+      "sha256": "10f3e705a470a757dca0dc5ecd8ea8e5b83fc1de730361f96ce9ccdb26a0ee1c"
      },
      "default_config": {},
      "kind": "model",
