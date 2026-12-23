@@ -226,6 +226,7 @@ mitra_v2 = ["autogluon.tabular[mitra]>=1.6,<1.7"]
 # TabPFN-3.5 / TabPFN-3.5-Fast need the release that ships the v3.5 checkpoints; the shared
 # `tabpfn` extra above stays at the floor the earlier TabPFN versions were benchmarked with.
 tabpfn_3_5 = ["tabpfn>=9.0.0"]
+refineicl2 = ["refineicl @ git+https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2@4794be330fa7b2c8b76c6100ffdc87688f8af3f2"]
 # Kumo Tabular's library is not on PyPI yet (only a placeholder release); pinned to a commit so the
 # benchmarked code is fixed (empty extra on PyPI). Keep in sync with `pip_extra` in models/kumo_tabular/info.py.
 kumo_tabular = [
@@ -248,6 +249,9 @@ lightpfn = [
 ]
 # LightPFN-2 handles more than ten classes internally. Keep in sync with models/lightpfn_2/info.py.
 lightpfn_2 = ["lightpfn==2.0.1"]
+# BoostICL: GPU-boosted oblivious trees plus a 401k-parameter pretrained head (weights ship in the package).
+# Keep in sync with `pip_extra` in models/boosticl/info.py.
+boosticl = ["boosticl @ git+https://github.com/Ofirlin/BoostICL@bbb6912e14027a5320ffb9bcfcaee63a84abac5a"]
 # FTFM is not published on PyPI; pinned to a commit so the benchmarked code is fixed (empty extra on
 # PyPI). Keep in sync with `pip_extra` in models/ftfm/info.py.
 ftfm = ["ftfm @ git+https://github.com/machinelearningnuremberg/ftfm-official.git@7e5e237daa26ef20f0faec1650d000b04de5122e"]
@@ -318,9 +322,11 @@ extended = [
   "tabarena[tabldm]",
   "tabarena[mitra_v2]",
   "tabarena[tabpfn_3_5]",
+  "tabarena[refineicl2]",
   "tabarena[kumo_tabular]",
   "tabarena[lattice]",
   "tabarena[lightpfn_2]",  # Install tabarena[lightpfn] separately for the 1.5.1 entrant.
+  "tabarena[boosticl]",
   "tabarena[ftfm]",
   "tabarena[tabpack]",
   "tabarena[tababax]",

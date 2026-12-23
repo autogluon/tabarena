@@ -45,6 +45,7 @@ from tabarena.models._method_metadata_collection import MethodMetadataCollection
 from tabarena.models.agentic_mlp.info import agentic_mlp_method_metadata
 from tabarena.models.agentic_tabm.info import agentic_tabm_method_metadata
 from tabarena.models.aplr.info import aplr_method_metadata
+from tabarena.models.boosticl.info import boosticl_method_metadata
 from tabarena.models.catboost.info import catboost_new_method_metadata
 from tabarena.models.causilo.info import (
     causilo15_method_metadata,
@@ -112,6 +113,7 @@ from tabarena.models.perpetual_booster.info import (
 from tabarena.models.prismboost.info import prismboost_method_metadata
 from tabarena.models.random_forest.info import random_forest_method_metadata
 from tabarena.models.realmlp.info import realmlp_method_metadata as realmlp_gpu_metadata
+from tabarena.models.refineicl2.info import refineicl2_method_metadata
 from tabarena.models.sap_rpt_oss.info import (
     sap_rpt_oss_method_metadata as contexttab_metadata,
 )
@@ -308,10 +310,12 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         lattice_tiny_method_metadata,
         tabsil_method_metadata,
         tabsil_1_5_method_metadata,
+        boosticl_method_metadata,
         causilo15_method_metadata,
         firepfn_method_metadata,
         exaone_tabular_v15_method_metadata,
         epicl_method_metadata,
+        refineicl2_method_metadata,
     ],
 )
 

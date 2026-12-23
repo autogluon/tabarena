@@ -137,6 +137,12 @@ SMOKE_OVERRIDES: dict[str, ModelSmokeTest] = {
     "Xiaomi-TabLDM": ModelSmokeTest({"n_estimators": 1}),
     "Mitra-v2": ModelSmokeTest({"fine_tune_steps": 2}),
     "aplr": ModelSmokeTest({"cv_folds": 2}, use_larger_toy_datasets=True),
+    # Classification only. The BoostICL head runs CUDA float32 matmuls in TF32 (part of its timed recipe), so a row
+    # predicted alone vs. inside a batch drifts up to 1.9e-4 on an RTX 6000 Ada (the tolerance is 1e-5). The drift is
+    # numerical: with `allow_tf32=False` it stays below 2e-7 on the same GPU, as on the CPU and without the head.
+    "BoostICL": ModelSmokeTest(
+        problem_types=("binary", "multiclass"), verify_single_prediction_equivalent_to_multi=False
+    ),
 }
 
 
