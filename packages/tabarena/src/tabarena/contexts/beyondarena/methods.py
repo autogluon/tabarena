@@ -48,6 +48,7 @@ from tabarena.models.tabpack.info import tabpack_descriptor
 from tabarena.models.tabpfn_3.info import tabpfn_3_descriptor
 from tabarena.models.tabpfn_3_5.info import tabpfn_3_5_descriptor, tabpfn_3_5_fast_descriptor
 from tabarena.models.tabpfnv2_5.info import realtabpfnv25_descriptor, tabpfnv26_descriptor
+from tabarena.models.tabpoint.info import tabpoint_descriptor
 from tabarena.models.tabswift.info import tabswift_descriptor
 from tabarena.models.xgboost.info import xgboost_descriptor
 from tabarena.systems.tabpfn_plus.info import tabpfn_4_plus_beyondarena_metadata
@@ -380,6 +381,17 @@ beyond_exaone_tabular_15_metadata = exaone_tabular_v15_descriptor.method_metadat
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-18", "date": "2026-12-18", "verified": True},
 )
 
+# -- TabPOINT, run 2026-12-22 (`beyondarena_tabpoint_22122026` in BENCHMARK_LOG.md) ---------------------------------
+# The official protocol on every core2k split with tabpoint 0.2.1 (autogluon/tabarena#829): fit time limits of 16 h on
+# the medium and large tables and the 4 h default on the others, so every split runs the full 8 x 12 protocol. The run
+# includes the group-feature fix (#801).
+beyond_tabpoint_metadata = tabpoint_descriptor.method_metadata(
+    method="TA-TabPOINT",
+    ag_key="TA-TABPOINT",
+    config_default="TA-TabPOINT_c1_BAG_L1",
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-22", "date": "2026-12-22", "verified": True},
+)
+
 # The roster as hosted before the group-feature fix below.
 _beyond_method_metadata_before_grouplast_lst: list[MethodMetadata] = [
     # Systems: TabPFN-3.5-Thinking at effort max, run 2026-11-19 with the 8 h time limit for systems
@@ -450,6 +462,7 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     *(with_grouplast_fix(m) for m in _beyond_method_metadata_before_grouplast_lst),
     # Runs that already include the group-feature fix
     beyond_exaone_tabular_15_metadata,
+    beyond_tabpoint_metadata,
 ]
 
 beyond_method_metadata_collection = MethodMetadataCollection(

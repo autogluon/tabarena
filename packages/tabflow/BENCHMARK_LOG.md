@@ -34,6 +34,111 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-22 — tabpoint_22122026 and beyondarena_tabpoint_22122026
+
+- **Model(s):** TabPOINT (0, default only), a GPU in-context foundation model from the UofT RGK Lab
+  (autogluon/tabarena#829, 21.7M parameters).
+- **Git SHA:** `1229acd3` (PR head, run from the detached worktree `../tabarena-run-tabpoint`).
+  `tabpoint[fast]` 0.2.1 at `b8722447`, `flash-attn-4==4.0.0b44`, torch 2.16.0, AutoGluon 1.6.5.dev0, weights
+  `kingofabs/tabpoint@a1086a03` (gated, seeded into the bucket, `offline_weights=True`).
+  Venv `~/.venvs/tabarena_tabpoint_22122026`, env manifest `033f672e5f40` for both runs.
+- **Validation protocol:** `8x1` (TabArena), the BeyondArena context's default.
+- **Purpose:** the maintainer runs of PR #829 on TabArena-v0.1 and BeyondArena `core2k`. Hosted as suites
+  `tabarena-2026-12-22` (`tabpoint_method_metadata`) and `beyondarena-2026-12-22` (`beyond_tabpoint_metadata`),
+  verified.
+- **Notes:** before the runs, the review found that the library's categorical permutation was built from the rows
+  being predicted. The author fixed it in 0.2.1 (`values` from the full support column; `load_model` under
+  `fork_rng`), and the wrapper now checks FlashAttention once per process. On 0.2.1 the transduction audit passes
+  on all three problem types, the pickle holds 49 B per training row, and the warm-up audit is clean.
+  Protocol: 8 views × 12 rounds; under TabArena's 1 h limit the wrapper's size rule uses 4 × 10 on tables with
+  ≥30k rows and ≥1M cells, or ≥4M cells. BeyondArena's limits (≥4000 s) always run the full protocol.
+  Hardware: SkyPilot job pools of spot `g4-standard-48` (RTX PRO 6000, 96 GB), `fake_memory_for_estimates=96`,
+  one item per bundle, up to 32 workers.
+  - TabArena: pool `tabpoint-2212`, regions us-east1, us-west1, us-east4, us-central1 ($1.17–1.79/h), widened to
+    also try us-south1, asia-northeast1, europe-west1, europe-west4, us-west4, us-west3, europe-north1 by
+    editing the pool YAML and re-applying it (pool version 2), since the US regions gave only 2–9 of 32 workers in
+    the first 20 min; the pool then reached 32. Jobs 100389–100420, launch `tabpoint_22122026_gpu-20261222-174109-d971`,
+    18:44–21:27 CET. 816/816 items, none failed, none hit the time limit, no FlashAttention fallback;
+    11 spot restarts.
+  - BeyondArena, two jobs from one setup: 1816 items on the tiny and small tables at 4 h (pool `tabpoint-by-2212`,
+    the same pinned and widened regions, jobs 100453–100484, launch
+    `beyondarena_tabpoint_22122026_gpu-20261222-174626-2325`, 18:46–21:02 CET, 9 spot restarts) and 184 items
+    on the medium and large tables at 16 h (pool `tabpoint-by-2212-l`, default placement, jobs 100421–100452, launch
+    `beyondarena_tabpoint_22122026_gpu_16h-20261222-174513-807d`, 18:45 CET to 14:05 CET the next day, 13 spot
+    restarts). 2000/2000 items, none failed. The longest item was home_credit_default_stability_1m fold 0 at
+    15.5 h (55818 s); the other 1M-row tables took 8 to 15 h.
+  - Results: TabArena rank 1 of 119 (Elo 2066, +176/−112), regression rank 2 of 114 behind Causilo-1.5.
+    BeyondArena `core2k` rank 1 of 52 (Elo 1443.9 against 1443.5 for Causilo-1.5), large tables rank 15 of 46.
+    Median train time 10.5 s per 1K rows on TabArena and 33.7 s on BeyondArena. Warm-up ok on all 2816 items, no
+    package imported inside the timed fit or predict.
+
+```python
+# TabArena-v0.1 (tmp_scripts/run_tabpoint.py setup)
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="tabpoint_22122026",
+    model_jobs=[
+        ModelJob(
+            models=("TabPOINT", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpoint_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        secrets=("HF_TOKEN",),
+        use_pool=True,
+        pool_name="tabpoint-2212",
+        infra=("gcp/us-east1", "gcp/us-west1", "gcp/us-east4", "gcp/us-central1"),
+    ),
+).setup_jobs()
+
+# BeyondArena core2k (tmp_scripts/run_tabpoint_beyondarena.py setup)
+gpu = {"num_gpus": 1, "fake_memory_for_estimates": 96}
+
+
+def job(name, tasks, time_limit, scheduler_override=None):
+    return ModelJob(
+        models=("TabPOINT", 0),
+        name=name,
+        resources={**gpu, "time_limit": time_limit},
+        tasks=TaskSubset(subset=tasks),
+        scheduler=scheduler_override or {},
+    )
+
+
+TabArenaBenchmarkPlan(
+    benchmark_name="beyondarena_tabpoint_22122026",
+    model_jobs=[
+        job("gpu_16h", ["core2k", "medium|large"], 16 * 3600, {"infra": None, "pool_name": "tabpoint-by-2212-l"}),
+        job("gpu", ["core2k", "!medium", "!large"], 4 * 3600),
+    ],
+    task_subset=TaskSubset(subset=["core2k"]),
+    context=BeyondArenaContext(),
+    experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_tabpoint_22122026/bin/python",
+    ),
+    resources_setup=BeyondArenaResourcesSetup(),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        secrets=("HF_TOKEN",),
+        use_pool=True,
+        pool_name="tabpoint-by-2212",
+        infra=("gcp/us-east1", "gcp/us-west1", "gcp/us-east4", "gcp/us-central1"),
+    ),
+).setup_jobs()
+```
+
 ## 2026-12-18 — hyperbox_18122026
 
 - **Model(s):** Hyperbox, a local CPU system (autogluon/tabarena#795), three manual configs: `Hyperbox_c1_default`

@@ -24,15 +24,17 @@ tabpoint_descriptor = ModelDescriptor(
     date_introduced="2026-12-21",
 )
 
-# Not benchmarked by the maintainers yet: no hosted results, not verified.
 tabpoint_method_metadata = tabpoint_descriptor.method_metadata(
     method="TabPOINT",
     ag_key=TabPOINTModel.ag_key,
+    config_default="TabPOINT_c1_default_BAG_L1",
     can_hpo=False,
-    date="2026-12-21",
+    date="2026-12-22",
+    verified=True,
+    cache_type="r2",
     validation_protocol="8x1",
-    suite="tabarena-2026-12-21",
-    verified=False,
+    suite="tabarena-2026-12-22",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 tabpoint_info = ModelInfo(
