@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from tabarena.models.agentic_mlp.model import AgenticMLPModel
     from tabarena.models.agentic_tabm.model import AgenticTabMModel
     from tabarena.models.aplr.model import APLRModel
+    from tabarena.models.boosticl.model import BoostICLModel
     from tabarena.models.causilo.model import Causilo15Model, CausiloModel
     from tabarena.models.chimeraboost.model import ChimeraBoostModel
     from tabarena.models.ctboost.model import CTBoostModel
@@ -73,6 +74,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "AgenticMLPModel": "tabarena.models.agentic_mlp.model",
     "AgenticTabMModel": "tabarena.models.agentic_tabm.model",
     "APLRModel": "tabarena.models.aplr.model",
+    "BoostICLModel": "tabarena.models.boosticl.model",
     "TabAbaxModel": "tabarena.models.tababax.model",
     "CausiloModel": "tabarena.models.causilo.model",
     "Causilo15Model": "tabarena.models.causilo.model",

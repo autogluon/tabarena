@@ -34,6 +34,53 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-23 — boosticl_23122026
+
+- **Model(s):** BoostICL (0 configs: the one fixed configuration), a GPU model (autogluon/tabarena#832),
+  classification only. Hosted as suite `tabarena-2026-12-23` (`boosticl_method_metadata`, raw included),
+  registered in the TabArena roster, verified (the maintainer's call).
+- **Git SHA:** `677e4d55` (the PR head: the authors' `a4538af3` plus the maintainer fix that states
+  `needs_validation` and passes the budget left after preprocessing). boosticl 0.4.1 at `bbb6912e`, torch 2.14.1
+  from PyPI, AutoGluon 1.6.5.dev0; venv `~/.venvs/tabarena_boosticl_23122026`, env manifest `eba6cb156bf0`.
+- **Validation protocol:** `8x1`.
+- **Purpose:** the maintainer run of PR #832 on the 38 TabArena-v0.1 classification tasks, all splits.
+- **Notes:** SkyPilot job pool `boosticl-2312` of spot RTX PRO 6000 workers (`g4-standard-48`, 96 GB) pinned to
+  us-east1 and us-west1 ($1.165/h), one item per bundle, 32 workers, `fake_memory_for_estimates=96`, default 1 h time
+  limit. 594 items, launched 08:42 UTC, done 09:33 UTC. No item failed, no imputation. Result in the models-only
+  field: all classification rank 79 of 117 (Elo 1257), binary rank 66 (1316), multiclass rank 107 (989, below the
+  default RandomForest: uncalibrated one-vs-rest softmax, worst on SDSS17, hiva_agnostic and MIC). Fastest median
+  predict time per 1K rows of all 117 entries (0.005 s), fit 0.24 s. The review before the run (three agents,
+  verified) found no leakage and row-wise predictions; `audit_pickle`, `audit_transduction` and `audit_warmup` pass.
+  Upstream suggestions (encoded train rows in `model.pkl`, a per-class copy of them in multiclass, the fit-time
+  estimate) are in the PR.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="boosticl_23122026",
+    model_jobs=[
+        ModelJob(
+            models=("BoostICL", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(subset="classification"),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_boosticl_23122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="boosticl-2312",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+).setup_jobs()
+```
+
 ## 2026-12-23 — refineiclv2_23122026
 
 - **Model(s):** RefineICLV2 (default config only; `thinking=False`, 8 members), autogluon/tabarena#833, on the full
