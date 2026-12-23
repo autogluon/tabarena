@@ -122,6 +122,27 @@ ENTRANTS = (
             "components as bring the input to 200 to 800 columns."
         ),
     ),
+    # round one of TILE (R-UPDATE-3): the Pareto front and the three strongest models, on the text datasets and on
+    # all data, next to the pilot above
+    *(
+        Entrant(
+            f"{method}@2026-12-23",
+            version,
+            validation=None,
+            parent=parent,
+            pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
+            note="TILE in place of TF-IDF as the text step, as Causilo-1.5@2026-12-21b.",
+        )
+        for method, version, parent in (
+            ("KNN", "2", "KNN@2026-12-17"),
+            ("LightPFN-2", "1", "LightPFN-2@2026-12-17"),
+            ("Seldon-Mini", "1", "Seldon-Mini@2026-12-17"),
+            ("Kumo-Tabular-Small", "2", "Kumo-Tabular-Small@2026-12-18"),
+            ("Kumo-Tabular-Medium", "2", "Kumo-Tabular-Medium@2026-12-18"),
+            ("Kumo-Tabular", "2", "Kumo-Tabular@2026-12-18"),
+            ("TabPFN-3.5", "1", "TabPFN-3.5@2026-12-17"),
+        )
+    ),
     # the group of each row as a column, for a model that reads group keys
     Entrant(
         "TabPFN-3.5@2026-12-21",
@@ -263,7 +284,16 @@ RUNS = (
             "Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the "
             "test error against TF-IDF as the text step?"
         ),
-        entrants=("Causilo-1.5@2026-12-21b",),
+        entrants=(
+            "Causilo-1.5@2026-12-21b",  # the pilot
+            "KNN@2026-12-23",
+            "LightPFN-2@2026-12-23",
+            "Seldon-Mini@2026-12-23",
+            "Kumo-Tabular-Small@2026-12-23",
+            "Kumo-Tabular-Medium@2026-12-23",
+            "Kumo-Tabular@2026-12-23",
+            "TabPFN-3.5@2026-12-23",
+        ),
     ),
     Run(
         "decision-holdout",
