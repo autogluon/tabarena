@@ -14,9 +14,11 @@ if TYPE_CHECKING:
     from tabarena.models.agentic_mlp.model import AgenticMLPModel
     from tabarena.models.agentic_tabm.model import AgenticTabMModel
     from tabarena.models.aplr.model import APLRModel
+    from tabarena.models.boosticl.model import BoostICLModel
     from tabarena.models.causilo.model import Causilo15Model, CausiloModel
     from tabarena.models.chimeraboost.model import ChimeraBoostModel
     from tabarena.models.ctboost.model import CTBoostModel
+    from tabarena.models.epicl.model import EpICLModel
     from tabarena.models.exaone_tabular.model import EXAONETabularModel
     from tabarena.models.exaone_tabular.model_v15 import EXAONETabularV15Model
     from tabarena.models.firepfn.model import FirePFNModel
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     from tabarena.models.perpetual_booster.model import PerpetualBoosterModel
     from tabarena.models.prismboost.model import PrismBoostModel
     from tabarena.models.realmlp.model import RealMLPModel
+    from tabarena.models.refineicl2.model import RefineICLModel
     from tabarena.models.sap_rpt_oss.model import SAPRPTOSSModel
     from tabarena.models.seldon.model import SeldonMiniModel, SeldonModel
     from tabarena.models.tababax.model import TabAbaxModel
@@ -72,11 +75,13 @@ _LAZY_CLASSES: dict[str, str] = {
     "AgenticMLPModel": "tabarena.models.agentic_mlp.model",
     "AgenticTabMModel": "tabarena.models.agentic_tabm.model",
     "APLRModel": "tabarena.models.aplr.model",
+    "BoostICLModel": "tabarena.models.boosticl.model",
     "TabAbaxModel": "tabarena.models.tababax.model",
     "CausiloModel": "tabarena.models.causilo.model",
     "Causilo15Model": "tabarena.models.causilo.model",
     "ChimeraBoostModel": "tabarena.models.chimeraboost.model",
     "CTBoostModel": "tabarena.models.ctboost.model",
+    "EpICLModel": "tabarena.models.epicl.model",
     "EXAONETabularModel": "tabarena.models.exaone_tabular.model",
     "EXAONETabularV15Model": "tabarena.models.exaone_tabular.model_v15",
     "FirePFNModel": "tabarena.models.firepfn.model",
@@ -104,6 +109,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "PrismBoostModel": "tabarena.models.prismboost.model",
     "RealMLPModel": "tabarena.models.realmlp.model",
     "RealTabPFNv25Model": "tabarena.models.tabpfnv2_5.model",
+    "RefineICLModel": "tabarena.models.refineicl2.model",
     "SAPRPTOSSModel": "tabarena.models.sap_rpt_oss.model",
     "SeldonMiniModel": "tabarena.models.seldon.model",
     "SeldonModel": "tabarena.models.seldon.model",

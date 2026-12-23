@@ -147,6 +147,7 @@ def get_model_family(model_name: str, system_names: Container[str] = frozenset()
             "PRISMBOOST",
         ],
         Constants.foundational: [
+            "BOOSTICL",
             "CAUSILO",
             "CAUSILO-1.5",
             "TABDPT",
@@ -178,7 +179,9 @@ def get_model_family(model_name: str, system_names: Container[str] = frozenset()
             "TABSWIFT",
             "EXAONE",
             "XIAOMI-TABLDM",
+            "REFINEICLV2",
             "TA-KUMO-TABULAR",
+            "TA-EPICL-KUMO",
             "TA-SELDON",
             "FTFM",
             "LATTICE",

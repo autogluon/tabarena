@@ -22,6 +22,7 @@ from tabarena.legacy.benchmark.validation_protocol import BEYONDARENA_VALIDATION
 from tabarena.models._method_metadata_collection import MethodMetadataCollection
 from tabarena.models.catboost.info import catboost_descriptor
 from tabarena.models.causilo.info import causilo15_descriptor, causilo_descriptor
+from tabarena.models.epicl.info import epicl_descriptor
 from tabarena.models.exaone_tabular.info import exaone_tabular_descriptor, exaone_tabular_v15_descriptor
 from tabarena.models.extra_trees.info import extra_trees_descriptor
 from tabarena.models.firepfn.info import firepfn_descriptor
@@ -381,6 +382,17 @@ beyond_exaone_tabular_15_metadata = exaone_tabular_v15_descriptor.method_metadat
     **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-18", "date": "2026-12-18", "verified": True},
 )
 
+# -- EpICL-Kumo, run 2026-12-22 (`beyondarena_epicl_22122026` in BENCHMARK_LOG.md, autogluon/tabarena#782) ----------
+# A subset submission: the official protocol on the core2k regression splits with at most 10,000 training rows (25
+# datasets), the 4 h default fit time limit. Exact conditioning limits the model to about 10k training rows; the
+# other tasks are imputed. The run includes the group-feature fix (#801).
+beyond_epicl_kumo_metadata = epicl_descriptor.method_metadata(
+    method="TA-EpICL-Kumo",
+    ag_key="TA-EPICL-KUMO",
+    config_default="TA-EpICL-Kumo_c1_BAG_L1",
+    **{**_common_fm_kwargs, "suite": "beyondarena-2026-12-22", "date": "2026-12-22", "verified": True},
+)
+
 # -- TabPOINT, run 2026-12-22 (`beyondarena_tabpoint_22122026` in BENCHMARK_LOG.md) ---------------------------------
 # The official protocol on every core2k split with tabpoint 0.2.1 (autogluon/tabarena#829): fit time limits of 16 h on
 # the medium and large tables and the 4 h default on the others, so every split runs the full 8 x 12 protocol. The run
@@ -462,6 +474,7 @@ beyond_method_metadata_lst: list[MethodMetadata] = [
     *(with_grouplast_fix(m) for m in _beyond_method_metadata_before_grouplast_lst),
     # Runs that already include the group-feature fix
     beyond_exaone_tabular_15_metadata,
+    beyond_epicl_kumo_metadata,
     beyond_tabpoint_metadata,
 ]
 

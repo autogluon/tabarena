@@ -354,7 +354,7 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     release(tmp_path, monkeypatch)
     monkeypatch.setenv(ENV_CERTIFICATES, str(tmp_path / "certificates"))
     plan = ["plan", "--release", RELEASE, "--method", "ToySystem", "--configs", "1"]
-    arena = [*plan, "--arena", "tabarena-v0.2", "--subset", "lite"]
+    arena = [*plan, "--arena", "tabarena-v0.2", "--subset", "lite", "--no-results", "a test plan"]
 
     assert main([*plan, "--store", str(tmp_path / "generic")]) == 2
     assert "needs --budget-a and --budget-b" in capsys.readouterr().err
@@ -427,7 +427,19 @@ def test_a_study_the_arena_names_is_planned_by_its_name(tmp_path, monkeypatch, c
     register_toys()
     release(tmp_path, monkeypatch, temporal=True)
     monkeypatch.setenv(ENV_CERTIFICATES, str(tmp_path / "certificates"))
-    plan = ["plan", "--release", RELEASE, "--method", "ToySystem", "--configs", "1", "--arena", "tabarena-v0.2"]
+    plan = [
+        "plan",
+        "--release",
+        RELEASE,
+        "--method",
+        "ToySystem",
+        "--configs",
+        "1",
+        "--arena",
+        "tabarena-v0.2",
+        "--no-results",
+        "a test plan",
+    ]
     plan += ["--uncertified", "a smoke run"]
 
     assert main([*plan, "--study", "temporal-gap", "--store", str(tmp_path / "gap")]) == 0

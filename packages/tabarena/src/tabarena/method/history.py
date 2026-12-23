@@ -86,6 +86,7 @@ OPERATIONAL = (
     "min_gpus",
     "physical_cores_only",
     "parallel_folds",
+    "parallel_folds_min_rows",
     "warmup_modules",
     "cheap_hyperparameters",
     "fork_certified",
@@ -161,12 +162,29 @@ def _plain(value: Any) -> Any:
     return plain
 
 
+CONFIG_DIGITS = 12
+"""The significant digits of a float in the hash of the config list. A search space samples on a log scale with
+numpy's ``exp`` and ``log``, whose last bits differ between a CPU with AVX-512 and one without; 12 digits hash the
+same config list to the same value on both."""
+
+
+def _rounded(value: Any) -> Any:
+    """``value`` (plain JSON data) with every finite float at :data:`CONFIG_DIGITS` significant digits."""
+    if isinstance(value, dict):
+        return {key: _rounded(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_rounded(item) for item in value]
+    if isinstance(value, float) and math.isfinite(value):
+        return float(f"{value:.{CONFIG_DIGITS}g}")
+    return value
+
+
 def _config_list(entry: Any) -> dict:
-    """How many of the first ``CONFIGS`` configs the method has, and a hash of them."""
+    """How many of the first ``CONFIGS`` configs the method has, and a hash of them (floats rounded)."""
     configs = []
     for position in range(CONFIGS):
         try:
-            configs.append(_plain(entry.config(position)))
+            configs.append(_rounded(_plain(entry.config(position))))
         except IndexError:
             break
     return {"count": len(configs), "sha256": hashlib.sha256(json.dumps(configs, sort_keys=True).encode()).hexdigest()}

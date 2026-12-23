@@ -96,9 +96,10 @@ def test_a_fallback_step_fits_one_model_on_a_holdout_through_the_validation_of_i
     assert settings_of(OneFit, {}).pipeline.validation == HoldoutAbove(rows=100_000)
     config = fallback_config(class_settings(OneFit), {"n_estimators": 10}, 1)
     assert settings_of(OneFit, config).pipeline.validation == Holdout(fraction=0.2)
-    # a run that states the validation replaces the step's, as it replaces the method's own
-    study = settings_of(OneFit, config, study={"validation": DefaultValidation(folds=5)})
-    assert study.pipeline.validation == DefaultValidation(folds=5)
+    # the step replaces the validation a run states for the method, which replaces the method's own
+    run = {"validation": DefaultValidation(folds=5)}
+    assert settings_of(OneFit, {"n_estimators": 10}, study=run).pipeline.validation == DefaultValidation(folds=5)
+    assert settings_of(OneFit, config, study=run).pipeline.validation == Holdout(fraction=0.2)
 
 
 def test_a_set_key_of_a_fallback_step_changes_the_settings_and_never_reaches_the_model():

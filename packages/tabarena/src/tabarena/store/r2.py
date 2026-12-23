@@ -114,6 +114,17 @@ class Bucket:
             for chunk in iter(lambda: body.read(1 << 20), b""):
                 file.write(chunk)
 
+    def fetch_many(self, files: Sequence[tuple[str, Path]]) -> None:
+        """Write the bytes of every key of ``files`` to its path; a key the bucket does not hold is skipped.
+
+        One request per key here; a bucket with a batched download overrides it (:class:`~tabarena.store.hub.HubBucket`).
+        """
+        for key, path in files:
+            try:
+                self.fetch(key, path)
+            except FileNotFoundError:
+                continue
+
     def sha256(self, key: str) -> str:
         """The sha256 of a key's bytes, read back in chunks."""
         digest = hashlib.sha256()

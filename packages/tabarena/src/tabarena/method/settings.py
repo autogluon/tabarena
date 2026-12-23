@@ -66,9 +66,8 @@ other (``set.parallel_folds: False``), so one copy of the data is in memory at a
 CONFIG_ELEMENTS = ("calibration", "decision", "sampler", "validation")
 """The pipeline elements a config may set through ``pipe.`` keys, next to the feature steps. A fallback step sets
 the sampler to fit on fewer rows (``pipe.sampler``: a ``stratified_subsample`` reference), or the validation to fit
-one model instead of a bag (``pipe.validation``: a ``holdout`` reference). A run that states the validation of a
-method replaces the method's own, a fallback step's included: the step reaches a method whose run validates it as
-the method does (``AS_METHOD``)."""
+one model instead of a bag (``pipe.validation``: a ``holdout`` reference). A config's validation replaces the one
+the run states for the method, so a fallback step takes effect under every run."""
 LIMITS = ("max_rows", "max_features", "max_cells", "max_classes")
 
 
@@ -102,6 +101,11 @@ class MethodSettings(ModelSpec):
     """The Hub repositories the method reads, each at a commit. A run with a mirror reads these and nothing else
     from the Hub (:mod:`tabarena.method.weights`). A model class states them as ``hub_weights``: a tuple of
     :class:`HubWeights` or of dicts with their fields."""
+    parallel_folds_min_rows: int = 0
+    """The train rows from which the folds of a bag fit in parallel, where :attr:`parallel_folds` lets them. On a
+    smaller train side they fit one after the other in the process of the item: AutoGluon starts a fresh process
+    for every fold of a GPU bag, and on a small table that start takes longer than the fit. A model class states it
+    as ``parallel_folds_min_rows``."""
     needs_validation: bool = False
     """Whether the fit splits its own validation rows off the training rows when it gets none, as a random hold-out
     for early stopping does. Such a split ignores the task's groups and time, so the method never runs under
@@ -276,6 +280,8 @@ def class_settings(method_cls: type) -> MethodSettings:
         extra["pipeline"] = pipeline
     if _stated(method_cls, "needs_validation"):
         extra["needs_validation"] = True
+    if _stated(method_cls, "parallel_folds_min_rows"):
+        extra["parallel_folds_min_rows"] = int(_stated(method_cls, "parallel_folds_min_rows"))
     if _stated(method_cls, "uses_sample_weight"):
         extra["uses_sample_weight"] = True
     fallbacks = _stated(method_cls, "fallbacks")
@@ -329,7 +335,8 @@ def fallback_config(settings: MethodSettings, config: dict[str, Any], level: int
 
 
 def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: dict | None = None) -> MethodSettings:
-    """The settings of a class for one config, lowest precedence first: defaults, class, config, study.
+    """The settings of a class for one config, lowest precedence first: defaults, class, config, study, and the
+    config's validation last.
 
     Args:
         method_cls: An AutoGluon model class or a system class.
@@ -347,12 +354,17 @@ def settings_of(method_cls: type, config: dict[str, Any] | None = None, study: d
     steps_off = [name for name, value in pipe.items() if value is None and name in pipeline.features.names]
     for name in steps_off:
         pipeline = pipeline.replace(features=pipeline.features.without(name))
-    pipeline = pipeline.with_params(_pipe_params(pipeline, {k: v for k, v in pipe.items() if k not in steps_off}))
+    validation = {k: v for k, v in pipe.items() if k.partition(".")[0] == "validation"}
+    rest = {k: v for k, v in pipe.items() if k not in steps_off and k not in validation}
+    pipeline = pipeline.with_params(_pipe_params(pipeline, rest))
     if study:
         unknown = sorted(set(study) - {f.name for f in dataclasses.fields(Pipeline)})
         if unknown:
             raise ValueError(f"A study replaces pipeline elements; {unknown} are none.")
         pipeline = pipeline.with_params(dict(study))
+    # the validation of a config comes after the run's: a fallback step that fits one model on a holdout
+    # (``HOLDOUT``) replaces whatever validation the run states for the method
+    pipeline = pipeline.with_params(_pipe_params(pipeline, validation))
     changed = {
         k[len(SET_PREFIX) :]: v for k, v in (config or {}).items() if isinstance(k, str) and k.startswith(SET_PREFIX)
     }

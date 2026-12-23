@@ -139,6 +139,273 @@ TabArenaBenchmarkPlan(
 ).setup_jobs()
 ```
 
+## 2026-12-23 — boosticl_23122026
+
+- **Model(s):** BoostICL (0 configs: the one fixed configuration), a GPU model (autogluon/tabarena#832),
+  classification only. Hosted as suite `tabarena-2026-12-23` (`boosticl_method_metadata`, raw included),
+  registered in the TabArena roster, verified (the maintainer's call).
+- **Git SHA:** `677e4d55` (the PR head: the authors' `a4538af3` plus the maintainer fix that states
+  `needs_validation` and passes the budget left after preprocessing). boosticl 0.4.1 at `bbb6912e`, torch 2.14.1
+  from PyPI, AutoGluon 1.6.5.dev0; venv `~/.venvs/tabarena_boosticl_23122026`, env manifest `eba6cb156bf0`.
+- **Validation protocol:** `8x1`.
+- **Purpose:** the maintainer run of PR #832 on the 38 TabArena-v0.1 classification tasks, all splits.
+- **Notes:** SkyPilot job pool `boosticl-2312` of spot RTX PRO 6000 workers (`g4-standard-48`, 96 GB) pinned to
+  us-east1 and us-west1 ($1.165/h), one item per bundle, 32 workers, `fake_memory_for_estimates=96`, default 1 h time
+  limit. 594 items, launched 08:42 UTC, done 09:33 UTC. No item failed, no imputation. Result in the models-only
+  field: all classification rank 79 of 117 (Elo 1257), binary rank 66 (1316), multiclass rank 107 (989, below the
+  default RandomForest: uncalibrated one-vs-rest softmax, worst on SDSS17, hiva_agnostic and MIC). Fastest median
+  predict time per 1K rows of all 117 entries (0.005 s), fit 0.24 s. The review before the run (three agents,
+  verified) found no leakage and row-wise predictions; `audit_pickle`, `audit_transduction` and `audit_warmup` pass.
+  Upstream suggestions (encoded train rows in `model.pkl`, a per-class copy of them in multiclass, the fit-time
+  estimate) are in the PR.
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="boosticl_23122026",
+    model_jobs=[
+        ModelJob(
+            models=("BoostICL", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(subset="classification"),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_boosticl_23122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1,
+        workers=32,
+        use_pool=True,
+        pool_name="boosticl-2312",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+).setup_jobs()
+```
+
+## 2026-12-23 — refineiclv2_23122026
+
+- **Model(s):** RefineICLV2 (default config only; `thinking=False`, 8 members), autogluon/tabarena#833, on the full
+  TabArena-v0.1 task set, 816 items
+- **Git SHA:** `3f57a5e1` (PR #833 head, the authors' pin bump to refineicl 2.0.0rc3) in the worktree
+  `../tabarena-wt-refineicl2`
+- **Validation protocol:** `8x1`
+- **Purpose:** Rerun of `refineiclv2_22122026` with the library's fix that keeps the fitted context cache through
+  saving (refineicl at HF commit `4794be33`, weights `f91ddf9c`), asked for in the PR because every predict after a
+  load encoded the context again.
+- **Notes:** SkyPilot pool `refineicl2-2312` (32 spot RTX PRO 6000 workers pinned to us-east1 and us-west1 at $1.107
+  per GPU hour; at most 19 came up), env `4c9dad8c7469`, one item per bundle, `fake_memory_for_estimates=96`. Same
+  venv as the first run with refineicl upgraded. Launched 08:05 UTC, all 816 items done at 08:57, no failures, no
+  reruns. Wrapper unchanged: the library keeps the cache by default, and AutoGluon keeps the bagged fold models in
+  memory without saving them while the refit is pending, so only the refit model writes its cache
+  (`model_tensors.pt`). Before the run: the library diff read in full, `audit_pickle` OK (393 KB per training row in
+  `model_tensors.pt` on the CPU in float32, nothing in `model.pkl`), `audit_transduction` OK on all three problem
+  types, a fresh-process save-and-reload probe (identical predictions, no re-encode), smoke fit OK. Elo identical
+  to the first run (rank 5 of 119, 1969). Median per 1K rows 2.29 s train (+6%), 0.33 s inference (was 0.84 s);
+  regression still 1.13 s, as `NativeRegressor` streams the cache once per 128 query rows.
+  Hosted as suite `tabarena-2026-12-23` (`refineicl2_method_metadata` in `models/refineicl2/info.py`), verified,
+  registered in the TabArena roster in commit `a7a5bfca` on the PR branch. The first run `refineiclv2_22122026` was
+  not hosted.
+
+```python
+plan = TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="refineiclv2_23122026",
+    model_jobs=[
+        ModelJob(
+            models=("RefineICLV2", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_refineicl2_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=32, use_pool=True, pool_name="refineicl2-2312",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+)
+plan.setup_jobs()
+```
+
+---
+
+## 2026-12-22 — epicl_22122026 and beyondarena_epicl_22122026
+
+- **Model(s):** EpICL-Kumo (0, default only), autogluon/tabarena#782, a subset submission agreed by the steering group:
+  regression tasks with at most 10,000 training rows (exact conditioning is O(n^3) in the training rows). Hosted as
+  suite `tabarena-2026-12-22` (`epicl_method_metadata`, method `EpICL-Kumo`) and `beyondarena-2026-12-22`
+  (`beyond_epicl_kumo_metadata`, method `TA-EpICL-Kumo`), verified. Both were first uploaded unverified; their
+  `metadata.yaml` was re-uploaded the same day with `verified: true` (the old files are under `cache/_backup/`).
+- **Git SHA:** `596fbf80` (local merge of the PR head `67fd99df` and main `b575c148`) plus the review fixes, committed
+  afterwards as `c2275c2f` (rename to EpICL-Kumo, `epicl==0.1.0`, weights PotoSacho/epicl at commit `55c16395`, the
+  fitted model's training copies dropped from the pickle). torch 2.14.1 from PyPI; venv
+  `~/.venvs/tabarena_epicl_22122026`, env manifest `a29b3c3da220`.
+- **Validation protocol:** `8x1` on TabArena; BeyondArena's official protocol on `core2k`.
+- **Purpose:** the maintainer run of PR #782 on its agreed subset, TabArena-v0.1 and BeyondArena.
+- **Notes:** SkyPilot job pools of spot RTX PRO 6000 (`g4-standard-48`, 96 GB, `fake_memory_for_estimates=96`) in
+  us-east1 / us-west1, one item per bundle, 32 workers per pool. TabArena: 177 items (`["regression", "small"]`, every
+  split) on `epicl-2212`, jobs 100247-100278; BeyondArena: 496 items (`core2k` regression without `medium` and
+  `large`, 4 h limit) on `epicl-ba-2212`, jobs 100279-100310. No item failed. `audit_transduction` passes with little
+  margin (largest probe difference 6.0e-6 on the default config against a tolerance of 1e-5).
+
+`_path_setup()` is `PathSetup(workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_epicl_22122026/bin/python")`; `_scheduler_setup` returns
+`SkyPilotSetup(bundle_size=1, workers=32, use_pool=True, pool_name=<pool>, infra=("gcp/us-east1", "gcp/us-west1"))`
+(pool `epicl-2212` on TabArena, `epicl-ba-2212` on BeyondArena) and 96 GB VRAM.
+
+TabArena `setup()` as run:
+
+```python
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
+    """Generate the job files and emit the launch command(s) for ``scheduler``."""
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    plan = TabArenaV0pt1BenchmarkPlan(
+        benchmark_name="epicl_22122026",
+        model_jobs=[
+            ModelJob(
+                models=("EpICL-Kumo", 0),
+                name="gpu",
+                resources={
+                    "num_gpus": 1,
+                    "fake_memory_for_estimates": vram_gb,
+                },
+            ),
+        ],
+        # Subset submission: regression datasets with at most 10,000 training rows, every split.
+        task_subset=TaskSubset(subset=["regression", "small"]),
+        path_setup=_path_setup(),
+        experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+        resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+```
+
+BeyondArena `setup()` as run:
+
+```python
+def setup(scheduler: str = DEFAULT_SCHEDULER) -> None:
+    """Generate the job files and emit the launch command(s) for ``scheduler``."""
+    scheduler_setup, vram_gb = _scheduler_setup(scheduler)
+    gpu = {"num_gpus": 1, "fake_memory_for_estimates": vram_gb}
+
+    def job(name: str, tasks: list[str], time_limit: int) -> ModelJob:
+        return ModelJob(
+            models=[(model, 0) for model in ("EpICL-Kumo",)],
+            name=name,
+            resources={**gpu, "time_limit": time_limit},
+            tasks=TaskSubset(subset=tasks),
+        )
+
+    plan = TabArenaBenchmarkPlan(
+        benchmark_name="beyondarena_epicl_22122026",
+        model_jobs=[job("gpu", ["core2k", "regression", "!medium", "!large"], 4 * 3600)],
+        task_subset=TaskSubset(subset=["core2k"]),
+        context=BeyondArenaContext(),
+        experiment_bundle=BeyondArenaExperimentBundle(model_verbosity=2),
+        path_setup=_path_setup(),
+        resources_setup=BeyondArenaResourcesSetup(),
+        scheduler_setup=scheduler_setup,
+    )
+    plan.setup_jobs()
+```
+
+---
+
+## 2026-12-22 — refineiclv2_22122026
+
+- **Model(s):** RefineICLV2 (default config only; `thinking=False`, 8 members), autogluon/tabarena#833, on the full
+  TabArena-v0.1 task set, 816 items
+- **Git SHA:** `09f0efff` (PR #833 head, after the maintainer commit that simplified the wrapper) in the worktree
+  `../tabarena-wt-refineicl2`
+- **Validation protocol:** `8x1`
+- **Purpose:** Maintainer rerun of the model submission (refineicl at HF commit `003bdf68`, weights `f91ddf9c`).
+- **Notes:** SkyPilot pool `refineicl2-2212` (32 spot RTX PRO 6000 workers pinned to us-east1 and us-west1 at $1.165
+  per GPU hour; at most 11 came up), env `9d64d62202a2`, one item per bundle, `fake_memory_for_estimates=96`. Venv
+  `~/.venvs/tabarena_refineicl2_22122026` (torch 2.12.1 from PyPI). Launched 17:05 UTC, all 816 items done at 18:37,
+  no failures, no reruns, one spot recovery. Before the run: three reviewer agents (no blocker), `audit_pickle` OK,
+  `audit_transduction` OK on all three problem types, smoke fit OK on the CPU; `audit_contamination` not run
+  (training data undisclosed). The wrapper commit dropped `threadpool_limits`, `fork_rng` and the query padding,
+  added the missing-class columns and the library's deadline reserve, and moved the CUDA warm-up into
+  `warmup_modules`. Full leaderboard (models only): rank 5 of 119, Elo 1969 (+120/-85); binary 2 of 117, multiclass
+  7 of 117, regression 5 of 114. Median per 1K rows 2.16 s train, 0.84 s inference (the library re-encodes its
+  context after each load). Not hosted: superseded by `refineiclv2_23122026` with identical predictions, and its
+  raw results were deleted on 2026-12-23 (the logs stay in the private run records).
+
+```python
+plan = TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="refineiclv2_22122026",
+    model_jobs=[
+        ModelJob(
+            models=("RefineICLV2", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_refineicl2_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=32, use_pool=True, pool_name="refineicl2-2212",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+)
+plan.setup_jobs()
+```
+
+---
+
+## 2026-12-22 — autoprognosis_22122026
+
+- **Model(s):** AutoPrognosis, a local CPU system for classification (autogluon/tabarena#811), one manual config
+  `AutoPrognosis_c1_default`, on the 38 classification datasets of TabArena-v0.1 (594 splits). Hosted as suite
+  `tabarena-2026-12-22` (`autoprognosis_method_metadata`), verified.
+- **Git SHA:** `efe7bc76` (the PR head as submitted; main's later commits up to `b575c148` touch TabArena-v0.2 only).
+  autoprognosis-icml 0.5.0 at git `d1264fac`, xgboost-cpu 3.5.0, scikit-learn 1.9.1, AutoGluon 1.6.5.dev0; venv
+  `~/.venvs/tabarena_pr811_22122026` on the worktree `../tabarena-pr811`, env manifest `e7100cf51b07`.
+- **Validation protocol:** `system` (the library runs its own stratified 3-fold CV and 3-fold calibration CV).
+- **Purpose:** the maintainer run of PR #811 after the review (three agents, verified: no blocker) and
+  `audit_system` (18 PASS, 0 WARN; `tmp_scripts/eval_output/autoprognosis_audit/audit_system.json`).
+- **Notes:** SkyPilot job pool `autoprognosis-2212` of spot 16 vCPU / 64 GB CPU VMs (default placement), up to 100
+  workers, `num_cpus=None` (the system uses `min(num_cpus, 3)` threads), default 1 h time limit. First launch
+  11:36 CET with ten items per bundle: 581 items done by 12:47, but the kddcup09_appetency splits (1,245 to 3,351 s
+  each) sat one after another in two bundles, so those two jobs were cancelled and `setup` re-run with
+  `bundle_size=1`; the 13 missing items ran in parallel from 12:51 and the last ended 13:51. No item failed, no
+  imputation. Full classification field (models only): rank 90 of 117, Elo 1207 (+46/-53); binary 87 of 117
+  (1222), multiclass 96 of 117 (1155). Reproduction of the submitted Lite CSV: PASS, 28 of 38 splits within rtol
+  1e-4, median ratio 1.000, largest gap anneal (0.0567 against 0.0455 log loss; the submitter had xgboost-cpu 3.4.1).
+
+```python
+TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="autoprognosis_22122026",
+    model_jobs=[ModelJob(models=(get_system_registry()["AutoPrognosis"].config_generator, 0), name="cpu")],
+    task_subset=TaskSubset(subset="classification"),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_pr811_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2, system_experiments=True),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=10,  # 1 for the relaunch of the last 13 items
+        workers=100, use_pool=True, pool_name="autoprognosis-2212", infra=None,
+    ),
+    prefetch_model_weights=False,
+).setup_jobs()
+```
+
 ## 2026-12-18 — hyperbox_18122026
 
 - **Model(s):** Hyperbox, a local CPU system (autogluon/tabarena#795), three manual configs: `Hyperbox_c1_default`
