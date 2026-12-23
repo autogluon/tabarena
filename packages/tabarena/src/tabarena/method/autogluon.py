@@ -669,7 +669,7 @@ class _Work:
             # for one inside the bag would lose its fold models, and with them the facts of the children.
             "refit_folds": False,
         }
-        if not settings.parallel_folds:
+        if not settings.parallel_folds or len(self.frame) < settings.parallel_folds_min_rows:
             ensemble["fold_fitting_strategy"] = "sequential_local"
         return dict(
             train_data=self.frame,

@@ -63,18 +63,20 @@ def test_the_column_cap_of_a_step_is_autogluons_and_the_library_never_gets_it(tm
     ("module", "name", "autogluon_module"),
     [
         ("tabarena.models.tabm.model", "TabMModel", "autogluon.tabular.models.tabm.tabm_model"),
-        ("tabarena.models.realmlp.model", "RealMLPModel", "autogluon.tabular.models.realmlp.realmlp_model"),
+        ("tabarena.models.realmlp.model", "RealMLPModel", None),  # its own estimate (realmlp/tests)
     ],
 )
-def test_a_gpu_model_has_autogluons_gpu_estimate_on_the_kept_columns(module, name, autogluon_module):
+def test_a_gpu_model_estimates_its_gpu_memory_on_the_kept_columns(module, name, autogluon_module):
     model_cls = getattr(pytest.importorskip(module), name)
-    autogluon_cls = getattr(importlib.import_module(autogluon_module), name)
     X, _ = _data(n_rows=1_000, n_cols=40)
-    static = {"X": X, "problem_type": "regression", "num_classes": 1}
+    static = {"problem_type": "regression", "num_classes": 1}
     assert model_cls.can_estimate_gpu_memory_usage_static()
-    kept = autogluon_cls._estimate_gpu_memory_usage_static(X=X.iloc[:, :4], hyperparameters={})
-    assert model_cls.estimate_gpu_memory_usage_static(**static, hyperparameters={MAX_COLS: 4}) == kept
-    assert kept < autogluon_cls._estimate_gpu_memory_usage_static(X=X, hyperparameters={})
+    kept = model_cls.estimate_gpu_memory_usage_static(X=X.iloc[:, :4], **static, hyperparameters={})
+    assert model_cls.estimate_gpu_memory_usage_static(X=X, **static, hyperparameters={MAX_COLS: 4}) == kept
+    assert kept < model_cls.estimate_gpu_memory_usage_static(X=X, **static, hyperparameters={})
+    if autogluon_module is not None:
+        autogluon_cls = getattr(importlib.import_module(autogluon_module), name)
+        assert kept == autogluon_cls._estimate_gpu_memory_usage_static(X=X.iloc[:, :4], hyperparameters={})
 
 
 def _fit_params(tmp_path, hyperparameters: dict) -> dict:

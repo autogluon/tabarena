@@ -220,6 +220,8 @@
  "artifacts/beyondarena-2026-12-17/methods/XGBoost/results/model_results.parquet": "a9a8b1f99502ebe3f9669a5fceae7957",
  "artifacts/beyondarena-2026-12-18/methods/TA-EXAONE-Tabular-1.5/results/hpo_results.parquet": "f194b4f1d4e970266359ce5bfca113a4",
  "artifacts/beyondarena-2026-12-18/methods/TA-EXAONE-Tabular-1.5/results/model_results.parquet": "9a8d81af37debb2ca108618131c50851",
+ "artifacts/beyondarena-2026-12-22/methods/TA-EpICL-Kumo/results/hpo_results.parquet": "554056cfebd3fff13baafd0f2870dff2",
+ "artifacts/beyondarena-2026-12-22/methods/TA-EpICL-Kumo/results/model_results.parquet": "e61095a56f7e1592b1368e9f63af8eba",
  "artifacts/tabarena-2025-06-12/methods/AutoGluon_v130/results/model_results.parquet": "3525df816c4fd01467362a8b856b4111",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/hpo_results.parquet": "0cb9272dd7bae3df34b61aa176d9c4e0",
  "artifacts/tabarena-2025-06-12/methods/CatBoost/results/model_results.parquet": "3877455d95edfe52d8b32e3c97feb4da",
@@ -461,6 +463,9 @@
  "artifacts/tabarena-2026-12-18/methods/Hyperbox_best/results/model_results.parquet": "bdaa98355ced3c108788da6135d7b5da",
  "artifacts/tabarena-2026-12-18/methods/Hyperbox_fast/results/model_results.parquet": "c61d6c2de74b05648667539aa8308c73",
  "artifacts/tabarena-2026-12-18/methods/Hyperbox_standard/results/model_results.parquet": "dee90fb070f60bcca82590fe762de43b",
+ "artifacts/tabarena-2026-12-22/methods/AutoPrognosis/results/model_results.parquet": "257714a85f88dddbd181033240564f53",
+ "artifacts/tabarena-2026-12-22/methods/EpICL-Kumo/results/hpo_results.parquet": "1fa57dcd854c14bc6b0f6daa4420592a",
+ "artifacts/tabarena-2026-12-22/methods/EpICL-Kumo/results/model_results.parquet": "b063eaa6f4d5c6965deba3f1e131b6d8",
  "artifacts/tabarena-2026-12-23/methods/RefineICLV2/results/hpo_results.parquet": "e573a01367ca8b49d069c6f9a69d99ef",
  "artifacts/tabarena-2026-12-23/methods/RefineICLV2/results/model_results.parquet": "d7638edcd9927eedfffd4c586819e427"
 }

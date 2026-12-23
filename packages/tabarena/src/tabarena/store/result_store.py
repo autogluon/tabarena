@@ -153,20 +153,50 @@ class ResultStore:
             if not path.is_file():
                 raise FileNotFoundError(f"{path} does not exist.")
             return path
+        self._fetch_all({key: sha256})
         path = self.cache / key
-        if path.is_file():
-            return path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
-        if self._bucket is not None:
-            self._bucket.fetch(key, part)
-        else:
-            self.fs.get_file(f"{self.root.rstrip('/')}/{key}", str(part))
-        if sha256 is not None and run_arrays.sha256_file(part) != sha256:
-            part.unlink()
-            raise VerificationError(f"{key} is not the file its manifest states (sha256 {sha256[:12]}).")
-        part.replace(path)
+        if not path.is_file():
+            raise FileNotFoundError(f"{self._made[0]} holds no {key}.")
         return path
+
+    def _fetch_all(self, keys: dict[str, str | None]) -> int:
+        """Copy the keys the cache lacks into it, each held against its sha256 when one is given; a key the store
+        does not hold is skipped. A bucket gets one :meth:`~tabarena.store.r2.Bucket.fetch_many` call.
+
+        Returns:
+            The files copied now.
+
+        Raises:
+            VerificationError: A copied file is not the one its sha256 states; it is not kept.
+        """
+        parts = {}
+        for key in keys:
+            path = self.cache / key
+            if not path.is_file():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                parts[key] = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
+        if self._bucket is not None:
+            self._bucket.fetch_many(list(parts.items()))
+        else:
+            for key, part in parts.items():
+                try:
+                    self.fs.get_file(f"{self.root.rstrip('/')}/{key}", str(part))
+                except FileNotFoundError:
+                    continue
+        copied, wrong = 0, []
+        for key, part in parts.items():
+            if not part.is_file():
+                continue
+            sha256 = keys[key]
+            if sha256 is not None and run_arrays.sha256_file(part) != sha256:
+                part.unlink()
+                wrong.append(f"{key} is not the file its manifest states (sha256 {sha256[:12]})")
+                continue
+            part.replace(self.cache / key)
+            copied += 1
+        if wrong:
+            raise VerificationError("; ".join(wrong) + ".")
+        return copied
 
     def _read(self, key: str) -> bytes:
         """The bytes of a key as the store holds them now; nothing is kept. For the one key that changes."""
@@ -237,6 +267,39 @@ class ResultStore:
         """The local path of a file of an upload, held against the manifest when it was fetched."""
         return self._fetch(ref.key(name), sha256=self.manifest(ref)["files"][name]["sha256"])
 
+    def prefetch(self, method: str, *, upload: str | None = None, references: bool = False, **where: Any) -> int:
+        """Copy into the cache, in few calls, the files that reading the arrays of a method's records goes through.
+
+        A read fetches a file when it first needs it, one call each, which on a remote store takes long for the
+        thousands of files of one method. This copies them first: the records files, then the test and fit files of
+        the records ``where`` selects, and with ``references`` the reference files of their splits. Every file of
+        the upload is held against the sha256 of the manifest. A folder needs no copy.
+
+        Args:
+            method: The method.
+            upload: An upload id; the live upload when ``None``.
+            references: Also copy the reference file of each record's split.
+            **where: Column values that select the records, as in :meth:`records`.
+
+        Returns:
+            The files copied now.
+        """
+        if self.local:
+            return 0
+        ref = self._ref(method, upload)
+        files = self.manifest(ref)["files"]
+        stated = {name: file["sha256"] for name, file in files.items()}
+        copied = self._fetch_all(
+            {ref.key(name): sha for name, sha in stated.items() if name.startswith(f"{layout.RECORDS}/")}
+        )
+        rows = self.records(method, upload=ref.upload, **where)
+        names = {name for column in ("test_file", "fit_file") for name in rows[column].dropna() if name}
+        keys: dict[str, str | None] = {ref.key(name): stated[name] for name in sorted(names)}
+        if references:
+            for row in rows[rows.release.notna() & (rows.release != "")].itertuples():
+                keys[layout.reference_key(row.release, row.dataset, row.fit_key, int(row.repeat), int(row.fold))] = None
+        return copied + self._fetch_all(keys)
+
     # --- records -------------------------------------------------------------------------------------------------
 
     def _tables(self, ref: layout.UploadRef, dataset: str | None) -> pd.DataFrame:
@@ -259,13 +322,16 @@ class ResultStore:
 
         Returns:
             The columns of a records file without the record itself, and the upload id. An upload packed before
-            the file had the column ``test_labels_hash`` gets it from its records.
+            the file had the column ``test_labels_hash`` or ``fallback`` gets it from its records.
         """
         ref = self._ref(method, upload)
         frame = self._tables(ref, where.get("dataset"))
         if "test_labels_hash" not in frame:
             stated = [(json.loads(text).get("data") or {}).get("test_labels_hash") for text in frame["json"]]
             frame = frame.assign(test_labels_hash=stated)
+        if "fallback" not in frame:
+            steps = [int((json.loads(text).get("item") or {}).get("fallback", 0)) for text in frame["json"]]
+            frame = frame.assign(fallback=steps)
         for column, value in where.items():
             frame = frame[frame[column] == value]
         return frame.drop(columns="json").assign(upload=ref.upload).reset_index(drop=True)

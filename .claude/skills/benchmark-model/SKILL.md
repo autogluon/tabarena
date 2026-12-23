@@ -184,6 +184,21 @@ model's pickle grows with the training rows) costs every item of the run time an
 their RAM, so fix it before the launch, not after (Seldon, #701, ran twice; see add-model's "Keep the
 cache out of the pickle").
 
+A finding that inflates the train or predict time gets the same treatment, even when the predictions do
+not change and the review found no blocker. Typical findings: work thrown away on pickling and redone at
+predict, weights loaded again on every call, query batches far smaller than the card needs. The run's
+times are half of its result: the time axis of every Pareto figure, and a column of the leaderboard. A
+time cost that comes from the wrapper or the library's handling, not from the method, puts the model in
+the wrong place there, and the times can only be corrected by running everything again. Before the launch,
+measure it: a probe of the fitted model before and after a pickle round trip, or the cost per call against
+the closest hosted model of the same kind. Then bring it to the maintainer with the numbers as a decision,
+never as a caveat in the review: ask the authors for a fix first, fix it in the wrapper, or run as it is
+and accept the inflated times. RefineICLV2 (#833) is the precedent. The library dropped its fitted context
+cache on pickle, so every predict after a load encoded the training context again. The review noted it,
+the run went ahead, and inference came out at 0.84 s per 1K rows against 0.15 s for Kumo-Tabular-Medium,
+which uses the same architecture. A probe made after the run cut one predict from 15.5 s to 1.4 s with
+identical predictions, so the run gave a valid Elo but times that needed a second run.
+
 Fixing what the review finds, on top of the PR, follows the add-model skill and its
 `references/model_patterns.md`, which hold the conventions a wrapper is held to: the `_fit` contract
 (the passed `X_val`, `time_limit`, `num_cpus` / `num_gpus`, `seed_name`, global state), base-class
@@ -503,6 +518,14 @@ model class states (`fallbacks`, a tuple of config changes, least reduction firs
 on memory or time (`RESOURCE_CAUSES`) runs again at the next step, by itself in the workers and in a triage
 rerun, and its record states the step (`item.fallback`). A step engages only above a shape (a column cap, a
 cell cap, a context size), so it leaves every table below that shape as it was.
+
+A run of a method that ran before (a rerun, a study on the same datasets, a tuning run, a new version) starts
+each dataset at the step its earlier run needed there: `tabflow plan --arena ... --results <result store>` reads
+the governing records and carries the step by what it does, so a version whose ladder changed lands on the same
+reduction or refuses until a person picks the start. A plan with nothing to read says why with `--no-results`.
+Ask the maintainer before starting a dataset lower than its carried step (the version is faster) and pass the
+answer as `--start-step METHOD:DATASET:STEP --start-reason "<why>"`. The batch keeps each carried or picked step
+with its evidence (`WorkBatch.fallbacks`), and `tabflow plan` prints them; report them with the launch.
 
 The steps write down what a practitioner does by hand when a model does not fit a table: try the same model
 with less and less compute until it fits, and change as little as possible on the way. A model that fits every

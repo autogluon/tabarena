@@ -35,9 +35,19 @@ def test_the_fallback_steps_cap_the_columns():
     from tabarena.method.registry import build, fallback_steps
 
     assert "ag.keep_top_features" not in build("RealMLP", 0).hyperparameters
-    assert fallback_steps("RealMLP") == 4
+    assert fallback_steps("RealMLP") == 5
     assert build("RealMLP", 0, fallback=1).hyperparameters["ag.keep_top_features"] == 50_000
     assert build("RealMLP", 0, fallback=2).hyperparameters["ag.keep_top_features"] == 25_000
+
+
+def test_the_fallback_steps_fit_one_model_on_a_holdout_before_the_row_caps():
+    from tabarena.method.registry import build
+    from tabarena.pipeline import Holdout
+
+    validations = [type(build("RealMLP", 0, fallback=step).settings.pipeline.validation) for step in range(6)]
+    assert validations[3:] == [Holdout] * 3 and Holdout not in validations[:3]
+    samplers = [build("RealMLP", 0, fallback=step).settings.pipeline.sampler for step in range(6)]
+    assert samplers[3] == samplers[0] != samplers[4]
 
 
 def test_a_capped_fit_keeps_the_columns_of_the_highest_f_score(tmp_path):

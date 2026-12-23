@@ -70,6 +70,8 @@ def plan(
     certificates: Mapping[str, str] | None = None,
     uncertified: Mapping[str, str] | None = None,
     decision_validation: Mapping[str, Any] | None = None,
+    start_steps: Mapping[str, Mapping[str, int]] | None = None,
+    fallbacks: Mapping[str, Mapping[str, dict]] | None = None,
 ) -> WorkBatch:
     """The work items of ``methods`` on the tasks of ``release``, for this environment.
 
@@ -101,6 +103,10 @@ def plan(
             can change the error (:func:`tabarena.pipeline.threshold_can_change`) when its elements switch the
             validation off (``NoValidation``): a decision rule then has validated rows to be fitted on. ``None``
             for a method plans it as its elements say on every task.
+        start_steps: Per method and dataset, the fallback step its items start at
+            (:attr:`tabarena.method.MethodSettings.fallbacks`); 0, the method as it is, for any other.
+        fallbacks: Per method and dataset, why its items start where they do, as the batch keeps it
+            (:attr:`WorkBatch.fallbacks`).
 
     Returns:
         The batch, with the lock hash and the code sha of this environment.
@@ -140,9 +146,19 @@ def plan(
     unknown = sorted(set(datasets or ()) - set(specs))
     if unknown:
         raise KeyError(f"{release} has no task {unknown}.")
+    from tabarena.method.registry import fallback_steps
+
+    for method, steps in (start_steps or {}).items():
+        unknown_tasks = sorted(set(steps) - set(specs))
+        if unknown_tasks:
+            raise KeyError(f"{release} has no task {unknown_tasks}.")
+        beyond = {name: step for name, step in steps.items() if not 0 <= step <= fallback_steps(method)}
+        if beyond:
+            raise ValueError(f"{method} states {fallback_steps(method)} fallback steps; asked to start at {beyond}.")
     items = []
     for method in methods:
         system = method_entry(method).kind == "system"
+        starts = (start_steps or {}).get(method, {})
         stated = {**(pipelines or {}).get(method, {}), **(study or {})}
         held = None if system else (decision_validation or {}).get(method)
         for name in datasets or sorted(specs):
@@ -171,6 +187,7 @@ def plan(
                     study_name=study_name,
                     machine=machine,
                     test_sample=sampled,
+                    fallback=starts.get(name, 0),
                 )
                 for repeat, fold in pairs
                 for config in range(_n_configs(method, configs))
@@ -182,4 +199,5 @@ def plan(
         lock_hash=lock_hash(),
         code_sha=code_sha(),
         uncertified=dict(uncertified or {}),
+        fallbacks={method: dict(by) for method, by in (fallbacks or {}).items() if by},
     )

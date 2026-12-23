@@ -140,7 +140,21 @@ ENTRANTS = (
         parent="RealMLP@2026-12-18",
         note=(
             "The default batch grows with the rows and the learning rate with it, and Adam runs fused on the GPU: "
-            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000."
+            "twice as fast from 76,800 train rows, 3 to 4 times from 150,000. After the column caps the "
+            "fallback steps fit one model on a holdout of a fifth of the rows instead of the bag."
+        ),
+    ),
+    # a faster fit
+    Entrant(
+        "TabM-A@2026-12-21b",
+        version="3",
+        parent="TabM-A@2026-12-21",
+        note=(
+            "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
+            "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there. "
+            "Numerical preprocessing 6 keeps the columns with missing values. A prediction batch holds at most "
+            "262,144 cells, so a fit on 700 to 1,000 columns no longer fills the card. After a failure on memory or "
+            "time the first fallback step fits one model on a holdout of a fifth of the rows instead of the bag."
         ),
     ),
 )
@@ -236,7 +250,7 @@ RUNS = (
         "tabm-a-tuning",
         kind="model",
         question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
-        entrants=("TabM-A@2026-12-21",),
+        entrants=("TabM-A@2026-12-21b",),
         subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
         configs=5,
     ),
@@ -258,6 +272,30 @@ RUNS = (
         ),
         entrants=WITHOUT_VALIDATION,
         scope="threshold",
+        answer=Answer(
+            "2026-12-22",
+            "The holdout gives every model without validation a threshold that lowers its test error, so it stays "
+            "the default (decision_validation in the config): on the threshold scope such a model holds out a fifth "
+            "of its rows, fits again on all rows, and the threshold is fitted on the held-out predictions when the "
+            "results are read. Its results on the scope replace those of the full run. Open: whether inner "
+            "cross-validation in place of the holdout fits a better threshold, at about k times the fit cost.",
+            evidence=(
+                "sepsis_prediction_1m, the one core dataset of the scope, 3 splits per model, the threshold kept on "
+                "all 36. Mean test error without and with the threshold: Causilo 0.986 to 0.632, TabPFN-3.5 0.998 "
+                "to 0.649, Causilo-1.5 0.960 to 0.667, Seldon-Mini 0.996 to 0.671, TabPFN-3.5-Fast 0.960 to 0.671, "
+                "LightPFN-2 0.999 to 0.674, Kumo-Tabular-Small 0.976 to 0.680, Kumo-Tabular-Medium 0.869 to 0.688, "
+                "Kumo-Tabular 0.926 to 0.692, Seldon 0.940 to 0.708, LimiX-2-1016 0.971 to 0.786 (at its fallback "
+                "step of 20,000 rows), KNN 0.994 to 0.862; the validated models with their own threshold: TabPack "
+                "0.617, RealMLP 0.628, CatBoost 0.640, LightGBM 0.689, XGBoost 0.711. Elo on the core subset, with "
+                "these results in place of the full run's: TabPFN-3.5 +5.5, Causilo +4.7, Seldon-Mini and "
+                "LightPFN-2 +3.7, Causilo-1.5 +3.0, Kumo-Tabular-Small +2.9, TabPFN-3.5-Fast +2.7, Kumo-Tabular "
+                "+1.7, Kumo-Tabular-Medium +1.5, Seldon and LimiX-2-1016 +1.3, KNN -1.0, all within the intervals. "
+                "On the six datasets of the subset metric-decision (Decisions at a threshold, below the official "
+                "count): TabPFN-3.5 +145, Causilo +138, LightPFN-2 +110, Seldon-Mini +105, Causilo-1.5 +84, "
+                "Kumo-Tabular-Small +83, TabPFN-3.5-Fast +75, Kumo-Tabular +40, Kumo-Tabular-Medium +36, Seldon +32, "
+                "LimiX-2-1016 +31, KNN -1.5."
+            ),
+        ),
     ),
     Run(
         "group-key",
