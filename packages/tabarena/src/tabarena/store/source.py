@@ -426,10 +426,15 @@ class RecordSource:
 
     def _record(self, row: Any) -> RunRecord:
         """The governing record of a row, with the scores of a rescore where the release has another scorer and the
-        elements of :attr:`post` added.
+        elements of :attr:`post` added. A failed record has nothing to fit them on and states them too, so its tags
+        are those of the finished ones.
         """
+        from tabarena.store.rescore import with_added_refs
+
         record = self._stored(row)
-        return self._with_post(record) if self.post and record.status == "ok" else record
+        if not self.post:
+            return record
+        return self._with_post(record) if record.status == "ok" else with_added_refs(record, self.post)
 
     def _stored(self, row: Any) -> RunRecord:
         """The governing record of a row, with the scores of a rescore where the release has another scorer."""

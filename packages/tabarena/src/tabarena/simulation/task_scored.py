@@ -17,6 +17,7 @@ it gives the true class, as the simulation of the legacy arenas does. The test e
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -184,8 +185,9 @@ class TaskScoredEnsembleScorer(EnsembleScorer):
         Returns:
             ``metric_error`` and ``metric_error_val`` as the task scores them, ``metric_error_raw`` (the test
             error before calibration and the decision rule), ``post_report`` (what was tried and kept),
-            ``post_of`` (the member whose elements were used), and the weights as :class:`EnsembleScorer` gives
-            them.
+            ``post_of`` (the member whose elements were used), ``fit_s`` (the seconds of the selection and of
+            fitting calibration and the decision rule, without loading predictions or scoring the test rows), and
+            the weights as :class:`EnsembleScorer` gives them.
 
         Raises:
             KeyError: ``sides`` has no entry of the split.
@@ -201,6 +203,7 @@ class TaskScoredEnsembleScorer(EnsembleScorer):
         pred_val, pred_test = self.get_preds_from_models(dataset=dataset, fold=fold, models=models)
 
         train = side.reference.train_rows(side.val_rows)
+        start = time.perf_counter()
         ensembler_cls = self.get_ensembler_cls_for_task(dataset=dataset, fold=fold, models=models)
         metric, selected_on, problem_type = selection_inputs(
             task_metric(train.scorer, info, side.val_rows),
@@ -216,8 +219,6 @@ class TaskScoredEnsembleScorer(EnsembleScorer):
         ensembler.fit(predictions=selected_on, labels=self.repo.labels_val(dataset=dataset, fold=fold))
         # stored predictions are float32, and so is what a run post-processes and scores
         oof = task_predictions(ensembler.predict_proba(pred_val).astype(np.float32), info, side.val_rows)
-        raw = task_predictions(ensembler.predict_proba(pred_test).astype(np.float32), info, side.test_rows)
-
         weights = ensembler.model_weights()
         heaviest = models[int(np.argmax(weights))] if weights is not None else models[0]
         refs = side.post[heaviest]
@@ -228,12 +229,15 @@ class TaskScoredEnsembleScorer(EnsembleScorer):
         fold_of = np.zeros(len(train), dtype=np.int64) if parts is None else parts[at]
         report = Validation(oof=(oof,), fold_of=fold_of[None, :], kind="own")
         post = fit_post(calibration, decision, report, train, seed=side.seed)
+        fit_s = time.perf_counter() - start
+        raw = task_predictions(ensembler.predict_proba(pred_test).astype(np.float32), info, side.test_rows)
         rows = positions_in(side.reference.positions("test"), side.test_rows) if side.sampled else None
         scores = side.reference.score(post.transform(raw), raw=as_scored(raw, info), rows=rows)
 
         results: dict[str, object] = {
             "metric_error": scores.test_error,
             "metric_error_raw": scores.test_error_raw,
+            "fit_s": fit_s,
             "metric_error_val": validation_error(post, oof, train),
             "post_report": post.report,
             "post_of": heaviest,

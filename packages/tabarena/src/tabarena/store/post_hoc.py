@@ -8,7 +8,9 @@ the store's cache (:meth:`tabarena.store.ResultStore.keep_post_hoc`). A later re
 nothing.
 
 One row per finished governing record of the build: its key, its scores with the elements, whether an element was
-fitted, and the fitted states and report as JSON. A record whose run had an element keeps its own in that place.
+fitted, the fitted states and report as JSON, and the seconds the fit took. A record whose run had an element keeps
+its own in that place. The seconds are on the fit clock of the record that is read, as those of a run are. They are
+measured once, when the file is written; a file without the column counts none until the method is packed again.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ COLUMNS = (
     "fitted",
     "post_params",
     "post_report",
+    "fit_s",
 )
 """The columns of a post-hoc file."""
 
@@ -74,6 +77,10 @@ def _plain(value: Any) -> Any:
     raise TypeError(f"{type(value).__name__} cannot be stored as JSON.")
 
 
+def _post_seconds(record: RunRecord) -> float:
+    return 0.0 if record.timing is None else float(record.timing.parts.get("post", 0.0))
+
+
 def post_row(
     record: RunRecord,
     elements: Mapping[str, Any],
@@ -94,10 +101,13 @@ def post_row(
     added = added_post(record, elements)
     validated = record.data is not None and record.data.val_rows_hash is not None
     fitted = validated and any(may_be_tried(element, info) for element in added.values())
+    seconds = 0.0
     if fitted:
         held, reference = load()
         train = reference.train_rows(None if held.fit_rows is None else held.fit_rows.to_numpy())
+        before = _post_seconds(record)
         record = with_post(record, added, held=held, split=reference, train=train)
+        seconds = _post_seconds(record) - before
     scores = record.scores
     return {
         **dict(zip(KEY, record_key(record), strict=True)),
@@ -105,6 +115,7 @@ def post_row(
         "fitted": bool(fitted),
         "post_params": json.dumps(record.predictions.post_params, sort_keys=True, default=_plain) if fitted else "",
         "post_report": json.dumps(record.predictions.post_report, sort_keys=True, default=_plain) if fitted else "",
+        "fit_s": seconds,
     }
 
 
@@ -112,7 +123,7 @@ def from_row(record: RunRecord, elements: Mapping[str, Any], row: Mapping[str, A
     """A record as :func:`tabarena.store.rescore.with_post` gives it, from its row of a post-hoc file."""
     from data_foundry.task import Scores
 
-    from tabarena.store.rescore import added_post, with_post
+    from tabarena.store.rescore import added_post, with_post, with_post_seconds
 
     added = added_post(record, elements)
     if not added or not row["fitted"]:
@@ -130,7 +141,9 @@ def from_row(record: RunRecord, elements: Mapping[str, Any], row: Mapping[str, A
         update={"post_params": json.loads(row["post_params"]), "post_report": json.loads(row["post_report"])}
     )
     pipeline = {**record.pipeline, **{place: ref_of(element) for place, element in added.items()}}
-    return record.model_copy(update={"pipeline": pipeline, "scores": scores, "predictions": predictions})
+    found = record.model_copy(update={"pipeline": pipeline, "scores": scores, "predictions": predictions})
+    seconds = row.get("fit_s")  # a file written before the column has none
+    return with_post_seconds(found, 0.0 if pd.isna(seconds) else float(seconds))
 
 
 def write_post_hoc(path: Path, rows: Iterable[Mapping[str, Any]]) -> str:
@@ -138,7 +151,9 @@ def write_post_hoc(path: Path, rows: Iterable[Mapping[str, Any]]) -> str:
     from tabarena.run import arrays
 
     frame = pd.DataFrame(list(rows), columns=list(COLUMNS))
-    frame = frame.astype({"val_error": "float64", "test_error": "float64", "test_error_raw": "float64"})
+    frame = frame.astype(
+        {"val_error": "float64", "test_error": "float64", "test_error_raw": "float64", "fit_s": "float64"}
+    )
     return arrays.write_frame(path, frame)
 
 

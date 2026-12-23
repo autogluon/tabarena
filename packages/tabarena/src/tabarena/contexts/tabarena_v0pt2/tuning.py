@@ -11,8 +11,8 @@ of its own record. The ensembled entry is a greedy ensemble of the tried configs
 are compared: those of the array group of the lowest config on the split.
 
 An entry states its ``kind``, a model or a system, and its ``tags``: the pipeline elements of its records that are
-not the default ones, and ``refit`` when one refit predicted the test rows. An ensembled entry has the tags of
-its members.
+not those of the arena's config (:func:`arena_pipeline`), for a system not the default ones of a system, and
+``refit`` when one refit predicted the test rows. An ensembled entry has the tags of its members.
 
 The times of an entry come from the time measures of its records (:func:`tabarena.store.source.record_times`).
 Every tried config was trained: the default entry trained the first config, a tuned and an ensembled entry
@@ -20,21 +20,28 @@ trained every tried config. The predicting configs are the default, the chosen c
 the members of an ensembled entry. The feature steps count once per entry, on either side, because the configs
 of a method read the same features. So:
 
-- ``time_to_deploy_s``: the features on the train rows once, and the fit clock of every trained config without
-  its features (its model fit and post-processing; for a config that ended at a time limit, its budget).
+- ``time_to_deploy_s``: the features on the train rows once, the fit clock of every trained config without
+  its features (its model fit and post-processing; for a config that ended at a time limit, its budget), and for an
+  ensembled entry the seconds that selected the ensemble and fitted its post-processing.
 - ``time_infer_s``: the features on the test rows once, and the model predict of every predicting config.
 - ``time_end_to_end_s``: the two, raw rows in and predictions out.
 - ``time_final_fit_s``: the final fit of the predicting configs, what the deployed predictor needs without
   validation and tuning.
 - ``time_model_fit_s``, ``time_model_fit_sequential_s`` and ``time_post_s``: the sums over the trained configs;
   ``time_features_fit_s``, ``time_features_predict_s`` and ``time_model_predict_s``: the parts of the two above.
+  ``time_post_s`` is the fit of the calibration and the decision rule, in the run or on its stored predictions, and
+  for an ensembled entry the seconds of the ensemble too.
 - ``time_machine_s``: the machine time of the trained configs, harness and warm-up included. It is measured and
   kept, and no leaderboard or page shows it.
 
 The costs (``cost_to_deploy_usd``, ``cost_infer_usd``, ``cost_end_to_end_usd``) are the same seconds, each times
 the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.prices`), and the stored
-seconds of cached features times the price of the machine that computed them. A record of a machine the table does
-not know leaves the cost missing.
+seconds of cached features times the price of the machine that computed them. The seconds of the ensemble have the
+price of the machine of its heaviest member. A record of a machine the table does not know leaves the cost missing.
+
+The seconds of a post-processing that was fitted on stored predictions were measured once, when the results were
+packed (:mod:`tabarena.store.post_hoc`). Those of an ensemble are measured when the entry is computed, so they differ a
+little from one evaluation to the next.
 """
 
 from __future__ import annotations
@@ -52,6 +59,7 @@ if TYPE_CHECKING:
 
     from data_foundry.task import TaskSpec
 
+    from tabarena.contexts.tabarena_v0pt2.run_config import RunConfig
     from tabarena.pipeline import Pipeline
 
 ENSEMBLE_SIZE = 40
@@ -318,6 +326,15 @@ def _default(method: str, split: dict, rows: pd.DataFrame) -> dict:
     return _row(method, "default", "", split, first, int(first.empty), **(_own(done.iloc[:1]) if len(done) else {}))
 
 
+def _with_ensemble_fit(row: dict, seconds: float, price: float) -> dict:
+    """An ensembled entry with the seconds that selected its ensemble and fitted its post-processing, at an hourly
+    price.
+    """
+    added = dict.fromkeys(("time_post_s", "time_to_deploy_s", "time_end_to_end_s"), float(seconds))
+    added |= dict.fromkeys(("cost_to_deploy_usd", "cost_end_to_end_usd"), float(seconds) * price / 3600.0)
+    return row | {name: row[name] + more for name, more in added.items()}
+
+
 def _tuned(
     method: str, view: str, split: dict, rows: pd.DataFrame, missing: int, in_group: set[int], ensemble: Any
 ) -> list[dict]:
@@ -344,10 +361,26 @@ def _tuned(
         "status": "ok",
         "tags": join_tags(used.tags),
     }
+    ensembled = _row(method, "tuned_ensemble", view, split, rows, missing, **blended, **other)
+    heaviest = compared[compared.framework == mixed["post_of"]].iloc[0]
     return [
         _row(method, "tuned", view, split, rows, missing, **picked),
-        _row(method, "tuned_ensemble", view, split, rows, missing, **blended, **other),
+        _with_ensemble_fit(ensembled, mixed["fit_s"], heaviest.usd_per_hour),
     ]
+
+
+def arena_pipeline(config: type[RunConfig]) -> Pipeline:
+    """The pipeline of a leaderboard line that follows an arena's config in everything: the default pipeline and the
+    inner validation of its runs, and the calibration and the decision rule its results are read with
+    (:attr:`RunConfig.post_hoc`). The tags of a model's entry name what differs from it.
+    """
+    from tabarena.contexts.tabarena_v0pt2.run_config import Method
+    from tabarena.pipeline import DEFAULT_PIPELINE
+
+    stated = {name: getattr(config, name) for name in ("sampler", "features", "weighting", "final")}
+    stated |= Method(configs=1).resolved(config.validation).overrides() | config.pipeline()
+    stated |= {place: element for place, element in config.post_hoc.items() if element is not None}
+    return DEFAULT_PIPELINE.replace(**stated)
 
 
 class Tuner:

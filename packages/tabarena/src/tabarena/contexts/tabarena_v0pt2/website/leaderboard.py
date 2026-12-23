@@ -3,8 +3,9 @@
 A website row is a row of the leaderboard with the descriptor facts of its method next to the numbers. The numbers come
 from an :class:`~tabarena.contexts.tabarena_v0pt2.evaluation.Evaluation`. The facts come from the registries
 (``models/<key>/info.py``, ``systems/<key>/info.py``): the name a reader sees, who develops the method, its
-license, its hardware and its entrant tags. Whether the results are verified is a fact of the upload, so it is
-given by the caller (:meth:`tabarena.store.ResultStore.verified`).
+license, its hardware and its entrant tags. Whether the data was checked is a fact of the upload, so it is
+given by the caller (:meth:`tabarena.store.ResultStore.data_checked`). The table shows it in the column ``Verified``, the
+name the layout of the Space has for it.
 
 The columns and their rounding are those of the tables of TabArena-v0.1 and BeyondArena
 (:func:`tabarena.website.website_format.format_columns`), so the Space reads a table of v0.2 with the code it has.
@@ -199,7 +200,7 @@ def website_rows(
     evaluation: Evaluation,
     leaderboard: pd.DataFrame,
     *,
-    verified: Mapping[str, bool] | None = None,
+    data_checked: Mapping[str, bool] | None = None,
     facts: pd.DataFrame | None = None,
     tuning: str | None = None,
 ) -> pd.DataFrame:
@@ -208,7 +209,7 @@ def website_rows(
     Args:
         evaluation: The evaluation the leaderboard was computed of.
         leaderboard: A leaderboard of the evaluation (:meth:`Evaluation.leaderboard`) with the reciprocal rank.
-        verified: Per method, whether a maintainer has verified its upload; a method it does not name shows
+        data_checked: Per method, whether its upload was held against its records and rows; a method it does not name shows
             ``Unknown``.
         facts: The descriptor facts by method (:func:`method_facts`); read from the registries when ``None``.
         tuning: The tuning view the leaderboard holds, when it holds one: the tuned entries are then named without
@@ -248,7 +249,7 @@ def website_rows(
         "variant": variants,
         "Type": [model_type_emoji[family] for family in families],
         "TypeName": families,
-        "Verified": [state.get((verified or {}).get(name), "Unknown") for name in base],
+        "Verified": [state.get((data_checked or {}).get(name), "Unknown") for name in base],
         "MethodClass": ["system" if is_system else "model" for is_system in system],
     }
     kept = [name for name in FACTS if name not in ("display_name", "family", "MethodClass")]
@@ -259,7 +260,7 @@ def _website(
     evaluation: Evaluation,
     view: str,
     *,
-    verified: Mapping[str, bool] | None,
+    data_checked: Mapping[str, bool] | None,
     facts: pd.DataFrame | None,
     include_type: bool,
     tuning: str | None,
@@ -276,7 +277,7 @@ def _website(
         named = options.get("entries")
         options["entries"] = sorted(shown if named is None else shown & set(named))
     leaderboard = evaluation.leaderboard(view, **options)
-    rows = website_rows(evaluation, leaderboard, verified=verified, facts=facts, tuning=tuning)
+    rows = website_rows(evaluation, leaderboard, data_checked=data_checked, facts=facts, tuning=tuning)
     n_datasets = int(leaderboard.n_datasets[~leaderboard.partial].max()) if (~leaderboard.partial).any() else 0
     of = n_datasets or evaluation.results.dataset.nunique()
     named = [
@@ -292,7 +293,7 @@ def website_leaderboard(
     evaluation: Evaluation,
     view: str = "headline",
     *,
-    verified: Mapping[str, bool] | None = None,
+    data_checked: Mapping[str, bool] | None = None,
     facts: pd.DataFrame | None = None,
     include_type: bool = True,
     tuning: str | None = None,
@@ -310,7 +311,7 @@ def website_leaderboard(
     Args:
         evaluation: The evaluation.
         view: The view.
-        verified: Per method, whether a maintainer has verified its upload; a method it does not name shows
+        data_checked: Per method, whether its upload was held against its records and rows; a method it does not name shows
             ``Unknown``.
         facts: The descriptor facts by method (:func:`method_facts`); read from the registries when ``None``.
         include_type: Whether the table has the descriptor columns the Space filters and labels by.
@@ -326,7 +327,13 @@ def website_leaderboard(
         ValueError: The leaderboard has no Elo, which a website table needs, or ``tuning`` is no tuning view.
     """
     return _website(
-        evaluation, view, verified=verified, facts=facts, include_type=include_type, tuning=tuning, options=options
+        evaluation,
+        view,
+        data_checked=data_checked,
+        facts=facts,
+        include_type=include_type,
+        tuning=tuning,
+        options=options,
     )[1]
 
 
@@ -410,7 +417,7 @@ def write_website_grid(
     folder: str | Path,
     view: str = "headline",
     *,
-    verified: Mapping[str, bool] | None = None,
+    data_checked: Mapping[str, bool] | None = None,
     facts: pd.DataFrame | None = None,
     axes: Mapping[str, Mapping[str, Callable[[pd.DataFrame], pd.Series] | None]] = GRID_AXES,
     min_datasets: int = 1,
@@ -448,7 +455,7 @@ def write_website_grid(
         folder: The folder to write into. Tables it holds from an earlier call are kept, also those of a cell
             this call does not write, so write a new grid into an empty folder.
         view: The view of every table.
-        verified: Per method, whether a maintainer has verified its upload.
+        data_checked: Per method, whether its upload was held against its records and rows.
         facts: The descriptor facts by method; read from the registries when ``None``.
         axes: The grid.
         min_datasets: The fewest datasets of a cell that is written.
@@ -505,7 +512,7 @@ def write_website_grid(
                 rows, table = _website(
                     on_cell,
                     view,
-                    verified=verified,
+                    data_checked=data_checked,
                     facts=facts,
                     include_type=True,
                     tuning=tuning,

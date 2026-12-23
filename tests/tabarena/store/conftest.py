@@ -45,7 +45,7 @@ def host(tmp: Path, method: str, *, name: str = "run", **options) -> Hosted:
     shutil.copytree(packed, root / ref.prefix)
     pointer = root / layout.current_key(ARENA, method)
     pointer.parent.mkdir(parents=True, exist_ok=True)
-    pointer.write_text(json.dumps({"upload": ref.upload, "verified": False}))
+    pointer.write_text(json.dumps({"upload": ref.upload, "data_checked": False}))
     return Hosted(tmp, root, packed, ref, manifest)
 
 
