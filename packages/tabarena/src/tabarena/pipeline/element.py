@@ -80,6 +80,12 @@ def from_ref(ref: ElementRef | dict) -> Any:
     return cls(**{name: _rebuild(value) for name, value in ref.params.items()})
 
 
+def class_of(id: str) -> type | None:
+    """The class of the element ``id`` at the newest version this code registers; ``None`` for an unknown id."""
+    versions = [version for found, version in _ELEMENTS if found == id]
+    return _ELEMENTS[(id, max(versions))] if versions else None
+
+
 def newest(id: str) -> Any:
     """The element ``id`` at the newest version this code registers, with its default parameters.
 

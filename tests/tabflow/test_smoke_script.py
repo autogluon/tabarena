@@ -56,22 +56,22 @@ def test_a_run_is_finished_when_the_latest_planned_attempt_of_every_item_is(tmp_
 
 
 def test_a_plan_of_some_tasks_is_evaluated_on_those_tasks(tmp_path):
-    """``plan --dataset`` names some tasks: on the whole subset every method would lack what nobody planned."""
+    """``plan --dataset`` names some tasks: on the whole splits every method would lack what nobody planned."""
     from types import SimpleNamespace
 
-    from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS
+    from tabarena.contexts.tabarena_v0pt2.splits import SPLIT_SETS
 
     smoke = _script()
     task = toy_task(tmp_path)
     run, rerun = tmp_path / "run", tmp_path / "rerun"
     _batch(toy_item(task), toy_item(task, fold=1)).save(run / "batch.json")
     _batch(toy_item(task, fold=1).retry()).save(rerun / "batch.json")
-    lite = SUBSETS["lite"]
-    subset, planned = smoke._planned_subset(lite, [run, rerun])
-    assert planned == 1 and (subset.name, subset.splits, subset.published) == ("lite", lite.splits, False)
-    assert subset.tasks(SimpleNamespace(name="toy")) and not subset.tasks(SimpleNamespace(name="another"))
-    nothing = dataclasses.replace(lite, tasks=lambda spec: False)  # the subset's own rule still holds
-    assert not smoke._planned_subset(nothing, [run])[0].tasks(SimpleNamespace(name="toy"))
+    lite = SPLIT_SETS["lite"]
+    splits, planned = smoke._planned_splits(lite, [run, rerun])
+    assert planned == 1 and (splits.name, splits.splits, splits.published) == ("lite", lite.splits, False)
+    assert splits.tasks(SimpleNamespace(name="toy")) and not splits.tasks(SimpleNamespace(name="another"))
+    nothing = dataclasses.replace(lite, tasks=lambda spec: False)  # the splits's own rule still holds
+    assert not smoke._planned_splits(nothing, [run])[0].tasks(SimpleNamespace(name="toy"))
 
 
 def test_the_script_plans_some_tasks_and_evaluates_them(tmp_path, monkeypatch, capsys):

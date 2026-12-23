@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from tabarena.contexts import TabArenaV0pt2Context
-from tabarena.contexts.tabarena_v0pt2 import EvaluationSettings, Subset, TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2 import EvaluationSettings, SplitSet, TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.arena.dataset_subsets import CROSSES, DATASET_SUBSETS, SIZE_LIMITS, SPLIT, TASK
 from tabarena.contexts.tabarena_v0pt2.dataset_subsets import (
     FACTS,
@@ -184,11 +184,11 @@ def evaluated(tmp_path_factory):
             host(tmp, method, name=method)
         write_references(RELEASE, tmp / "bucket", datasets=list(datasets))
         context = TabArenaV0pt2Context(RELEASE, n_configs=1)
-        two = Subset("two", tasks=lambda spec: spec.name in datasets, splits=lambda spec: [(0, 0), (0, 1)])
+        two = SplitSet("two", tasks=lambda spec: spec.name in datasets, splits=lambda spec: [(0, 0), (0, 1)])
         evaluation = context.evaluate(
             ResultStore(tmp / "bucket", ARENA),
             ["ToySystem", "ToyTuned"],
-            subset=two,
+            splits=two,
             settings=EvaluationSettings(reference=("ToySystem (default)",)),
         )
         yield context, evaluation, build_facts(context, measure_release(context))

@@ -113,6 +113,8 @@ class FeatureStep:
     state_growth: ClassVar[Literal["none", "vocabulary", "rows"]] = "none"
     cached: ClassVar[bool] = False
     """Whether computing the step costs more than reading it, so that its output is worth a cache entry."""
+    computed_on: ClassVar[Literal["cpu", "gpu"]] = "cpu"
+    """The kind of machine that computes the cache entries of the step, whose price its stored seconds have."""
 
     def consumes(self, info: TaskInfo) -> list[str]:
         """The feature columns the step reads and replaces."""

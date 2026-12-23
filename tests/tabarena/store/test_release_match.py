@@ -10,7 +10,7 @@ from data_foundry.schema import MetricSpec
 from data_foundry.task import source_from_frame
 
 from tabarena.contexts import TabArenaV0pt2Context
-from tabarena.contexts.tabarena_v0pt2 import Subset
+from tabarena.contexts.tabarena_v0pt2 import SplitSet
 from tabarena.contexts.tabarena_v0pt2.evaluation import method_state
 from tabarena.store import RecordSource, folder_bucket, for_release, rescore_upload, upload_rescored, write_references
 from tabarena.store.cli import main
@@ -22,8 +22,8 @@ from .helpers import ARENA, RELEASE, _source, register_toys, run
 NEW = "Toy-v1@2026.12.2"
 METHOD = "ToyCalibrated"
 DATASETS = ("toy_cost", "toy_multi", "toy_reg")
-FIRST = Subset("first", tasks=lambda spec: True, splits=lambda spec: [(0, 0)])
-UNCHANGED_ROWS = Subset("unchanged", tasks=lambda spec: spec.name != "toy_reg", splits=lambda spec: [(0, 0)])
+FIRST = SplitSet("first", tasks=lambda spec: True, splits=lambda spec: [(0, 0)])
+UNCHANGED_ROWS = SplitSet("unchanged", tasks=lambda spec: spec.name != "toy_reg", splits=lambda spec: [(0, 0)])
 
 
 def _cost(matrix: list[list[float]], n: int = 240):
@@ -104,12 +104,12 @@ def test_a_record_counts_for_a_release_by_its_build_and_its_scorer(two_releases)
     with pytest.raises(ValueError, match="need its name"):
         RecordSource(store, METHOD, specs=new)
 
-    assert TabArenaV0pt2Context(RELEASE, n_configs=2).state(store, METHOD, subset=FIRST).state == "complete"
-    newer = TabArenaV0pt2Context(NEW, n_configs=2).state(store, METHOD, subset=FIRST)
+    assert TabArenaV0pt2Context(RELEASE, n_configs=2).state(store, METHOD, splits=FIRST).state == "complete"
+    newer = TabArenaV0pt2Context(NEW, n_configs=2).state(store, METHOD, splits=FIRST)
     assert (newer.state, newer.missing, newer.stale) == ("incomplete", 2, 2), "toy_cost waits for a rescore"
     assert newer.lacks == ("toy_reg",), "the release of the upload holds another build, so it is no missing item"
     newer = TabArenaV0pt2Context(NEW, n_configs=2)
-    assert set(newer.entries(store, METHOD, subset=FIRST).dataset) == {"toy_multi"}
+    assert set(newer.entries(store, METHOD, splits=FIRST).dataset) == {"toy_multi"}
 
 
 def test_a_rescore_makes_an_upload_count_for_a_release_with_another_scorer(two_releases, tmp_path):
@@ -161,13 +161,13 @@ def test_a_rescore_makes_an_upload_count_for_a_release_with_another_scorer(two_r
     state = method_state(store, METHOD, _planned(), specs=new)
     assert (state.state, state.missing, state.stale) == ("incomplete", 2, 2), "toy_reg needs a rerun"
     context = TabArenaV0pt2Context(NEW, n_configs=2)
-    assert context.state(store, METHOD, subset=UNCHANGED_ROWS).state == "complete"
-    whole = context.state(store, METHOD, subset=FIRST)
+    assert context.state(store, METHOD, splits=UNCHANGED_ROWS).state == "complete"
+    whole = context.state(store, METHOD, splits=FIRST)
     assert (whole.state, whole.partial, whole.lacks, whole.missing) == ("complete", True, ("toy_reg",), 0)
-    entries = context.entries(store, METHOD, subset=UNCHANGED_ROWS)
+    entries = context.entries(store, METHOD, splits=UNCHANGED_ROWS)
     default = entries[(entries.dataset == "toy_cost") & (entries.variant == "default")]
     assert default.metric_error.iloc[0] == rescored[0].scores.test_error
-    old_entries = TabArenaV0pt2Context(RELEASE, n_configs=2).entries(store, METHOD, subset=UNCHANGED_ROWS)
+    old_entries = TabArenaV0pt2Context(RELEASE, n_configs=2).entries(store, METHOD, splits=UNCHANGED_ROWS)
     old_default = old_entries[(old_entries.dataset == "toy_cost") & (old_entries.variant == "default")]
     assert old_default.metric_error.iloc[0] == stored[0].scores.test_error
 

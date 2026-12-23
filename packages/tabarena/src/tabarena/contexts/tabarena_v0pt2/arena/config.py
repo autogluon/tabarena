@@ -1,11 +1,11 @@
 """The config of TabArena-v0.2: every choice of the leaderboard, in one place.
 
-:class:`TabArenaV0pt2Alpha` is the leaderboard: its time limits, its machines, its default pipeline, its subset and
+:class:`TabArenaV0pt2Alpha` is the leaderboard: its time limits, its machines, its default pipeline, its splits and
 its evaluation. The methods it holds are not listed here. They are the chosen entrants of its ledger
 (:mod:`tabarena.contexts.tabarena_v0pt2.arena.ledger`, next to this file), which also holds every other entrant,
 the runs under this protocol and the decisions that put an entrant on the leaderboard.
 
-Three subsets, and who runs on each:
+Three split sets, and who runs on each:
 
 - ``full``, every split: the core roster of the ledger only, at its default config. This gives a dataset its
   core split count (:mod:`tabarena.contexts.tabarena_v0pt2.core`), and a new dataset starts here.
@@ -57,9 +57,9 @@ from tabarena.run.seeds import Seeds
 
 
 class TabArenaV0pt2Alpha(RunConfig):
-    """The leaderboard of TabArena-v0.2, in its alpha: the chosen entrant of every line on the core subset."""
+    """The leaderboard of TabArena-v0.2, in its alpha: the chosen entrant of every line on the core splits."""
 
-    subset = "core"
+    splits = "core"
     # Every entrant, run and decision of the arena. The roster is what the decisions put on the leaderboard: the
     # chosen entrant of every line with its configs and validation, today the 22 methods of the first full run at
     # their default config (`ledger.py` next to this file, summarised in ROSTER.md).
@@ -136,7 +136,7 @@ class TabArenaV0pt2Alpha(RunConfig):
     anchor_elo = 1000
     max_imputed_share = None
     max_failed_share_of_dataset = None
-    # The core subset: every method of the ledger's core roster runs at these settings on every split of a dataset
+    # The core splits: every method of the ledger's core roster runs at these settings on every split of a dataset
     # (default config, no tuning, 0 imputed), then BeyondArena's core2k allocation per dataset decides its split
     # count. A dataset keeps at least 3 splits and adds one while it removes at least 3e-4 of the variance of its
     # mean rank per machine hour, rounded up to whole repeats. The counts are committed per dataset

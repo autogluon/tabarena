@@ -9,7 +9,8 @@ GPU. The on-demand mean of the same catalog is kept next to it for reference. A 
 times the price of its machine; it is a rough comparison of the methods, not what a run was billed.
 
 A record names no machine type, so its machine is read from the CPUs and GPUs it states (:func:`machine_of`).
-A record that matches no machine of the table has no cost.
+A record that matches no machine of the table has no cost. The features an item read from the cache were computed
+on another machine than its own, and their stored seconds have the price of that one (:data:`FEATURE_MACHINES`).
 """
 
 from __future__ import annotations
@@ -54,6 +55,10 @@ CPU_MACHINES = {16: "t2d-standard-16", 32: "t2d-standard-32"}
 GPU_MACHINE = "g4-standard-48"
 """The machine of a record with one GPU. Such a record states the CPUs its item got, fewer than the machine has."""
 
+FEATURE_MACHINES = {"cpu": "t2d-standard-16", "gpu": GPU_MACHINE}
+"""The machine whose price the stored seconds of a cached feature step have, by the kind of machine the step is
+computed on. The entry was computed once and is read by every method, so its cost is the same for all of them."""
+
 
 def machine_of(cpus: float | None, gpus: float | None) -> str | None:
     """The machine type of a record from the CPUs and GPUs it states; ``None`` when no machine matches."""
@@ -68,3 +73,8 @@ def usd_per_hour(cpus: float | None, gpus: float | None) -> float:
     """The spot price of the machine of a record (:func:`machine_of`); missing when no machine matches."""
     machine = machine_of(cpus, gpus)
     return float("nan") if machine is None else PRICES[machine].usd_per_hour
+
+
+def feature_usd_per_hour(kind: str) -> float:
+    """The spot price of the stored seconds of a cached feature step (:data:`FEATURE_MACHINES`)."""
+    return PRICES[FEATURE_MACHINES[kind]].usd_per_hour

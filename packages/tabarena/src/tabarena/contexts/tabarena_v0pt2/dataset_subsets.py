@@ -5,7 +5,7 @@ temporal tasks with a gap before the test window. It is a rule over a table of f
 a list of names, so a new dataset joins the subsets it belongs to by itself. The subsets of TabArena-v0.2, with
 their thresholds and labels, are stated in :mod:`tabarena.contexts.tabarena_v0pt2.arena.dataset_subsets`.
 
-This is another thing than a :class:`~tabarena.contexts.tabarena_v0pt2.subsets.Subset` (``full``, ``core``,
+This is another thing than a :class:`~tabarena.contexts.tabarena_v0pt2.splits.SplitSet` (``full``, ``core``,
 ``lite``), which says which outer splits of every dataset run. A leaderboard is evaluated on the splits of one of
 those, and read on a dataset subset.
 

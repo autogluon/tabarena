@@ -56,8 +56,8 @@ class RunSettings:
         name: The name of the run, for its stores and its launches.
         release: The Data Foundry release, as ``name@version``.
         roster: Every method of the run, with its configs and inner validation.
-        subset: A subset of the arena.
-        datasets: The datasets of the subset the run is on; all of them when ``None``.
+        splits: A split set of the arena.
+        datasets: The datasets of the splits the run is on; all of them when ``None``.
         on: Whether the run is on a task of those, as the scope of a ledger run's entrants decides; every task
             when ``None``.
         apart: Store the results under the run's name even when the run changes nothing. A ledger run of entrants
@@ -81,7 +81,7 @@ class RunSettings:
     name: str
     release: str
     roster: Mapping[str, Method]
-    subset: str = "full"
+    splits: str = "full"
     datasets: tuple[str, ...] | None = None
     on: Callable[[TaskSpec], bool] | None = None
     apart: bool = False
@@ -176,7 +176,7 @@ class RunSettings:
         context = context or self.context()
         if self.datasets is not None or self.on is not None:
             options.setdefault("datasets", self.dataset_names(context))
-        common = {"subset": self.subset, "seed_replicates": self.seed_replicates}
+        common = {"splits": self.splits, "seed_replicates": self.seed_replicates}
         common |= {"on_demand_above_s": self.on_demand_above_s}
         common |= {"decision_validation": {method: self.decision_validation(method) for method in self.roster}}
         if not self.study:
@@ -209,8 +209,8 @@ class RunSettings:
         )
 
     def dataset_names(self, context: TabArenaV0pt2Context) -> list[str]:
-        """The datasets the run is on: those of its subset that it names and that ``on`` holds."""
-        return [spec.name for spec in context.tasks(self.subset, self.datasets) if self.on is None or self.on(spec)]
+        """The datasets the run is on: those of its splits that it names and that ``on`` holds."""
+        return [spec.name for spec in context.tasks(self.splits, self.datasets) if self.on is None or self.on(spec)]
 
     @staticmethod
     def track(method: str) -> Track:

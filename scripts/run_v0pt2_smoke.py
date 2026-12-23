@@ -181,11 +181,11 @@ def _counts(run: Path) -> dict[str, int]:
     return counts
 
 
-def _planned_subset(lite, runs: list[Path]):
-    """The subset ``lite`` on the tasks the run stores planned, and their number.
+def _planned_splits(lite, runs: list[Path]):
+    """The splits ``lite`` on the tasks the run stores planned, and their number.
 
     A plan with ``--dataset`` names some tasks of the release. The leaderboard of such a run is of those tasks: on the
-    whole subset every method would lack the items nobody planned.
+    whole splits every method would lack the items nobody planned.
     """
     import dataclasses
 
@@ -313,7 +313,7 @@ def _evaluate(args: argparse.Namespace) -> int:
         return 1
 
     context = TabArenaV0pt2Context(args.release).of_study(STUDY, n_configs=counts)
-    subset, planned = _planned_subset(context.subset("lite"), runs)
+    splits, planned = _planned_splits(context.split_set("lite"), runs)
     of_release = len(context.tasks("lite"))
     if planned < of_release:
         print(
@@ -324,7 +324,7 @@ def _evaluate(args: argparse.Namespace) -> int:
     reference = tuple(f"{name} (default)" for name in dict.fromkeys([*first, *counts]))
     # No entry with an imputed cell is on this leaderboard: a method with a failed item is left out instead.
     settings = EvaluationSettings(reference=reference, max_imputed_share=0.0)
-    evaluation = context.evaluate(store, list(counts), subset=subset, settings=settings, workers=args.workers)
+    evaluation = context.evaluate(store, list(counts), splits=splits, settings=settings, workers=args.workers)
     for method, state in evaluation.states.items():
         print(f"{method}: {state.state}. {state.why}")
     states = {state.state for state in evaluation.states.values()}

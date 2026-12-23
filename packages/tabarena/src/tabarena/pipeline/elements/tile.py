@@ -231,6 +231,7 @@ class TileText(FeatureStep):
     window: tuple[int, int] | None = (200, 800)
     scope: ClassVar[Scope] = "split"
     cached: ClassVar[bool] = True
+    computed_on: ClassVar[str] = "gpu"
 
     def encoder(self) -> TileCells:
         return self.cells

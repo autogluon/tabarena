@@ -42,10 +42,10 @@ def _ledger() -> Ledger:
         Entrant(UNRUN, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="multi"),
     )
     runs = (
-        Run("first", "datasets", "How do the toys do?", (SYSTEM, FIRST, NEW), subset="full"),
-        Run("on-multi", "model", "What does a calibration add?", (ON_MULTI,), subset="full"),
-        Run("on-reg", "model", "What does a calibration add?", (ON_REG,), subset="full"),
-        Run("on-unrun", "model", "What does a calibration add?", (UNRUN,), subset="full"),
+        Run("first", "datasets", "How do the toys do?", (SYSTEM, FIRST, NEW), splits="full"),
+        Run("on-multi", "model", "What does a calibration add?", (ON_MULTI,), splits="full"),
+        Run("on-reg", "model", "What does a calibration add?", (ON_REG,), splits="full"),
+        Run("on-unrun", "model", "What does a calibration add?", (UNRUN,), splits="full"),
     )
     decisions = (Decision("2026-01-01", "choose", (SYSTEM, FIRST), evidence="the first run"),)
     return Ledger(entrants, runs, decisions, SCOPES)
@@ -64,7 +64,7 @@ def read(tmp_path_factory):
         monkeypatch.setattr(TabArenaV0pt2Alpha, "ledger", ledger)
         monkeypatch.setattr(TabArenaV0pt2Alpha, "roster", ledger.roster())
         monkeypatch.setattr(TabArenaV0pt2Alpha, "release", RELEASE)
-        monkeypatch.setattr(TabArenaV0pt2Alpha, "subset", "full")
+        monkeypatch.setattr(TabArenaV0pt2Alpha, "splits", "full")
         monkeypatch.setattr(TabArenaV0pt2Alpha, "reference", ("ToySystem (default)",))
         for name in ("first", "on-multi", "on-reg"):
             settings = TabArenaV0pt2Alpha.settings(run=name)
@@ -281,7 +281,7 @@ def test_the_leaderboard_command_gives_the_chosen_entrants_and_their_dataset_sub
 
     assert main(["leaderboard", *store]) == 0
     printed = capsys.readouterr().out
-    assert "full subset, 3 datasets, anchored at ToySystem (default):" in printed
+    assert "full splits, 3 datasets, anchored at ToySystem (default):" in printed
     assert "ToyCalibrated (default)" in printed
     assert "ToyTuned" not in printed, "an entrant no decision chose is not on the leaderboard"
 

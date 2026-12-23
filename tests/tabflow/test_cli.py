@@ -354,7 +354,7 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     release(tmp_path, monkeypatch)
     monkeypatch.setenv(ENV_CERTIFICATES, str(tmp_path / "certificates"))
     plan = ["plan", "--release", RELEASE, "--method", "ToySystem", "--configs", "1"]
-    arena = [*plan, "--arena", "tabarena-v0.2", "--subset", "lite", "--no-results", "a test plan"]
+    arena = [*plan, "--arena", "tabarena-v0.2", "--splits", "lite", "--no-results", "a test plan"]
 
     assert main([*plan, "--store", str(tmp_path / "generic")]) == 2
     assert "needs --budget-a and --budget-b" in capsys.readouterr().err
@@ -362,13 +362,13 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     assert main([*plan, *budget, "--store", str(tmp_path / "generic")]) == 2
     assert "a plan without --arena asks for none" in capsys.readouterr().err
     generic = str(tmp_path / "generic")
-    assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--subset", "lite", "--store", generic]) == 2
-    assert "--subset names a subset of an arena" in capsys.readouterr().err
+    assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--splits", "lite", "--store", generic]) == 2
+    assert "names a split set of an arena" in capsys.readouterr().err
     assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--study", "smoke", "--store", generic]) == 2
     assert "smoke is a study of an arena" in capsys.readouterr().err
     assert main([*plan, "--study", "smoke", "--store", generic]) == 2
     assert "smoke is a study of an arena" in capsys.readouterr().err, "the arena is what the command lacks"
-    for empty in (["--subset", ""], ["--uncertified", " "]):  # an empty text is given, and states nothing
+    for empty in (["--splits", ""], ["--uncertified", " "]):  # an empty text is given, and states nothing
         for kind in ([*plan, "--budget-a", "1", "--budget-b", "0.5"], arena):
             with pytest.raises(SystemExit):
                 main([*kind, *empty, "--store", generic])
@@ -441,14 +441,15 @@ def test_a_study_the_arena_names_is_planned_by_its_name(tmp_path, monkeypatch, c
         "a test plan",
     ]
     plan += ["--uncertified", "a smoke run"]
+    temporal = [*plan, "--splits", "full"]  # the toy tasks have no core split count
 
-    assert main([*plan, "--study", "temporal-gap", "--store", str(tmp_path / "gap")]) == 0
+    assert main([*temporal, "--study", "temporal-gap", "--store", str(tmp_path / "gap")]) == 0
     capsys.readouterr()
     planned = RunStore.open(tmp_path / "gap").batch().items
     assert {(item.task.name, item.study_name) for item in planned} == {("toy_time_gap", "temporal-gap")}
     assert {item.study["validation"]["params"]["gap"] for item in planned} == {True}
 
-    assert main([*plan, "--study", "temporal-entities-together", "--store", str(tmp_path / "none")]) == 2
+    assert main([*temporal, "--study", "temporal-entities-together", "--store", str(tmp_path / "none")]) == 2
     assert "runs on no task" in capsys.readouterr().err
     assert not (tmp_path / "none").exists()
 

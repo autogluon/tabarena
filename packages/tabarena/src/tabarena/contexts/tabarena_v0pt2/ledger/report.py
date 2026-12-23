@@ -28,7 +28,7 @@ ENTRANT_COLUMNS = (
     "current_version",
     "stored",
     "scope",
-    "subset",
+    "splits",
     "results",
     "planned",
     "missing",
@@ -41,7 +41,7 @@ ENTRANT_COLUMNS = (
 RUN_COLUMNS = (
     "run",
     "kind",
-    "subset",
+    "splits",
     "configs",
     "entrant",
     "results",
@@ -189,7 +189,7 @@ def roster_page(config: type[RunConfig]) -> str:
         "(`ledger.py` next to this file) and the histories of its methods (`frozen.json` in each model folder).",
         "Change those and write this file again; a test fails while it differs.",
         "",
-        f"The leaderboard is the chosen entrant of every line on the `{config.subset}` subset of `{config.release}`.",
+        f"The leaderboard is the chosen entrant of every line on the `{config.splits}` splits of `{config.release}`.",
         "An entrant is a method at one version of its history, named by the method and the day it was defined.",
         "",
         "## On the leaderboard",
@@ -251,7 +251,7 @@ def roster_page(config: type[RunConfig]) -> str:
         [
             run.name,
             run.kind,
-            run.subset if run.scope is None else f"{run.subset}, {run.scope} scope",
+            run.splits if run.scope is None else f"{run.splits}, {run.scope} scope",
             run.configs,
             _named(run.entrants, standing.core_roster),
             ledger.study_of(run.entrants[0]) or "the methods' own keys",
@@ -261,7 +261,7 @@ def roster_page(config: type[RunConfig]) -> str:
         ]
         for run in ledger.runs
     ]
-    header = ["Run", "Kind", "Subset", "Configs", "Entrants", "Results under", "Question", "Answer", "Decisions"]
+    header = ["Run", "Kind", "Splits", "Configs", "Entrants", "Results under", "Question", "Answer", "Decisions"]
     lines += _table(header, rows)
 
     lines += ["## Scopes", "", "The parts of the datasets an entrant can differ from its parent on.", ""]
@@ -293,13 +293,13 @@ def roster_page(config: type[RunConfig]) -> str:
     return "\n".join(lines)
 
 
-def _held(context, store: ResultStore, method: str, subset) -> dict[str, Any]:
-    """The state of a method against its plan on a subset, as the columns the two status tables share."""
+def _held(context, store: ResultStore, method: str, splits) -> dict[str, Any]:
+    """The state of a method against its plan on a split set, as the columns the two status tables share."""
     try:
         store.live(method)
     except FileNotFoundError:  # no upload of the method
-        return {"results": "none", "planned": len(context.planned(method, subset)), "missing": None, "open": None}
-    state = context.state(store, method, subset=subset)
+        return {"results": "none", "planned": len(context.planned(method, splits)), "missing": None, "open": None}
+    state = context.state(store, method, splits=splits)
     return {
         "results": state.state,
         "planned": state.planned,
@@ -310,7 +310,7 @@ def _held(context, store: ResultStore, method: str, subset) -> dict[str, Any]:
 
 
 def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
-    """Every entrant of a config's ledger against the leaderboard's subset, from a result store.
+    """Every entrant of a config's ledger against the leaderboard's splits, from a result store.
 
     An entrant is ready for a decision when its ``results`` are ``complete``: every planned item has a record
     and none is excluded, so the entrant has no imputed cell. An entrant with a scope is held against the plan
@@ -343,7 +343,7 @@ def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
                 "current_version": current_version(entrant.method),
                 "stored": "no run" if study is None else study,
                 "scope": entrant.scope or "",
-                "subset": config.subset,
+                "splits": config.splits,
                 "results": state.state if reader.uploaded(entrant.id) else "none",
                 "planned": state.planned,
                 "missing": state.missing if reader.uploaded(entrant.id) else None,
@@ -427,10 +427,10 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
         settings = config.settings(run=run.name)
         side = store.of_study(settings.study)
         context = TabArenaV0pt2Context(config.release, n_configs=settings.configs())
-        subset = context.subset(run.subset)
+        splits = context.split_set(run.splits)
         if settings.datasets is not None or settings.on is not None:
-            subset = within(subset, settings.dataset_names(context))
-        held = {found: _held(context, side, ledger.entrant(found).method, subset) for found in run.entrants}
+            splits = within(splits, settings.dataset_names(context))
+        held = {found: _held(context, side, ledger.entrant(found).method, splits) for found in run.entrants}
         if run.answer is not None:
             answer = run.answer.text
         elif all(state["results"] == "complete" for state in held.values()):
@@ -439,7 +439,7 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
             answer = "open"
         for found in run.entrants:
             rows.append(
-                {"run": run.name, "kind": run.kind, "subset": run.subset, "configs": run.configs, "entrant": found}
+                {"run": run.name, "kind": run.kind, "splits": run.splits, "configs": run.configs, "entrant": found}
                 | held[found]
                 | {"answer": answer}
             )
@@ -452,7 +452,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", 
     ``results`` is the store of the methods' earlier results, from which each dataset starts at the fallback step
     its earlier run needed.
 
-    A run with a scope names the datasets of its subset the scope holds, which reads the release.
+    A run with a scope names the datasets of its splits the scope holds, which reads the release.
 
     Raises:
         ValueError: The run departs from the protocol of the arena, which one ``tabflow plan`` does not state:
@@ -466,7 +466,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", 
         )
     counts = set(settings.configs().values())
     parts = [f"tabflow plan --store {store} --release {settings.release} --arena tabarena-v0.2 --results {results}"]
-    parts.append(f"--subset {settings.subset} --configs {counts.pop()}")
+    parts.append(f"--splits {settings.splits} --configs {counts.pop()}")
     parts += [f"--method {method}" for method in settings.roster]
     if settings.on is None:
         datasets = settings.datasets or ()

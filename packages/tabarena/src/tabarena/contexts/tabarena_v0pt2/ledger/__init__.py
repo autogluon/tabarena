@@ -8,7 +8,7 @@ Three kinds of entries:
   entrant made from another names it as its parent, and the entrants that share a root are a line. An entrant
   that differs from its parent on a part of the datasets states that part as its scope
   (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.scopes`) and runs there alone.
-- A run is work under the protocol: entrants on a subset, with the question it asks and, once the maintainers
+- A run is work under the protocol: entrants on a split set, with the question it asks and, once the maintainers
   have read its results, its answer: what was found and what follows from it.
 - A decision is a maintainer's call: which entrants are admitted, which one is the row of its line on the
   leaderboard, how many configs it has there, and which entrants the core split counts are computed from.
@@ -22,7 +22,7 @@ Only what someone decided is written down: entrants, runs with their answers, an
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger write
     python -P -m tabarena.contexts.tabarena_v0pt2.ledger plan <run>
 
-``status`` holds every entrant against the leaderboard's subset and every run against its plan. ``leaderboard``
+``status`` holds every entrant against the leaderboard's splits and every run against its plan. ``leaderboard``
 gives the leaderboard of the chosen entrants and, with ``--subsets``, the one of every dataset subset
 (:mod:`~tabarena.contexts.tabarena_v0pt2.dataset_subsets`). ``compare`` puts
 an entrant in place of the chosen entrant of its line and gives the Elo of both, which is the evidence of a
@@ -42,7 +42,7 @@ How the three things an arena grows by go through the ledger:
 - A new dataset: a ``datasets`` run of the core roster on every split of it, its core split count
   (:mod:`tabarena.contexts.tabarena_v0pt2.core`), then every admitted entrant on its core splits. The release of
   the config moves to the one that holds it once every chosen entrant is complete there.
-- A new model, or a new version of one: an entrant, a run of it on the core subset, and, once it is complete with
+- A new model, or a new version of one: an entrant, a run of it on the core splits, and, once it is complete with
   no imputed cell, a decision. It does not join the core roster.
 - A model with another pipeline, on every dataset or on a part of them: an entrant with its parent, the
   elements it replaces and, for a part, its scope. Its run is on the core splits of the scope, and ``compare``

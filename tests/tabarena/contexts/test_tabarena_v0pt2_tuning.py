@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from tabarena.contexts import TabArenaV0pt2Context
+from tabarena.contexts.tabarena_v0pt2.arena.prices import feature_usd_per_hour
 from tabarena.contexts.tabarena_v0pt2.tuning import (
     COLUMNS,
     Tuner,
@@ -79,6 +80,7 @@ def _timed(**columns) -> pd.DataFrame:
         "time_model_predict_s": [3.0, 3.0, 3.0],
         "time_machine_s": [70.0, 70.0, 70.0],
         "usd_per_hour": [3600.0, 3600.0, 3600.0],  # one dollar a second
+        **{f"cached_{clock}_{kind}_s": [0.0] * 3 for clock in ("fit", "predict") for kind in ("cpu", "gpu")},
     }
     return pd.DataFrame(rows | columns)
 
@@ -104,6 +106,19 @@ def test_a_record_of_an_unknown_machine_leaves_the_cost_missing():
     assert _trained(unknown)["time_to_deploy_s"] == 130.0, "the time stays"
     assert _predicting(unknown.iloc[[0]])["cost_infer_usd"] == 5.0
     assert np.isnan(_predicting(unknown.iloc[[1]])["cost_infer_usd"])
+
+
+def test_a_cached_feature_step_costs_what_the_machine_that_computed_it_costs():
+    """Of the 10 s of features, 6 s were computed on a GPU machine and 3 s on a CPU machine; 1 s is the item's own."""
+    cached = _timed(cached_fit_gpu_s=[6.0] * 3, cached_fit_cpu_s=[3.0] * 3, cached_predict_gpu_s=[2.0] * 3)
+    of_cache = (6.0 * feature_usd_per_hour("gpu") + 3.0 * feature_usd_per_hour("cpu")) / 3600.0
+    assert _trained(cached)["cost_to_deploy_usd"] == pytest.approx(of_cache + 1.0 + 120.0)
+    assert _trained(cached)["time_to_deploy_s"] == 130.0, "the price changes, the time does not"
+    in_infer = 2.0 * feature_usd_per_hour("gpu") / 3600.0
+    assert _predicting(cached.iloc[[0]])["cost_infer_usd"] == pytest.approx(in_infer + 3.0)
+
+    other_machine = cached.assign(usd_per_hour=360.0)
+    assert _trained(other_machine)["cost_to_deploy_usd"] == pytest.approx(of_cache + 12.1)
 
 
 @pytest.fixture(scope="module")

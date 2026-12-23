@@ -54,7 +54,7 @@ def _reader(args: argparse.Namespace):
     from tabarena.store.result_store import ResultStore
 
     store = ResultStore(Path(args.store), args.arena)
-    return Reader(_config(args.config), store, subset=args.subset, workers=args.workers)
+    return Reader(_config(args.config), store, splits=args.splits, workers=args.workers)
 
 
 def _leaderboard(args: argparse.Namespace) -> int:
@@ -69,11 +69,11 @@ def _leaderboard(args: argparse.Namespace) -> int:
     tables = {"leaderboard.csv": board}
     with pd.option_context("display.max_rows", None, "display.width", 220, "display.float_format", "{:.2f}".format):
         datasets, anchor = evaluation.results.dataset.nunique(), board.attrs.get("elo_anchor")
-        print(f"{reader.subset_name} subset, {datasets} datasets, anchored at {anchor}:")
+        print(f"{reader.splits_name} splits, {datasets} datasets, anchored at {anchor}:")
         print(board[[column for column in wanted if column in board]].to_string())
         left_out = sorted(name for name, state in evaluation.states.items() if state.state == "incomplete")
         if left_out:
-            print(f"incomplete on the subset and in no view: {', '.join(left_out)}")
+            print(f"incomplete on the splits and in no view: {', '.join(left_out)}")
         if args.subsets is not None:
             try:
                 facts = dataset_facts(args.facts, release=reader.config.release) if args.facts else None
@@ -191,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
         sub.set_defaults(run_command=run)
         return sub
 
-    sub = command("status", _status, "Every entrant against the leaderboard's subset, and every run against its plan.")
+    sub = command("status", _status, "Every entrant against the leaderboard's splits, and every run against its plan.")
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
     sub.add_argument("--arena", default="TabArena-v0.2")
     sub.add_argument("--run", action="append", help="a run of the ledger; repeat for more. Leaves the entrants out")
@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = command("leaderboard", _leaderboard, "The leaderboard of the chosen entrants, and its dataset subsets.")
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket, or what `pull` wrote)")
     sub.add_argument("--arena", default="TabArena-v0.2")
-    sub.add_argument("--subset", help="a subset of the arena; the config's when left out")
+    sub.add_argument("--splits", help="a split set of the arena; the config's when left out")
     sub.add_argument("--workers", type=int, default=1, help="the processes that compute entries and leaderboards")
     sub.add_argument(
         "--subsets",
@@ -224,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument(what, help=f"the {what}, as the ledger names it")
         sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
         sub.add_argument("--arena", default="TabArena-v0.2")
-        sub.add_argument("--subset", help="a subset of the arena; the config's when left out")
+        sub.add_argument("--splits", help="a split set of the arena; the config's when left out")
         sub.add_argument("--workers", type=int, default=1, help="the datasets whose entries are computed at one time")
 
     sub = command("write", _write, "Write ROSTER.md, the summary of the ledger and of its methods' histories.")

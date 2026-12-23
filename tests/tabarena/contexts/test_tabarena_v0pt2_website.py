@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from tabarena.contexts import TabArenaV0pt2Context
-from tabarena.contexts.tabarena_v0pt2 import EvaluationSettings, Subset
+from tabarena.contexts.tabarena_v0pt2 import EvaluationSettings, SplitSet
 from tabarena.contexts.tabarena_v0pt2.tuning import TRAJECTORY_KS, trajectory_ks
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
     GRID_AXES,
@@ -56,7 +56,7 @@ from tests.tabarena.store.conftest import host
 from tests.tabarena.store.helpers import ARENA, RELEASE, ToyTuned, register_toys, release, run
 
 DATASETS = ("toy_binary", "toy_reg")
-TWO_SPLITS = Subset("two", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
+TWO_SPLITS = SplitSet("two", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
 REFERENCE = "ToySystem (default)"
 
 
@@ -77,7 +77,7 @@ def evaluation(tmp_path_factory):
         store = ResultStore(tmp / "bucket", ARENA)
         context = TabArenaV0pt2Context(RELEASE, n_configs=2)
         settings = EvaluationSettings(reference=(REFERENCE,))
-        evaluated = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=settings)
+        evaluated = context.evaluate(store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS, settings=settings)
         # Both toys are systems to a run; the leaderboard of this test holds one of them as a model.
         kind = evaluated.entries.base_method.map({"ToySystem": "system", "ToyTuned": "model"})
         yield store, dataclasses.replace(evaluated, entries=evaluated.entries.assign(kind=kind))
@@ -89,7 +89,7 @@ def trajectories(evaluation):
     store, evaluated = evaluation
     context = TabArenaV0pt2Context(RELEASE, n_configs=2)
     found = context.evaluate(
-        store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=evaluated.settings, ks=TRAJECTORY_KS
+        store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS, settings=evaluated.settings, ks=TRAJECTORY_KS
     )
     kind = found.entries.base_method.map({"ToySystem": "system", "ToyTuned": "model"})
     return dataclasses.replace(found, entries=found.entries.assign(kind=kind))
@@ -115,7 +115,7 @@ def four_configs(tmp_path_factory):
         write_references(RELEASE, tmp / "bucket", datasets=list(DATASETS))
         store = ResultStore(tmp / "bucket", ARENA)
         context = TabArenaV0pt2Context(RELEASE, n_configs=4)
-        chosen = {"subset": TWO_SPLITS, "settings": EvaluationSettings(reference=(REFERENCE,))}
+        chosen = {"splits": TWO_SPLITS, "settings": EvaluationSettings(reference=(REFERENCE,))}
         leaderboard = context.evaluate(store, ["ToySystem", "ToyTuned"], **chosen)
         yield context, store, leaderboard, context.evaluate(store, ["ToySystem", "ToyTuned"], ks=(2, 3), **chosen)
         register_toys()
@@ -419,7 +419,7 @@ def test_the_entries_of_a_trajectory_are_those_of_a_method_over_config_counts(ev
 
     store, _ = evaluation
     four = TabArenaV0pt2Context(RELEASE, n_configs=4)
-    entries = four.entries(store, "ToyTuned", subset=TWO_SPLITS, ks=(2, 3))
+    entries = four.entries(store, "ToyTuned", splits=TWO_SPLITS, ks=(2, 3))
 
     tuned = [f"ToyTuned (tuned@{k}{end})" for k in (2, 3, 4) for end in ("", " + ensemble")]
     assert sorted(entries.method.unique()) == sorted(["ToyTuned (default)", *tuned]), "no entry is under the budget"

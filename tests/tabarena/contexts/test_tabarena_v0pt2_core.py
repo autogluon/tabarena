@@ -1,4 +1,4 @@
-"""The core subset of TabArena-v0.2: the rule per dataset, the committed counts and the subset that reads them."""
+"""The core splits of TabArena-v0.2: the rule per dataset, the committed counts and the splits that reads them."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 from bencheval.split_allocation import cost_weighted_path
 from tabarena.contexts.tabarena_v0pt2 import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.core import CORE_COUNTS, CoreRule, load_counts, main, write_counts
-from tabarena.contexts.tabarena_v0pt2.subsets import core_subset
+from tabarena.contexts.tabarena_v0pt2.splits import core_splits
 from tests.tabarena.contexts.test_tabarena_v0pt2 import context  # noqa: F401  (fixture)
 
 
@@ -161,10 +161,10 @@ def test_the_committed_counts_follow_the_rule_of_the_config():
 
 def test_the_core_subset_keeps_the_first_splits_by_repeat_and_fold(context):  # noqa: F811
     spec = context.specs()["toy_reg"]
-    full = context.subset("full").pairs(spec)
-    assert core_subset({"toy_reg": 2}).pairs(spec) == full[:2]
-    assert core_subset({"toy_reg": 9}).pairs(spec) == full
+    full = context.split_set("full").pairs(spec)
+    assert core_splits({"toy_reg": 2}).pairs(spec) == full[:2]
+    assert core_splits({"toy_reg": 9}).pairs(spec) == full
     with pytest.raises(KeyError, match="no core split count"):
-        core_subset({}).pairs(spec)
+        core_splits({}).pairs(spec)
     with pytest.raises(KeyError, match="no core split count"):
-        context.subset("core").pairs(spec)
+        context.split_set("core").pairs(spec)

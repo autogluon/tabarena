@@ -11,7 +11,7 @@ import pytest
 from tabarena.contexts.tabarena_v0pt2 import (
     AS_METHOD,
     CORE_COUNTS,
-    SUBSETS,
+    SPLIT_SETS,
     VALIDATION,
     Method,
     TabArenaV0pt2Alpha,
@@ -80,15 +80,15 @@ def test_an_entrant_is_named_by_its_method_and_the_day_it_was_defined():
 
 
 def test_a_run_states_its_kind_its_question_and_its_entrants():
-    assert Run("tuning", "model", "What do more configs add?", (A,), configs=20).subset == "core"
+    assert Run("tuning", "model", "What do more configs add?", (A,), configs=20).splits == "core"
     for changes, match in (
         ({"name": "two words"}, "named with letters"),
         ({"kind": "pilot"}, "of no kind"),
         ({"question": " "}, "needs a question"),
         ({"entrants": ()}, "needs a question"),
         ({"configs": 0}, "needs a question"),
-        ({"kind": "datasets"}, "the default config on the full subset"),
-        ({"kind": "datasets", "subset": "full", "configs": 2}, "the default config on the full subset"),
+        ({"kind": "datasets"}, "the default config on the full splits"),
+        ({"kind": "datasets", "splits": "full", "configs": 2}, "the default config on the full splits"),
     ):
         stated = {"name": "run", "kind": "model", "question": "Why?", "entrants": (A,)} | changes
         with pytest.raises(LedgerError, match=match):
@@ -264,7 +264,7 @@ def test_the_decisions_give_one_chosen_entrant_per_line_and_a_view_of_the_others
 
 
 def test_a_run_of_the_ledger_is_its_entrants_with_its_configs():
-    runs = (Run("tuning", "model", "What do more configs add?", (A, B), configs=20, subset="lite"),)
+    runs = (Run("tuning", "model", "What do more configs add?", (A, B), configs=20, splits="lite"),)
     ledger = _ledger(_decision("2026-01-02", "choose", A), runs=runs)
     assert ledger.run_methods("tuning") == {"A": Method(configs=20), "B": Method(configs=20, validation=None)}
     with pytest.raises(KeyError, match="has no run 'other'; it has"):
@@ -290,8 +290,8 @@ def test_a_ledger_takes_the_entries_of_another_repository_after_its_own():
 # ------------------------------------------------------------------------------- the ledger of TabArena-v0.2
 def test_the_leaderboard_is_the_chosen_entrants_of_the_ledger_on_the_core_subset():
     config = TabArenaV0pt2Alpha
-    assert (config.ledger, config.subset) == (LEDGER, "core")
-    assert config.subset in SUBSETS and all(run.subset in SUBSETS for run in LEDGER.runs)
+    assert (config.ledger, config.splits) == (LEDGER, "core")
+    assert config.splits in SPLIT_SETS and all(run.splits in SPLIT_SETS for run in LEDGER.runs)
     assert dict(config.roster) == LEDGER.roster() and len(config.roster) == 22
     standing = LEDGER.standing()
     assert set(standing.chosen.values()) == set(CORE_ROSTER) == set(standing.core_roster)
@@ -324,18 +324,18 @@ def test_the_core_counts_were_computed_from_the_core_roster():
 def test_the_settings_of_a_run_of_the_ledger_plan_its_entrants_under_the_protocol():
     config = TabArenaV0pt2Alpha
     tuning = config.settings(run="tuning-20-configs")
-    assert (tuning.name, tuning.subset, tuning.study, tuning.datasets) == ("tuning-20-configs", "lite", "", None)
+    assert (tuning.name, tuning.splits, tuning.study, tuning.datasets) == ("tuning-20-configs", "lite", "", None)
     assert tuning.configs() == dict.fromkeys(["XGBoost", "Linear", "RandomForest", "ExtraTrees"], 20)
     assert (tuning.policy, tuning.hardware) == (config.policy(), config.hardware())
     core = config.settings(run="core-protocol-rc8")
-    assert (core.subset, core.study, set(core.configs().values())) == ("full", "", {1})
+    assert (core.splits, core.study, set(core.configs().values())) == ("full", "", {1})
     assert core.roster == config.core_methods()
     assert core.overrides("TabPFN-3.5")["validation"] == NoValidation()
     with pytest.raises(KeyError, match="has no run"):
         config.settings(run="other")
     assert plan_command(config, "tuning-20-configs", "gs://bucket/run", "/bucket") == (
         f"tabflow plan --store gs://bucket/run --release {config.release} --arena tabarena-v0.2 --results /bucket "
-        "--subset lite "
+        "--splits lite "
         "--configs 20 --method XGBoost --method Linear --method RandomForest --method ExtraTrees"
     )
 
@@ -346,7 +346,7 @@ def test_a_run_plans_the_datasets_it_names_and_an_entrant_off_the_leaderboard_un
     toy, tuned = "ToySystem@2026-01-01", "ToyTuned@2026-01-02"
     ledger = Ledger(
         (Entrant(toy, version="1", validation=AS_METHOD), Entrant(tuned, version="1", validation=None)),
-        (Run("new-model", "model", "How does ToyTuned do?", (tuned,), subset="lite", datasets=("toy_reg",)),),
+        (Run("new-model", "model", "How does ToyTuned do?", (tuned,), splits="lite", datasets=("toy_reg",)),),
         (Decision("2026-01-01", "choose", (toy,), evidence="the first run"),),
     )
 
@@ -396,16 +396,16 @@ def stored(tmp_path, monkeypatch):
                 "datasets",
                 "How many splits?",
                 (toy,),
-                subset="full",
+                splits="full",
                 datasets=("toy_binary", "toy_reg"),
             ),
-            Run("new-model", "model", "How does ToyTuned do?", (tuned,), subset="lite", datasets=("toy_reg",)),
+            Run("new-model", "model", "How does ToyTuned do?", (tuned,), splits="lite", datasets=("toy_reg",)),
         ),
         (Decision("2026-01-01", "choose", (toy,), evidence="the first run"),),
     )
 
     class Toy(TabArenaV0pt2Alpha):
-        name, release, subset = "toy", RELEASE, "full"
+        name, release, splits = "toy", RELEASE, "full"
 
     Toy.ledger, Toy.roster = ledger, ledger.roster()
     return Toy, ResultStore(tmp_path / "bucket", ARENA)
@@ -415,7 +415,7 @@ def test_the_status_holds_every_entrant_against_the_leaderboards_subset(stored):
     config, store = stored
     status = entrant_status(config, store).set_index("entrant")
     system = status.loc["ToySystem@2026-01-01"]
-    assert (system.line, system.state, system.subset) == ("ToySystem", "chosen", "full")
+    assert (system.line, system.state, system.splits) == ("ToySystem", "chosen", "full")
     assert (system.results, system.planned, system.missing) == ("incomplete", 9, 3), "toy_multi has no record"
     tuned = status.loc["ToyTuned@2026-01-02"]
     assert (tuned.state, tuned.results, tuned.planned, tuned.missing) == ("candidate", "incomplete", 9, 8)
@@ -451,7 +451,7 @@ def test_the_roster_page_is_what_the_ledger_and_the_histories_give():
     )
     assert "| decision-holdout | study | core, threshold scope | 1 |" in page
     assert "| tuning-20-configs | model | lite | 20 |" in page and "the 22 of the core roster" in page
-    assert "| Run | Kind | Subset | Configs | Entrants | Results under | Question | Answer | Decisions |" in page
+    assert "| Run | Kind | Splits | Configs | Entrants | Results under | Question | Answer | Decisions |" in page
     assert "| open |" in page, "a run without an answer is open"
     assert "| 2026-12-20 core-roster, choose |" in page, "the decisions that name the run"
 
@@ -465,7 +465,7 @@ def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path,
     capsys.readouterr()
     assert main(["plan", "core-protocol-rc8", "--store", "gs://bucket/run"]) == 0
     printed = capsys.readouterr().out
-    assert printed.startswith("tabflow plan --store gs://bucket/run") and "--subset full --configs 1" in printed
+    assert printed.startswith("tabflow plan --store gs://bucket/run") and "--splits full --configs 1" in printed
     assert printed.count("--method ") == 22
     assert main(["plan", "other"]) == 2 and "has no run 'other'" in capsys.readouterr().err
 

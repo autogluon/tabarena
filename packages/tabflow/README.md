@@ -49,7 +49,7 @@ every task provides for the full run. The time a machine needs to start and the 
 are not counted.
 
 `--study NAME` plans a study the arena names in place of the leaderboard: the study carries its change to the
-pipeline, the tasks it runs on and, when it has them, a budget policy, a subset, a config count and a sample
+pipeline, the tasks it runs on and, when it has them, a budget policy, a split set, a config count and a sample
 of the test side of its own.
 `smoke` is the study for a check of the whole path (the first split of every task, a small sample of its
 train rows and of its test rows, 30 minutes per fit and three inner folds, every task on the default machine tier); `scripts/run_v0pt2_smoke.py` in the repository root plans a roster under it and

@@ -15,7 +15,7 @@ from data_foundry.task import TaskRef
 from tabarena.contexts import TabArenaV0pt2Context
 from tabarena.contexts.tabarena_v0pt2 import (
     EvaluationSettings,
-    Subset,
+    SplitSet,
     evaluation as evaluation_module,
 )
 from tabarena.contexts.tabarena_v0pt2.evaluation import impute, method_state, signed_off
@@ -29,7 +29,7 @@ from tests.tabarena.store.conftest import host
 from tests.tabarena.store.helpers import ARENA, RELEASE, _source, register_toys, release, run
 
 DATASETS = ("toy_binary", "toy_reg")
-TWO_SPLITS = Subset("two", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
+TWO_SPLITS = SplitSet("two", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
 REFERENCE = "ToySystem (default)"
 LIMITED = EvaluationSettings(reference=(REFERENCE,), max_imputed_share=0.05, max_failed_share_of_dataset=1 / 3)
 """The reference with limits on the imputed share of an entry and the failed share of a dataset."""
@@ -102,28 +102,28 @@ def test_a_method_with_an_open_failure_or_a_planned_item_without_a_record_is_inc
         "n_test": [80, 80, 60, 60],
     }
 
-    untriaged = context.state(_store(tmp, "untriaged"), "ToyTuned", subset=TWO_SPLITS)
+    untriaged = context.state(_store(tmp, "untriaged"), "ToyTuned", splits=TWO_SPLITS)
     assert (untriaged.state, untriaged.missing, untriaged.open) == ("incomplete", 0, 2)
     assert untriaged.why == "2 failures have no signed-off triage entry"
 
     decided = {"class": "too_much_memory", "status": "fixed_in_version_2", "decided_by": "maintainer"}
     fixed = _worklist(tmp, signature, "fixed", **decided)
-    not_rerun = context.state(_store(tmp, "fixed", triage=fixed), "ToyTuned", subset=TWO_SPLITS)
+    not_rerun = context.state(_store(tmp, "fixed", triage=fixed), "ToyTuned", splits=TWO_SPLITS)
     assert (not_rerun.state, not_rerun.open) == ("incomplete", 2), "a fix that was not run again closes nothing"
 
     store = _store(tmp, "untriaged-again")
-    system = context.state(store, "ToySystem", subset=TWO_SPLITS)
+    system = context.state(store, "ToySystem", splits=TWO_SPLITS)
     assert (system.state, system.planned, system.why) == ("complete", 8, "every planned item finished")
-    three = TabArenaV0pt2Context(RELEASE, n_configs=3).state(store, "ToySystem", subset=TWO_SPLITS)
+    three = TabArenaV0pt2Context(RELEASE, n_configs=3).state(store, "ToySystem", splits=TWO_SPLITS)
     assert (three.state, three.missing, three.why) == ("incomplete", 4, "4 planned items have no record")
-    assert context.state(store, "ToyCalibrated", subset=TWO_SPLITS).missing == 8, "a method without an upload"
+    assert context.state(store, "ToyCalibrated", splits=TWO_SPLITS).missing == 8, "a method without an upload"
 
-    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS)
+    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS)
     assert set(evaluation.results.base_method) == {"ToySystem"}, "an incomplete method is in no view"
     assert evaluation.states["ToyTuned"].state == "incomplete"
     assert evaluation.entries.headline.all() and not evaluation.results.imputed.any()
 
-    nothing = context.evaluate(store, ["ToyTuned"], subset=TWO_SPLITS)
+    nothing = context.evaluate(store, ["ToyTuned"], splits=TWO_SPLITS)
     with pytest.raises(ValueError, match="no method is on the leaderboard.*ToyTuned: 2 failures have no signed-off"):
         nothing.leaderboard()
 
@@ -135,7 +135,7 @@ def test_a_method_with_an_open_failure_or_a_planned_item_without_a_record_is_inc
 def test_a_record_that_ran_past_the_time_limits_of_the_arena_is_no_record_of_its_item(ran, monkeypatch):
     tmp, _ = ran
     context, store = _context(), _store(tmp, "limits")
-    assert context.state(store, "ToySystem", subset=TWO_SPLITS).over_limit == 0
+    assert context.state(store, "ToySystem", splits=TWO_SPLITS).over_limit == 0
     read = ResultStore.records
 
     def with_a_long_fit(self, method, **where):
@@ -145,7 +145,7 @@ def test_a_record_that_ran_past_the_time_limits_of_the_arena_is_no_record_of_its
         return records.assign(fit_s=records.fit_s.where(~slow, 1e7))
 
     monkeypatch.setattr(ResultStore, "records", with_a_long_fit)
-    state = context.state(store, "ToySystem", subset=TWO_SPLITS)
+    state = context.state(store, "ToySystem", splits=TWO_SPLITS)
 
     assert (state.state, state.missing, state.over_limit) == ("incomplete", 1, 1)
     assert state.why == (
@@ -157,9 +157,9 @@ def test_a_record_that_ran_past_the_time_limits_of_the_arena_is_no_record_of_its
     # A study may run under its own budget, so its store is not held against the arena's.
     handed = {}
     monkeypatch.setattr(evaluation_module, "method_state", lambda *args, **options: handed.update(options))
-    context.state(store.of_study("long-budget"), "ToySystem", subset=TWO_SPLITS)
+    context.state(store.of_study("long-budget"), "ToySystem", splits=TWO_SPLITS)
     assert handed["limits"] is None
-    context.state(store, "ToySystem", subset=TWO_SPLITS)
+    context.state(store, "ToySystem", splits=TWO_SPLITS)
     assert set(handed["limits"]) == set(DATASETS)
 
 
@@ -170,7 +170,7 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     store = _store(tmp, "unfixable", triage=_worklist(tmp, signature, "unfixable", **decided))
     assert store.triage("ToyTuned")[0]["class"] == "intrinsic_over_hardware" and store.triage("ToySystem") == []
 
-    state = context.state(store, "ToyTuned", subset=TWO_SPLITS)
+    state = context.state(store, "ToyTuned", splits=TWO_SPLITS)
     assert (state.state, state.open, state.why) == (
         "complete_with_exclusions",
         0,
@@ -181,7 +181,7 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     ]
 
     one_split = EvaluationSettings(reference=(REFERENCE,), max_imputed_share=0.3, max_failed_share_of_dataset=0.5)
-    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=one_split)
+    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS, settings=one_split)
     results = evaluation.results.set_index(["method", "dataset", "fold"])
     cell = results.loc[("ToyTuned (default)", "toy_reg", 1)]
     reference, own = (
@@ -202,7 +202,7 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert len(evaluation.view("headline")) == 10 * 4, "five entries per method on four cells"
     for limit, headline in ((0.2, False), (None, True)):
         settings = dataclasses.replace(one_split, max_imputed_share=limit)
-        held = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=settings)
+        held = context.evaluate(store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS, settings=settings)
         assert held.entries.set_index("method").loc["ToyTuned (tuned@2)", "headline"] == headline
 
     assert entries.loc[REFERENCE, ["kind", "tags"]].tolist() == ["system", ""]
@@ -239,7 +239,7 @@ def test_a_signed_off_failure_is_imputed_and_decides_the_views(ran):
     assert leaderboard.loc[REFERENCE, "normalized-error"] == pytest.approx(normalized)
     assert set(evaluation.leaderboard(include_elo=False, kinds=["system"]).index) == set(leaderboard.index)
 
-    working = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
+    working = context.evaluate(store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS, settings=LIMITED)
     tuned = working.results[working.results.method == "ToyTuned (default)"].set_index(["dataset", "fold"])
     assert tuned.imputed.to_dict() == {
         ("toy_binary", 0): False,
@@ -279,7 +279,7 @@ def test_the_eligible_view_holds_the_tasks_inside_the_declared_limits_of_a_metho
     decided = {"class": "unsupported_input", "status": "unfixable", "decided_by": "maintainer"}
     store = _store(tmp, "unsupported", triage=_worklist(tmp, signature, "unsupported", **decided))
 
-    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], subset=TWO_SPLITS, settings=LIMITED)
+    evaluation = context.evaluate(store, ["ToySystem", "ToyTuned"], splits=TWO_SPLITS, settings=LIMITED)
     assert evaluation.unsupported.to_dict("records") == [{"base_method": "ToyTuned", "dataset": "toy_reg"}]
     eligible = evaluation.view("eligible", eligible_for=["ToyTuned"])
     assert set(eligible.dataset) == {"toy_binary"} and set(eligible.base_method) == {"ToySystem", "ToyTuned"}
@@ -289,7 +289,7 @@ def test_the_eligible_view_holds_the_tasks_inside_the_declared_limits_of_a_metho
 
 
 NEW = "Toy-v1@2026.12.2"
-FIRST = Subset("first", tasks=lambda spec: True, splits=lambda spec: [(0, 0)])
+FIRST = SplitSet("first", tasks=lambda spec: True, splits=lambda spec: [(0, 0)])
 
 
 @pytest.fixture
@@ -324,23 +324,23 @@ def test_a_method_is_partial_on_a_release_that_holds_datasets_its_own_release_do
     assert context.builds_of(RELEASE).keys() == {"toy_binary", "toy_reg"}
     assert context.builds_of(RELEASE)["toy_reg"] != context.builds_of(NEW)["toy_reg"]
 
-    earlier = context.state(grown, "ToyCalibrated", subset=FIRST)
+    earlier = context.state(grown, "ToyCalibrated", splits=FIRST)
     assert (earlier.state, earlier.partial, earlier.missing, earlier.stale) == ("complete", True, 0, 0)
     assert earlier.lacks == ("toy_multi", "toy_reg"), "one was added and one was built again"
     assert earlier.why == "every planned item finished, and 2 datasets are not in the release its upload ran on"
-    skipped = context.state(grown, "ToyTuned", subset=FIRST)
+    skipped = context.state(grown, "ToyTuned", splits=FIRST)
     assert (skipped.state, skipped.partial, skipped.lacks, skipped.missing) == ("incomplete", False, (), 2), (
         "a method that ran on the release and left a dataset out is incomplete"
     )
-    whole = context.state(grown, "ToySystem", subset=FIRST)
+    whole = context.state(grown, "ToySystem", splits=FIRST)
     assert (whole.state, whole.partial, whole.lacks) == ("complete", False, ())
     before = TabArenaV0pt2Context(RELEASE, n_configs=2)
-    assert not before.state(grown, "ToyCalibrated", subset=FIRST).partial
-    later = before.state(grown, "ToySystem", subset=FIRST)
+    assert not before.state(grown, "ToyCalibrated", splits=FIRST).partial
+    later = before.state(grown, "ToySystem", splits=FIRST)
     assert (later.state, later.lacks) == ("complete", ("toy_reg",)), "the build of the earlier release, seen from it"
 
     settings = EvaluationSettings(reference=(REFERENCE,))
-    evaluation = context.evaluate(grown, ["ToySystem", "ToyCalibrated", "ToyTuned"], subset=FIRST, settings=settings)
+    evaluation = context.evaluate(grown, ["ToySystem", "ToyCalibrated", "ToyTuned"], splits=FIRST, settings=settings)
     assert set(evaluation.results.base_method) == {"ToySystem", "ToyCalibrated"}
     own = evaluation.results[evaluation.results.base_method == "ToyCalibrated"]
     assert set(own.dataset) == {"toy_binary"} and not own.imputed.any(), "no value is imputed on what it lacks"
@@ -441,8 +441,8 @@ def test_an_evaluation_of_tuned_entries_fails_first_on_a_store_without_reference
     bare = tmp_path / "bucket"
     shutil.copytree(store.root, bare, ignore=shutil.ignore_patterns(layout.REFERENCE))
     with pytest.raises(FileNotFoundError, match=r"no reference file for 4 of the 4 splits the tuned entries score"):
-        _context().evaluate(ResultStore(bare, ARENA), ["ToySystem"], subset=TWO_SPLITS)
+        _context().evaluate(ResultStore(bare, ARENA), ["ToySystem"], splits=TWO_SPLITS)
     single = TabArenaV0pt2Context(RELEASE, n_configs=1).evaluate(
-        ResultStore(bare, ARENA), ["ToySystem"], subset=TWO_SPLITS
+        ResultStore(bare, ARENA), ["ToySystem"], splits=TWO_SPLITS
     )
     assert set(single.results.base_method) == {"ToySystem"}, "a default entry is the score its record states"

@@ -32,8 +32,9 @@ of a method read the same features. So:
   kept, and no leaderboard or page shows it.
 
 The costs (``cost_to_deploy_usd``, ``cost_infer_usd``, ``cost_end_to_end_usd``) are the same seconds, each times
-the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.prices`). A record of a
-machine the table does not know leaves the cost missing.
+the spot price of the machine of its record (:mod:`~tabarena.contexts.tabarena_v0pt2.arena.prices`), and the stored
+seconds of cached features times the price of the machine that computed them. A record of a machine the table does
+not know leaves the cost missing.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from tabarena.contexts.tabarena_v0pt2.arena.prices import usd_per_hour
+from tabarena.contexts.tabarena_v0pt2.arena.prices import feature_usd_per_hour, usd_per_hour
 from tabarena.store.source import RecordSource, repository_of, sides_of
 
 if TYPE_CHECKING:
@@ -228,13 +229,23 @@ def _cost(seconds: pd.Series, prices: pd.Series) -> float:
     return float((seconds.to_numpy() * prices.to_numpy()).sum() / 3600.0)
 
 
+def _feature_cost(row: pd.Series, clock: str, features: float) -> float:
+    """The cost of the feature steps of one record on a clock: the stored seconds of cached steps at the price of
+    the machine that computed them, and the seconds the item spent itself at the price of its own machine.
+    """
+    cached = {kind: float(row[f"cached_{clock}_{kind}_s"]) for kind in ("cpu", "gpu")}
+    own = max(features - sum(cached.values()), 0.0)
+    cost = sum(seconds * feature_usd_per_hour(kind) for kind, seconds in cached.items())
+    return (cost + own * float(row.usd_per_hour)) / 3600.0
+
+
 def _trained(rows: pd.DataFrame) -> dict:
     """The fit-side times and costs of an entry: :data:`FIT_SIDE`, from the records of its trained configs."""
     if rows.empty:
         return dict.fromkeys(FIT_SIDE, np.nan)
     features, at = _first(rows.time_features_fit_s)
     rest = rows.fit_charged_s - rows.time_features_fit_s.fillna(0.0)
-    price = 0.0 if at is None else float(rows.usd_per_hour.iloc[at])
+    cost = 0.0 if at is None else _feature_cost(rows.iloc[at], "fit", features)
     return {
         "time_to_deploy_s": features + float(rest.sum()),
         "time_features_fit_s": features,
@@ -242,21 +253,21 @@ def _trained(rows: pd.DataFrame) -> dict:
         "time_model_fit_sequential_s": _total(rows.time_model_fit_sequential_s),
         "time_post_s": _total(rows.time_post_s),
         "time_machine_s": _total(rows.time_machine_s),
-        "cost_to_deploy_usd": features * price / 3600.0 + _cost(rest, rows.usd_per_hour),
+        "cost_to_deploy_usd": cost + _cost(rest, rows.usd_per_hour),
     }
 
 
 def _predicting(used: pd.DataFrame) -> dict:
     """The predict-side times and costs of an entry: :data:`PREDICT_SIDE`, from its predicting configs."""
     features, at = _first(used.time_features_predict_s)
-    price = 0.0 if at is None else float(used.usd_per_hour.iloc[at])
+    cost = 0.0 if at is None else _feature_cost(used.iloc[at], "predict", features)
     model = used.time_model_predict_s
     return {
         "time_infer_s": features + float(model.sum()),
         "time_final_fit_s": _total(used.time_final_fit_s),
         "time_features_predict_s": features,
         "time_model_predict_s": float(model.sum()),
-        "cost_infer_usd": features * price / 3600.0 + _cost(model, used.usd_per_hour),
+        "cost_infer_usd": cost + _cost(model, used.usd_per_hour),
     }
 
 

@@ -97,7 +97,7 @@ def test_the_leaderboard_fits_under_beyondarenas_limits():
     assert TabArenaV0pt2Alpha.policy() == beyondarena
     assert TabArenaV0pt2Alpha.pipeline() == {"calibration": None, "decision": None}
     assert TabArenaV0pt2Alpha.evaluation().reference == ("XGBoost (default)",)
-    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.subset) == ("tabarena-v0pt2-alpha", "core")
+    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.splits) == ("tabarena-v0pt2-alpha", "core")
 
 
 def test_the_leaderboard_states_the_default_pipeline_of_a_model_and_cannot_change_it():
@@ -215,7 +215,7 @@ def test_run_settings_refuse_what_would_make_them_no_run(changes, match):
 
 def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
     run = TabArenaV0pt2Alpha
-    assert (LEADERBOARD.name, LEADERBOARD.subset, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "core", "")
+    assert (LEADERBOARD.name, LEADERBOARD.splits, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "core", "")
     assert (LEADERBOARD.policy, LEADERBOARD.hardware, LEADERBOARD.configs()) == (
         run.policy(),
         run.hardware(),
@@ -225,7 +225,7 @@ def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
     assert LEADERBOARD.overrides("XGBoost") == run.method_pipeline("XGBoost")
     assert LEADERBOARD.overrides("TabPFN-3.5")["validation"] == NoValidation()
     assert LEADERBOARD.hardware == MACHINES
-    assert LEADERBOARD.replace(subset="full").study == "", "every split of the same config is still the leaderboard"
+    assert LEADERBOARD.replace(splits="full").study == "", "every split of the same config is still the leaderboard"
 
 
 def test_a_run_that_departs_from_the_leaderboard_plans_as_a_study_named_after_it(tmp_path, monkeypatch):

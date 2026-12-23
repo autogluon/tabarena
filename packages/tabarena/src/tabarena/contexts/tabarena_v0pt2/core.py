@@ -1,4 +1,4 @@
-"""The core subset of TabArena-v0.2: how many outer splits each dataset keeps.
+"""The core splits of TabArena-v0.2: how many outer splits each dataset keeps.
 
 The protocol that gives a dataset its count:
 
@@ -36,12 +36,12 @@ if TYPE_CHECKING:
     import pandas as pd
 
 CORE_COUNTS = Path(__file__).parent / "arena" / "core_counts.json"
-"""The committed split count of every dataset in the core subset, with the rule that computed them."""
+"""The committed split count of every dataset in the core splits, with the rule that computed them."""
 
 
 @dataclass(frozen=True)
 class CoreRule:
-    """The number of outer splits a dataset keeps in the core subset.
+    """The number of outer splits a dataset keeps in the core splits.
 
     A dataset keeps the smallest ``n`` of at least ``min(floor, available)`` splits at which one more split
     removes less than ``price`` of the variance of its mean rank per machine hour,
@@ -224,13 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.store:
         from tabarena.store.result_store import ResultStore
 
-        context = config.settings().replace(subset="full", roster=config.core_methods()).context()
+        context = config.settings().replace(splits="full", roster=config.core_methods()).context()
         store = ResultStore(Path(args.store), args.arena)
         cells = context.cells("full")
-        incomplete = [m for m in roster if context.state(store, m, subset="full").state == "incomplete"]
+        incomplete = [m for m in roster if context.state(store, m, splits="full").state == "incomplete"]
         if incomplete:
             raise SystemExit(f"incomplete on the full set: {incomplete}; the core counts need every split.")
-        entries = pd.concat([context.entries(store, m, subset="full", workers=args.workers) for m in roster])
+        entries = pd.concat([context.entries(store, m, splits="full", workers=args.workers) for m in roster])
     else:
         parser.error("give --store, or --entries and --cells")
     entries = entries[entries["base_method"].isin(roster) & (entries["variant"] == "default")]

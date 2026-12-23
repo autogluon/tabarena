@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation, MethodState
     from tabarena.contexts.tabarena_v0pt2.ledger.model import Entrant
     from tabarena.contexts.tabarena_v0pt2.run_config import RunConfig
-    from tabarena.contexts.tabarena_v0pt2.subsets import Subset
+    from tabarena.contexts.tabarena_v0pt2.splits import SplitSet
     from tabarena.store import ResultStore
 
 ITEM = ["dataset", "repeat", "fold", "config"]
@@ -31,16 +31,16 @@ VIEW_COLUMNS = ("entrant", "state", "parent", "scope", "stored", "results", "ent
 """The columns of :meth:`Reader.line_view`."""
 
 
-def within(subset: Subset, names: Sequence[str]) -> Subset:
-    """The datasets ``names`` of a subset, as a subset of the same name and splits."""
-    from tabarena.contexts.tabarena_v0pt2.subsets import Subset
+def within(splits: SplitSet, names: Sequence[str]) -> SplitSet:
+    """The datasets ``names`` of a split set, as a split set of the same name and splits."""
+    from tabarena.contexts.tabarena_v0pt2.splits import SplitSet
 
-    inside, kept = subset.tasks, frozenset(names)
-    return Subset(
-        subset.name,
+    inside, kept = splits.tasks, frozenset(names)
+    return SplitSet(
+        splits.name,
         tasks=lambda spec: inside(spec) and spec.name in kept,
-        splits=subset.splits,
-        published=subset.published,
+        splits=splits.splits,
+        published=splits.published,
     )
 
 
@@ -110,21 +110,21 @@ class Comparison:
 
 
 class Reader:
-    """The results of a ledger's entrants in a result store, on one subset.
+    """The results of a ledger's entrants in a result store, on one split set.
 
     Args:
         config: The config with the ledger.
         store: The result store of the arena.
-        subset: A subset of the arena; the config's when ``None``.
+        splits: A split set of the arena; the config's when ``None``.
         workers: The datasets of an entrant whose entries are computed at one time
             (:meth:`TabArenaV0pt2Context.entries`).
     """
 
-    def __init__(self, config: type[RunConfig], store: ResultStore, *, subset: str | None = None, workers: int = 1):
+    def __init__(self, config: type[RunConfig], store: ResultStore, *, splits: str | None = None, workers: int = 1):
         if config.ledger is None:
             raise ValueError(f"{config.__name__} has no ledger.")
         self.config, self.ledger, self.store = config, config.ledger, store.of_study("")
-        self.subset_name, self.workers = subset or config.subset, workers
+        self.splits_name, self.workers = splits or config.splits, workers
         self.standing = self.ledger.standing()
         self._contexts: dict[int, TabArenaV0pt2Context] = {}
         self._states: dict[tuple, MethodState] = {}
@@ -142,13 +142,13 @@ class Reader:
         return self._contexts[count]
 
     def datasets(self) -> list[str]:
-        """The datasets of the subset."""
-        return [spec.name for spec in self.context().tasks(self.subset_name)]
+        """The datasets of the splits."""
+        return [spec.name for spec in self.context().tasks(self.splits_name)]
 
     def own_datasets(self, entrant: str) -> list[str]:
-        """The datasets of the subset an entrant has results of its own on: those of its scope, or all of them."""
+        """The datasets of the splits an entrant has results of its own on: those of its scope, or all of them."""
         scope = self.ledger.entrant(entrant).scope
-        specs = self.context().tasks(self.subset_name)
+        specs = self.context().tasks(self.splits_name)
         return [spec.name for spec in specs if scope is None or self.ledger.scope(scope).on(spec)]
 
     def side(self, entrant: str) -> ResultStore | None:
@@ -174,12 +174,12 @@ class Reader:
         from tabarena.contexts.tabarena_v0pt2.evaluation import MethodState
 
         context, method, side = self.context(asked or entrant), self.ledger.entrant(entrant).method, self.side(entrant)
-        subset = within(context.subset(self.subset_name), names)
+        splits = within(context.split_set(self.splits_name), names)
         if not self.uploaded(entrant):  # no run holds the entrant, or its run has no upload
-            planned = len(context.planned(method, subset))
+            planned = len(context.planned(method, splits))
             none = pd.DataFrame(columns=[*ITEM, "signature", "class"])
             return MethodState(method, "incomplete", planned, missing=planned, open=0, excluded=none)
-        return context.state(side, method, subset=subset)
+        return context.state(side, method, splits=splits)
 
     def _own_entries(self, entrant: str, names: tuple[str, ...], asked: str | None = None) -> pd.DataFrame:
         """The entries of an entrant's own results on some datasets, at the config count of ``asked``. Its
@@ -190,7 +190,7 @@ class Reader:
         found = context.entries(
             self.side(entrant),
             method,
-            subset=self.subset_name,
+            splits=self.splits_name,
             datasets=list(names),
             workers=self.workers,
             post=self.config.post_hoc_of(method, asked or entrant),
@@ -210,7 +210,7 @@ class Reader:
         return parts
 
     def state(self, entrant: str) -> MethodState:
-        """Where an entrant stands against its plan on the subset: its own results in its scope, its parent's
+        """Where an entrant stands against its plan on the splits: its own results in its scope, its parent's
         outside it.
         """
         names = tuple(self.datasets())
@@ -223,7 +223,7 @@ class Reader:
         return self._states[key]
 
     def entries(self, entrant: str, *, check: bool = True) -> pd.DataFrame:
-        """The leaderboard entries of an entrant on the subset, each row with the ``entrant`` whose results it is.
+        """The leaderboard entries of an entrant on the splits, each row with the ``entrant`` whose results it is.
 
         Args:
             entrant: The entrant.
@@ -275,9 +275,9 @@ class Reader:
         if not self.uploaded(entrant):
             return {}
         context, method = self.context(entrant), self.ledger.entrant(entrant).method
-        subset = within(context.subset(self.subset_name), self.own_datasets(entrant))
+        splits = within(context.split_set(self.splits_name), self.own_datasets(entrant))
         records = self.side(entrant).records(method, governs=True, seed_replicate=0)
-        held = records.merge(context.planned(method, subset), on=ITEM)
+        held = records.merge(context.planned(method, splits), on=ITEM)
         counts = held.method_version.fillna("").astype(str).value_counts().sort_index()
         return {version: int(count) for version, count in counts.items()}
 
@@ -327,7 +327,7 @@ class Reader:
         return board
 
     def evaluate(self, swap: Sequence[str] = ()) -> Evaluation:
-        """The evaluation of a leaderboard of the ledger (:meth:`board`) on the subset.
+        """The evaluation of a leaderboard of the ledger (:meth:`board`) on the splits.
 
         Without ``swap`` this is the leaderboard of the arena. An entrant that is incomplete is in
         :attr:`Evaluation.states` and in no view, as in :meth:`TabArenaV0pt2Context.evaluate`.
@@ -343,7 +343,7 @@ class Reader:
         key = tuple(sorted(board.items()))
         if key in self._evaluations:
             return self._evaluations[key]
-        cells = self.context().cells(self.subset_name)
+        cells = self.context().cells(self.splits_name)
         datasets = set(cells.dataset)
         states = {self.ledger.entrant(entrant).method: self.state(entrant) for entrant in board.values()}
         done = [entrant for entrant in board.values() if self.state(entrant).state != "incomplete"]
@@ -394,13 +394,13 @@ class Reader:
         return pd.DataFrame(rows, columns=["variant", "entry", "elo", "low", "high", "rank"])
 
     def why_not(self, entrant: str) -> list[str]:
-        """Why an entrant cannot stand on the leaderboard of the subset yet, one sentence each."""
+        """Why an entrant cannot stand on the leaderboard of the splits yet, one sentence each."""
         faults = self.scope_faults(entrant)
         if faults:
             return faults
         state = self.state(entrant)
         if state.state == "incomplete":
-            return [f"Its results are incomplete on {self.subset_name}: {state.why}."]
+            return [f"Its results are incomplete on {self.splits_name}: {state.why}."]
         if state.state == "complete_with_exclusions":
             return [f"{len(state.excluded):,} of its items are excluded, so it has imputed cells."]
         return []
@@ -422,7 +422,7 @@ class Reader:
         entries = pd.DataFrame(columns=[*columns, "difference"])
         datasets = self._per_dataset(entrant, chosen)
         if faults:
-            said = f"No recommendation: {entrant} cannot stand on the leaderboard of {self.subset_name} yet."
+            said = f"No recommendation: {entrant} cannot stand on the leaderboard of {self.splits_name} yet."
             return Comparison(entrant, line, chosen, faults, entries, datasets, said)
         mine = self._rows([entrant], entrant).set_index("variant").add_suffix("_entrant")
         if chosen is None or chosen == entrant:

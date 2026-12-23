@@ -146,10 +146,10 @@ class Run:
             question.
         question: What the run answers, in one sentence.
         entrants: The entrants, at most one per method.
-        subset: A subset of the arena. ``full`` is for a ``datasets`` run; every other run is on ``core``, or on
+        splits: A split set of the arena. ``full`` is for a ``datasets`` run; every other run is on ``core``, or on
             ``lite`` as a pilot.
         configs: The configs of every entrant, counted from its default.
-        datasets: The datasets of the subset the run is on; all of them when ``None``. Entrants with a scope run
+        datasets: The datasets of the splits the run is on; all of them when ``None``. Entrants with a scope run
             on those of them inside it.
         scope: A scope of the ledger whose datasets alone the run is on, for entrants without a scope of their
             own: the run of the items that a change of the protocol changes, such as the validation a model
@@ -161,7 +161,7 @@ class Run:
     kind: RunKind
     question: str
     entrants: tuple[str, ...]
-    subset: str = "core"
+    splits: str = "core"
     configs: int = 1
     datasets: tuple[str, ...] | None = None
     scope: str | None = None
@@ -174,9 +174,9 @@ class Run:
             raise LedgerError(f"The run {self.name} is of no kind {self.kind!r}; a run is one of {RUN_KINDS}.")
         if self.configs < 1 or not self.entrants or not self.question.strip():
             raise LedgerError(f"The run {self.name} needs a question, an entrant and at least the default config.")
-        if self.kind == "datasets" and (self.subset, self.configs) != ("full", 1):
+        if self.kind == "datasets" and (self.splits, self.configs) != ("full", 1):
             raise LedgerError(
-                f"The run {self.name} gives datasets their core counts: the default config on the full subset."
+                f"The run {self.name} gives datasets their core counts: the default config on the full splits."
             )
 
 
@@ -353,7 +353,7 @@ class Ledger:
         if len(set(asked)) < len(asked):
             raise LedgerError(
                 "Two runs ask the same question of the same entrants; a run that grows keeps its entry, with "
-                "another subset, datasets or configs."
+                "other splits, datasets or configs."
             )
         called = [(decision.date, decision.entrants) for decision in self.decisions]
         if len(set(called)) < len(called):

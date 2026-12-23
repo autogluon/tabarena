@@ -10,7 +10,7 @@ states. ``ROSTER.md`` next to this file is written from it and the methods' hist
 Keep this file short. It states what holds now, and git keeps how it got there:
 
 - One run per question. A run that grows keeps its entry: more splits, datasets or configs are an edit of its
-  ``subset``, ``datasets`` or ``configs``, never a second run for the rest. A run is named after its question, so
+  ``splits``, ``datasets`` or ``configs``, never a second run for the rest. A run is named after its question, so
   the name survives the edit (the name of a run whose results are stored under it never changes).
 - One decision per call. What a maintainer decided at one time on the same entrants and evidence is one entry
   with several actions.
@@ -175,13 +175,13 @@ RUNS = (
     Run(
         "core-protocol-rc8",
         kind="datasets",
-        question="How many outer splits does each of the 193 datasets of the release keep in the core subset?",
+        question="How many outer splits does each of the 193 datasets of the release keep for core?",
         entrants=CORE_ROSTER,
-        subset="full",
+        splits="full",
         answer=Answer(
             "2026-12-20",
-            "The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
-            "subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
+            "The core splits are 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
+            "splits (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
             "22 methods are the core roster and the first entrant of each line.",
             evidence="The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell.",
         ),
@@ -191,7 +191,7 @@ RUNS = (
         kind="model",
         question="What do 20 configs add over the default config of a tree model and of the linear model?",
         entrants=TUNED,
-        subset="lite",  # the pilot on the first split; moving it to core is an edit of this line
+        splits="lite",  # the pilot on the first split; moving it to core is an edit of this line
         configs=20,
     ),
     Run(
@@ -243,7 +243,7 @@ RUNS = (
     Run(
         "tabm-a-default",
         kind="model",
-        question="Where does the default config of TabM-A stand on the core subset, next to TabM's?",
+        question="Where does the default config of TabM-A stand on the core splits, next to TabM's?",
         entrants=("TabM-A@2026-12-21",),
     ),
     Run(
@@ -251,7 +251,7 @@ RUNS = (
         kind="model",
         question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
         entrants=("TabM-A@2026-12-21b",),
-        subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
+        splits="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
         configs=5,
     ),
     Run(
@@ -286,7 +286,7 @@ RUNS = (
                 "LightPFN-2 0.999 to 0.674, Kumo-Tabular-Small 0.976 to 0.680, Kumo-Tabular-Medium 0.869 to 0.688, "
                 "Kumo-Tabular 0.926 to 0.692, Seldon 0.940 to 0.708, LimiX-2-1016 0.971 to 0.786 (at its fallback "
                 "step of 20,000 rows), KNN 0.994 to 0.862; the validated models with their own threshold: TabPack "
-                "0.617, RealMLP 0.628, CatBoost 0.640, LightGBM 0.689, XGBoost 0.711. Elo on the core subset, with "
+                "0.617, RealMLP 0.628, CatBoost 0.640, LightGBM 0.689, XGBoost 0.711. Elo on the core splits, with "
                 "these results in place of the full run's: TabPFN-3.5 +5.5, Causilo +4.7, Seldon-Mini and "
                 "LightPFN-2 +3.7, Causilo-1.5 +3.0, Kumo-Tabular-Small +2.9, TabPFN-3.5-Fast +2.7, Kumo-Tabular "
                 "+1.7, Kumo-Tabular-Medium +1.5, Seldon and LimiX-2-1016 +1.3, KNN -1.0, all within the intervals. "

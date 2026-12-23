@@ -249,8 +249,8 @@ class RunConfig(TimeLimits):
     """A run of TabArena-v0.2. Subclass and set every field that is :data:`NOTSET`."""
 
     # what runs
-    subset: ClassVar[str] = NOTSET
-    """A subset of the arena (``tabarena.contexts.tabarena_v0pt2.subsets.SUBSETS``): ``lite``, ``full``, ..."""
+    splits: ClassVar[str] = NOTSET
+    """A split set of the arena (``tabarena.contexts.tabarena_v0pt2.splits.SPLIT_SETS``): ``lite``, ``full``, ..."""
     roster: ClassVar[Mapping[str, Method]] = NOTSET
     """Every method of the run, by name. The leaderboard's is the chosen entrant of every line of its ledger
     (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Ledger.roster`)."""
@@ -333,14 +333,14 @@ class RunConfig(TimeLimits):
     """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
     bound."""
     core: ClassVar[CoreRule] = CoreRule()
-    """How many outer splits each dataset keeps in the ``core`` subset. The protocol: every method of the core
+    """How many outer splits each dataset keeps in the ``core`` splits. The protocol: every method of the core
     roster (:meth:`core_methods`) runs at this config's settings (its default config, the default pipeline) on
     every split of a dataset, the results have no imputed cell, and the rule turns the dataset's rank noise and
     compute per split into its count (:mod:`tabarena.contexts.tabarena_v0pt2.core`, which also holds the command
     that computes and stores them)."""
     dataset_subsets: ClassVar[SubsetCatalog] = SubsetCatalog(())
     """The parts of the datasets a leaderboard is also read on, each a rule over the facts of a dataset
-    (:mod:`tabarena.contexts.tabarena_v0pt2.dataset_subsets`). These are another thing than :attr:`subset`, which
+    (:mod:`tabarena.contexts.tabarena_v0pt2.dataset_subsets`). These are another thing than :attr:`splits`, which
     says which outer splits run."""
 
     # what a method needs to be planned
@@ -524,9 +524,9 @@ class RunConfig(TimeLimits):
 
         Args:
             run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
-                with its configs, its subset, its datasets, its scope or that of its entrants, under this config's
+                with its configs, its splits, its datasets, its scope or that of its entrants, under this config's
                 limits and machines. A run of entrants that do not hold their method's own keys is
-                stored under its name. ``None`` plans the config's roster on its subset, which is the
+                stored under its name. ``None`` plans the config's roster on its splits, which is the
                 leaderboard as long as every chosen entrant holds its method's own keys.
 
         Raises:
@@ -540,7 +540,7 @@ class RunConfig(TimeLimits):
             name=cls.name,
             release=cls.release,
             roster=cls.methods(),
-            subset=cls.subset,
+            splits=cls.splits,
             policy=cls.policy(),
             pipeline=cls.pipeline(),
             seed_replicates=tuple(cls.seed_replicates),
@@ -563,7 +563,7 @@ class RunConfig(TimeLimits):
         return settings.replace(
             name=found.name,
             roster=roster,
-            subset=found.subset,
+            splits=found.splits,
             datasets=found.datasets,
             on=None if scope is None else ledger.scope(scope).on,
             apart=ledger.apart(found.entrants[0]),
