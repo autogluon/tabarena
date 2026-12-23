@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import shlex
 import subprocess
 import sys
 
@@ -721,6 +722,15 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
     )
     printed = capsys.readouterr().out
     assert "would run: sky jobs launch" in printed and "--collect" in printed
+    # the pipeline of an entrant reaches the machine as it was given
+    stated = '{"features": {"id": "feature_steps", "version": 1}}'
+    assert main([*args, *sky[:-1], str(tmp_path / "steps"), "--only", "respects_groups", "--pipeline", stated]) == 0
+    (task_file,) = (tmp_path / "steps").glob("cert-*.yaml")
+    run = shlex.split(yaml.safe_load(task_file.read_text())["run"])
+    assert run[-4:] == ["--only", "respects_groups", "--pipeline", stated]
+    with pytest.raises(SystemExit):
+        main([*args, *sky, "--pipeline", "features"])
+    capsys.readouterr()
     assert not (store / "launches").exists()  # a dry run starts nothing and records nothing
     # the card that is named is the card of the machine, and a card without a GPU is refused
     assert main([*args, *sky[:-1], str(tmp_path / "large"), "--accelerator", "RTXPRO6000"]) == 0

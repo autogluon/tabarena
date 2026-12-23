@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import os
 import shlex
 import subprocess
@@ -541,7 +542,16 @@ def _certify_arguments(args: argparse.Namespace) -> list[str]:
         out += ["--only", *args.only]
     if args.fit_budget is not None:
         out += ["--fit-budget", str(args.fit_budget)]
+    if args.pipeline:
+        out += ["--pipeline", args.pipeline]
     return out
+
+
+def _json_object(text: str) -> str:
+    """``text`` as it is, once it reads as a JSON object."""
+    if not isinstance(json.loads(text), dict):
+        raise ValueError(text)
+    return text
 
 
 def _run_certify(argv: list[str], mirror: str | None = None) -> int:
@@ -1075,6 +1085,16 @@ def parser() -> argparse.ArgumentParser:
         "--fit-budget",
         type=float,
         help="seconds of fit budget of a run; an hour for a model and two minutes for a system when absent",
+    )
+    sub.add_argument(
+        "--pipeline",
+        type=_json_object,
+        help=(
+            "pipeline elements every run replaces, as JSON of element name to its stored reference; for an entrant of "
+            "a ledger, `ledger certify <entrant> --show` prints it. The certificate is kept apart from the method's own. "
+            "The weights a feature step loads are not sent along: check it with --only respects_groups, whose tasks "
+            "have no text"
+        ),
     )
     sub.add_argument("--release", help="the release the contamination tier probes")
     sub.add_argument("--datasets", nargs="+", help="contamination tier: the tasks of --release to probe")

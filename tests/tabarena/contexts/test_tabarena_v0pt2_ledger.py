@@ -579,9 +579,15 @@ def test_the_scope_of_an_entrant_follows_from_the_steps_it_replaces():
     with pytest.raises(LedgerError, match="an element of A@2026-02-01 acts on is not in the catalog: 'modality-text'"):
         Ledger((Entrant(A, "1"), Entrant(A2, "1", parent=A, pipeline=tile)))
     assert {e.id: LEDGER.scope_of(e.id) for e in LEDGER.entrants if e.parent and "features" in e.pipeline} == {
-        "Causilo-1.5@2026-12-21b": ("modality-text",),
         "TabPFN-3.5@2026-12-21": ("grouped-label-per-row",),
+        **dict.fromkeys(LEDGER.run("text-tile").entrants, ("modality-text",)),
     }
+
+
+def test_certify_shows_the_pipeline_a_gpu_machine_is_given(capsys):
+    assert main(["certify", "KNN@2026-12-23", "--show"]) == 0
+    steps = dict(json.loads(capsys.readouterr().out)["features"]["params"]["steps"])
+    assert steps["text"]["id"] == "text_tile"
 
 
 def test_an_entrant_joins_its_line_with_a_pick_for_every_open_step():

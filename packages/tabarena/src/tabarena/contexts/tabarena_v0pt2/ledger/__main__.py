@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import sys
 from datetime import UTC
 from pathlib import Path
@@ -172,6 +173,11 @@ def _certify(args: argparse.Namespace) -> int:
         print(error.args[0], file=sys.stderr)
         return 2
     pipeline = entrant_pipeline(entrant)
+    if args.show:
+        from tabarena.run.plan import stored_study
+
+        print(json.dumps(stored_study(pipeline)))
+        return 0
     print(f"certify {entrant.id}: {entrant.method} with the pipeline {sorted(pipeline) or 'of the method'}")
     certificate = certify(
         entrant.method,
@@ -299,6 +305,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--only", nargs="+", help="names of the checks to run, such as respects_groups")
     sub.add_argument("--certificates", help="the folder certificates are kept in; certify's default when left out")
     sub.add_argument("--work", help="a folder for tasks, results and logs; a temporary one when left out")
+    sub.add_argument(
+        "--show",
+        action="store_true",
+        help="print the entrant's pipeline for `tabflow certify --pipeline`, which runs the checks on a GPU machine",
+    )
 
     args = parser.parse_args(argv)
     return args.run_command(args)

@@ -16,21 +16,6 @@ values are in `config.updates`.
 
 ## The path
 
-```mermaid
-flowchart TD
-    A["Step 1: Which datasets can the step change?<br/>The subset it acts on"] --> B{"Step 2: Pilot on one strong model:<br/>higher Elo on that subset?"}
-    B -- no --> X[Write the answer, stop]
-    B -- yes --> C{"Step 3: Priced, flagged,<br/>checked for leaks?"}
-    C -- no --> C1[Do that first] --> C
-    C -- yes --> D["Step 4: Round one: front and top models,<br/>on the subset and on all data"]
-    D --> E{"Step 5: Per model: higher Elo,<br/>not just noise?"}
-    E -- no --> K[Keeps its old step]
-    E -- yes --> F{"Step 6: Is the old version<br/>still the cheaper choice?"}
-    F -- yes --> G[Old version stays as a marked second row]
-    F -- no --> H[New version replaces it]
-    G --> I[Step 7: Refresh: every other model gets all accepted steps]
-    H --> I
-    K --> I
-```
+The picture of the seven steps is in the [README](../README.md#a-better-step-from-idea-to-leaderboard).
 
 A maintainer signs steps 4 (the cost), 5, 6 and 7. The agent prepares the numbers for each.
