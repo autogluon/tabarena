@@ -34,6 +34,104 @@ run against `main`. To reproduce an entry, check out its recorded **git SHA**.
 
 ---
 
+## 2026-12-23 — refineiclv2_23122026
+
+- **Model(s):** RefineICLV2 (default config only; `thinking=False`, 8 members), autogluon/tabarena#833, on the full
+  TabArena-v0.1 task set, 816 items
+- **Git SHA:** `3f57a5e1` (PR #833 head, the authors' pin bump to refineicl 2.0.0rc3) in the worktree
+  `../tabarena-wt-refineicl2`
+- **Validation protocol:** `8x1`
+- **Purpose:** Rerun of `refineiclv2_22122026` with the library's fix that keeps the fitted context cache through
+  saving (refineicl at HF commit `4794be33`, weights `f91ddf9c`), asked for in the PR because every predict after a
+  load encoded the context again.
+- **Notes:** SkyPilot pool `refineicl2-2312` (32 spot RTX PRO 6000 workers pinned to us-east1 and us-west1 at $1.107
+  per GPU hour; at most 19 came up), env `4c9dad8c7469`, one item per bundle, `fake_memory_for_estimates=96`. Same
+  venv as the first run with refineicl upgraded. Launched 08:05 UTC, all 816 items done at 08:57, no failures, no
+  reruns. Wrapper unchanged: the library keeps the cache by default, and AutoGluon keeps the bagged fold models in
+  memory without saving them while the refit is pending, so only the refit model writes its cache
+  (`model_tensors.pt`). Before the run: the library diff read in full, `audit_pickle` OK (393 KB per training row in
+  `model_tensors.pt` on the CPU in float32, nothing in `model.pkl`), `audit_transduction` OK on all three problem
+  types, a fresh-process save-and-reload probe (identical predictions, no re-encode), smoke fit OK. Elo identical
+  to the first run (rank 5 of 119, 1969). Median per 1K rows 2.29 s train (+6%), 0.33 s inference (was 0.84 s);
+  regression still 1.13 s, as `NativeRegressor` streams the cache once per 128 query rows.
+  Hosted as suite `tabarena-2026-12-23` (`refineicl2_method_metadata` in `models/refineicl2/info.py`), verified,
+  registered in the TabArena roster in commit `a7a5bfca` on the PR branch. The first run `refineiclv2_22122026` was
+  not hosted.
+
+```python
+plan = TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="refineiclv2_23122026",
+    model_jobs=[
+        ModelJob(
+            models=("RefineICLV2", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_refineicl2_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=32, use_pool=True, pool_name="refineicl2-2312",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+)
+plan.setup_jobs()
+```
+
+---
+
+## 2026-12-22 — refineiclv2_22122026
+
+- **Model(s):** RefineICLV2 (default config only; `thinking=False`, 8 members), autogluon/tabarena#833, on the full
+  TabArena-v0.1 task set, 816 items
+- **Git SHA:** `09f0efff` (PR #833 head, after the maintainer commit that simplified the wrapper) in the worktree
+  `../tabarena-wt-refineicl2`
+- **Validation protocol:** `8x1`
+- **Purpose:** Maintainer rerun of the model submission (refineicl at HF commit `003bdf68`, weights `f91ddf9c`).
+- **Notes:** SkyPilot pool `refineicl2-2212` (32 spot RTX PRO 6000 workers pinned to us-east1 and us-west1 at $1.165
+  per GPU hour; at most 11 came up), env `9d64d62202a2`, one item per bundle, `fake_memory_for_estimates=96`. Venv
+  `~/.venvs/tabarena_refineicl2_22122026` (torch 2.12.1 from PyPI). Launched 17:05 UTC, all 816 items done at 18:37,
+  no failures, no reruns, one spot recovery. Before the run: three reviewer agents (no blocker), `audit_pickle` OK,
+  `audit_transduction` OK on all three problem types, smoke fit OK on the CPU; `audit_contamination` not run
+  (training data undisclosed). The wrapper commit dropped `threadpool_limits`, `fork_rng` and the query padding,
+  added the missing-class columns and the library's deadline reserve, and moved the CUDA warm-up into
+  `warmup_modules`. Full leaderboard (models only): rank 5 of 119, Elo 1969 (+120/-85); binary 2 of 117, multiclass
+  7 of 117, regression 5 of 114. Median per 1K rows 2.16 s train, 0.84 s inference (the library re-encodes its
+  context after each load). Not hosted: superseded by `refineiclv2_23122026` with identical predictions, and its
+  raw results were deleted on 2026-12-23 (the logs stay in the private run records).
+
+```python
+plan = TabArenaV0pt1BenchmarkPlan(
+    benchmark_name="refineiclv2_22122026",
+    model_jobs=[
+        ModelJob(
+            models=("RefineICLV2", 0),
+            name="gpu",
+            resources={"num_gpus": 1, "fake_memory_for_estimates": 96},
+        ),
+    ],
+    task_subset=TaskSubset(),
+    path_setup=PathSetup(
+        workspace="/home/lennart_priorlabs_ai/workspace/benchmarking/tabarena_workspace",
+        python_path="/home/lennart_priorlabs_ai/.venvs/tabarena_refineicl2_22122026/bin/python",
+    ),
+    experiment_bundle=TabArenaV0pt1ExperimentBundle(model_verbosity=2),
+    resources_setup=TabArenaV0pt1ResourcesSetup(num_cpus=None, memory_limit=None),
+    scheduler_setup=SkyPilotSetup(
+        bundle_size=1, workers=32, use_pool=True, pool_name="refineicl2-2212",
+        infra=("gcp/us-east1", "gcp/us-west1"),
+    ),
+)
+plan.setup_jobs()
+```
+
+---
+
 ## 2026-12-18 — hyperbox_18122026
 
 - **Model(s):** Hyperbox, a local CPU system (autogluon/tabarena#795), three manual configs: `Hyperbox_c1_default`
