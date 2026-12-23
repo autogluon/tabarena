@@ -22,13 +22,16 @@ boosticl_descriptor = ModelDescriptor(
 
 boosticl_method_metadata = boosticl_descriptor.method_metadata(
     method="BoostICL",
-    date="2026-12-17",
     ag_key=BoostICLModel.ag_key,
     model_key="BOOSTICL",
+    config_default="BoostICL_c1_default_BAG_L1",
     can_hpo=False,
+    date="2026-12-23",
     validation_protocol="8x1",
-    suite="tabarena-2026-12-17",
-    verified=False,
+    suite="tabarena-2026-12-23",
+    verified=True,
+    cache_type="r2",
+    cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
 boosticl_info = ModelInfo(
