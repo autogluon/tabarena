@@ -6,6 +6,7 @@ machine. The status reads a result store.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -495,4 +496,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", 
 
         datasets = settings.dataset_names(TabArenaV0pt2Context(settings.release))
     parts += [f"--dataset {dataset}" for dataset in datasets]
+    parts += [f"--start-step {m}:{d}:{step}" for m, by in settings.start_steps.items() for d, step in by.items()]
+    if settings.start_steps:
+        parts.append(f"--start-reason {shlex.quote(settings.start_reason)}")
     return " ".join(parts)

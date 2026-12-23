@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -91,6 +92,7 @@ def test_a_run_states_its_kind_its_question_and_its_entrants():
         ({"question": " "}, "needs a question"),
         ({"entrants": ()}, "needs a question"),
         ({"configs": 0}, "needs a question"),
+        ({"start_steps": (("A", "toy", 1),)}, "why they were picked together"),
         ({"kind": "datasets"}, "the default config on the full splits"),
         ({"kind": "datasets", "splits": "full", "configs": 2}, "the default config on the full splits"),
     ):
@@ -323,8 +325,13 @@ def test_the_core_counts_were_computed_from_the_core_roster():
 def test_the_settings_of_a_run_of_the_ledger_plan_its_entrants_under_the_protocol():
     config = TabArenaV0pt2Alpha
     tuning = config.settings(run="tuning-20-configs")
-    assert (tuning.name, tuning.splits, tuning.study, tuning.datasets) == ("tuning-20-configs", "lite", "", None)
-    assert tuning.configs() == dict.fromkeys(["XGBoost", "Linear", "RandomForest", "ExtraTrees"], 20)
+    assert (tuning.name, tuning.splits, tuning.study, tuning.datasets) == ("tuning-20-configs", "core", "", None)
+    tuned = ["XGBoost", "LightGBM", "CatBoost", "RandomForest", "ExtraTrees", "Linear", "TabM-A"]
+    assert tuning.configs() == dict.fromkeys(tuned, config.tuning.configs)
+    later = config.settings(run="realmlp-tuning")
+    assert (later.splits, later.study, later.configs()) == ("core", "realmlp-tuning", {"RealMLP": 20}), (
+        "a later version of a method keeps its results apart from the row on the leaderboard"
+    )
     assert (tuning.policy, tuning.hardware) == (config.policy(), config.hardware())
     core = config.settings(run="core-protocol-rc8")
     assert (core.splits, core.study, set(core.configs().values())) == ("full", "", {1})
@@ -334,8 +341,9 @@ def test_the_settings_of_a_run_of_the_ledger_plan_its_entrants_under_the_protoco
         config.settings(run="other")
     assert plan_command(config, "tuning-20-configs", "gs://bucket/run", "/bucket") == (
         f"tabflow plan --store gs://bucket/run --release {config.release} --arena tabarena-v0.2 --results /bucket "
-        "--splits lite "
-        "--configs 20 --method XGBoost --method Linear --method RandomForest --method ExtraTrees"
+        "--splits core --configs 20 " + " ".join(f"--method {name}" for name in tuned) + " "
+        "--start-step XGBoost:gse40279_methylation_age:1 --start-step CatBoost:gse40279_methylation_age:1 "
+        f"--start-reason {shlex.quote(tuning.start_reason)}"
     )
 
 
@@ -449,7 +457,7 @@ def test_the_roster_page_is_what_the_ledger_and_the_histories_give():
         "| RandomForest@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Temperature on read, Threshold on" in page
     )
     assert "| decision-holdout | study | core, on can-threshold | 1 |" in page
-    assert "| tuning-20-configs | model | lite | 20 |" in page and "the 22 of the core roster" in page
+    assert "| tuning-20-configs | study | core | 20 |" in page and "the 22 of the core roster" in page
     assert "| Run | Kind | Splits | Configs | Entrants | Results under | Question | Answer | Decisions |" in page
     assert "| open |" in page, "a run without an answer is open"
     assert "| 2026-12-20 core-roster, choose |" in page, "the decisions that name the run"

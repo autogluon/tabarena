@@ -152,6 +152,9 @@ class Run:
         subset: The dataset subset the run is on, by its key in the catalog, for entrants without a scope of their
             own: the run of the items that a change of the protocol changes, such as the validation a model
             without one gets where a decision threshold can change the error. Its results are the entrants' own.
+        start_steps: The fallback step a maintainer picked for a method on a dataset, as ``(method, dataset, step)``:
+            the start the planner cannot carry over from earlier results, or a lower one than it carries.
+        start_reason: Why the maintainers picked ``start_steps``.
         answer: What the run found, once the maintainers have read its results; ``None`` while the run is open.
     """
 
@@ -163,9 +166,13 @@ class Run:
     configs: int = 1
     datasets: tuple[str, ...] | None = None
     subset: str | None = None
+    start_steps: tuple[tuple[str, str, int], ...] = ()
+    start_reason: str = ""
     answer: Answer | None = None
 
     def __post_init__(self) -> None:
+        if bool(self.start_steps) != bool(self.start_reason.strip()):
+            raise LedgerError(f"The run {self.name} states start steps and why they were picked together, or neither.")
         if RUN_NAME.fullmatch(self.name) is None:
             raise LedgerError(f"A run is named with letters, digits, '.', '_' and '-'; not {self.name!r}.")
         if self.kind not in RUN_KINDS:
@@ -176,6 +183,13 @@ class Run:
             raise LedgerError(
                 f"The run {self.name} gives datasets their core counts: the default config on the full splits."
             )
+
+    def picked_starts(self) -> dict[str, dict[str, int]]:
+        """``start_steps`` per method and dataset."""
+        out: dict[str, dict[str, int]] = {}
+        for method, dataset, step in self.start_steps:
+            out.setdefault(method, {})[dataset] = step
+        return out
 
 
 @dataclass(frozen=True)

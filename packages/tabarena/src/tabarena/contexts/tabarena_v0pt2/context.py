@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,24 @@ __all__ = ["FEATURE_CACHE", "CertificateError", "TabArenaV0pt2Context"]
 
 class CertificateError(RuntimeError):
     """A method is planned without a certificate that holds for the installed code."""
+
+
+def _earlier_records(results: ResultStore, method: str) -> pd.DataFrame | None:
+    """The records of a method's earlier results; ``None``, with a warning, when the store has no upload of it.
+
+    Raises:
+        FileNotFoundError: The store is a folder without any upload of the arena, so it is not the store of the
+            earlier results: a plan from it would start every dataset without the fallback step it is known to need.
+    """
+    try:
+        return results.records(method)
+    except KeyError:
+        return None
+    except FileNotFoundError:
+        if results.local and not results.fs.exists(f"{results.root}/current/{results.arena}"):
+            raise FileNotFoundError(f"{results.root} holds no results of {results.arena}.") from None
+        warnings.warn(f"No earlier results of {method} in the store: its datasets start at step 0.", stacklevel=2)
+        return None
 
 
 class TabArenaV0pt2Context:
@@ -766,10 +785,7 @@ class TabArenaV0pt2Context:
             own = dict((picked or {}).get(method, {}))
             carried = {}
             if results is not None:
-                try:
-                    records = results.records(method)
-                except KeyError:  # no earlier results of the method
-                    records = None
+                records = _earlier_records(results, method)
                 if records is not None:
                     records = records[records["dataset"].isin(wanted)]
                     carried = carried_steps(records, method, decided=own)

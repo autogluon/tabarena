@@ -771,6 +771,8 @@ class RunConfig(TimeLimits):
             datasets=found.datasets,
             on=None if keys is None else partial(ledger.holds, keys),
             apart=ledger.apart(found.entrants[0]),
+            start_steps=found.picked_starts(),
+            start_reason=found.start_reason,
         )
 
     @classmethod

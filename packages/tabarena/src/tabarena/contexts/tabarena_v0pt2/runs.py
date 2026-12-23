@@ -76,6 +76,8 @@ class RunSettings:
         require_features: Whether an item fails on a cached feature step without an entry, in place of computing
             it, so every method gets the same columns.
         evaluation: The reference entries and the thresholds of the evaluation.
+        start_steps: Per method and dataset, the fallback step a person picked to start at.
+        start_reason: Why ``start_steps`` were picked.
     """
 
     name: str
@@ -95,6 +97,8 @@ class RunSettings:
     feature_cache: str = FEATURE_CACHE
     require_features: bool = True
     evaluation: EvaluationSettings = field(default_factory=EvaluationSettings)
+    start_steps: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    start_reason: str = ""
 
     def __post_init__(self) -> None:
         if not self.roster:
@@ -179,6 +183,9 @@ class RunSettings:
         common = {"splits": self.splits, "seed_replicates": self.seed_replicates}
         common |= {"on_demand_above_s": self.on_demand_above_s}
         common |= {"decision_validation": {method: self.decision_validation(method) for method in self.roster}}
+        picked = {method: steps for method, steps in self.start_steps.items() if method in self.roster}
+        if picked and "start_steps" not in options:
+            options |= {"start_steps": picked, "start_reason": self.start_reason}
         if not self.study:
             return context.plan(list(self.roster), configs=self.configs(), **common, **options)
         groups: dict[str, tuple[dict[str, Any], list[str]]] = {}

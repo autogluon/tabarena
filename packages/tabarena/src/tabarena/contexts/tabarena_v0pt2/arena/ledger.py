@@ -101,13 +101,6 @@ ENTRANTS = (
         pipeline=CALIBRATED,
         note="A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold.",
     ),
-    # TabM with the search space of the agentic modules: a line of its own, because its default config is another
-    # pipeline than TabM's (the package's preprocessing and bf16), and the line to tune in place of TabM
-    Entrant(
-        "TabM-A@2026-12-21",
-        version="2",
-        note="TabM split into stages with agent-written candidate modules per stage; the line that is tuned.",
-    ),
     # TILE as the text step, on the tasks with a text column: one foundation model first, with the window of
     # widths TILE states for one, to see whether the step helps at all before other methods run with it
     Entrant(
@@ -174,14 +167,15 @@ ENTRANTS = (
             "fallback steps fit one model on a holdout of a fifth of the rows instead of the bag."
         ),
     ),
-    # a faster fit
+    # TabM with the search space of the agentic modules: a line of its own, because its default config is another
+    # pipeline than TabM's (the package's preprocessing and bf16), and the line to tune in place of TabM
     Entrant(
         "TabM-A@2026-12-21b",
         version="3",
-        parent="TabM-A@2026-12-21",
         note=(
-            "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
-            "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there. "
+            "TabM split into stages with agent-written candidate modules per stage; the line that is tuned. A fit "
+            "keeps at most 1,000 columns, runs the optimizers in fewer kernels, takes the out-of-fold prediction from "
+            "the fit, and compiles the train loop from 5M training cells, 2 to 3 times faster there. "
             "Numerical preprocessing 6 keeps the columns with missing values. A prediction batch holds at most "
             "262,144 cells, so a fit on 700 to 1,000 columns no longer fills the card. After a failure on memory or "
             "time the first fallback step fits one model on a holdout of a fifth of the rows instead of the bag."
@@ -199,7 +193,23 @@ WITHOUT_VALIDATION = tuple(entrant.id for entrant in FIRST_RUN if entrant.valida
 CALIBRATED_LINES = ("RandomForest@2026-12-18", "ExtraTrees@2026-12-18", "Linear@2026-12-18", "RealMLP@2026-12-18")
 """The chosen entrants of the lines whose results are read with a temperature."""
 
-TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
+TUNED = (
+    "XGBoost@2026-12-18",
+    "LightGBM@2026-12-20",
+    "CatBoost@2026-12-18",
+    "RandomForest@2026-12-18",
+    "ExtraTrees@2026-12-18",
+    "Linear@2026-12-18",
+    "TabM-A@2026-12-21b",
+)
+"""The entrants that run 20 configs under their method's own keys: the first 20 of the frozen list, the default
+included. TabM-A is tuned in place of TabM. RealMLP is tuned at a later version, in a run of its own."""
+
+SAME_STEP = (
+    "Step 1, the 50,000 columns of the highest score: every split that needed a step passed at it with the version of "
+    "the full run. Only the record of the first split, of an earlier version, names the cap in another way."
+)
+"""Why the tuning runs start two datasets at step 1."""
 
 RUNS = (
     Run(
@@ -218,11 +228,27 @@ RUNS = (
     ),
     Run(
         "tuning-20-configs",
-        kind="model",
-        question="What do 20 configs add over the default config of a tree model and of the linear model?",
+        kind="study",
+        question=(
+            "What do 20 configs add over the default config of the tree models, the linear model and TabM-A, and where "
+            "does TabM-A stand next to TabM?"
+        ),
         entrants=TUNED,
-        splits="lite",  # the pilot on the first split; moving it to core is an edit of this line
         configs=20,
+        start_steps=(("XGBoost", "gse40279_methylation_age", 1), ("CatBoost", "gse40279_methylation_age", 1)),
+        start_reason=SAME_STEP,
+    ),
+    # version 4 stores its results under this run, so the row of version 3 stays as it is until a decision
+    Run(
+        "realmlp-tuning",
+        kind="model",
+        question=(
+            "Does the faster fit of RealMLP keep the errors of its default config, and what do 20 configs add to it?"
+        ),
+        entrants=("RealMLP@2026-12-21b",),
+        configs=20,
+        start_steps=(("RealMLP", "gse40279_methylation_age", 1), ("RealMLP", "numerai_v5_2_1m", 1)),
+        start_reason=SAME_STEP,
     ),
     Run(
         "calibration-validated",
@@ -269,20 +295,6 @@ RUNS = (
                 "by 31% on normalized_early_detection_utility."
             ),
         ),
-    ),
-    Run(
-        "tabm-a-default",
-        kind="model",
-        question="Where does the default config of TabM-A stand on the core splits, next to TabM's?",
-        entrants=("TabM-A@2026-12-21",),
-    ),
-    Run(
-        "tabm-a-tuning",
-        kind="model",
-        question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
-        entrants=("TabM-A@2026-12-21b",),
-        splits="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
-        configs=5,
     ),
     Run(
         "text-tile",
