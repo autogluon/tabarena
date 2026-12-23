@@ -84,10 +84,10 @@ A maintainer signs steps 4 (the cost), 5, 6 and 7. The same steps with their que
 | 1 | Which datasets can the step change? | | The text subset: 22 datasets, 140 core splits |
 | 2 | Does one strong model get a higher Elo there? | Write the answer and stop | Causilo-1.5: +82 Elo, better on 13 of 22 datasets |
 | 3 | Is it priced, flagged and checked for leaks? | Do that first | Flag: yes, it reads text with Llama 3.1 8B. Memory test: 10 datasets clear, 12 with cells too short for a verdict |
-| 4 | Round one: the front and the top models, on the subset and on all data | A maintainer says no to the cost | Causilo-1.5 has run, 7 models to go |
-| 5 | Per model: a higher Elo, and more than noise? | The model keeps its old step | Open until round one has run |
-| 6 | Is the old version still the cheaper choice? | It goes | Causilo-1.5: yes, so TF-IDF stays as a marked second row |
-| 7 | Has the refresh come? | The other models wait | 13 models wait |
+| 4 | Round one: the front and the top models, on the subset and on all data | A maintainer says no to the cost | 8 models have run, Causilo-1.5 as the pilot |
+| 5 | Per model: a higher Elo, and more than noise? | The model keeps its old step | Yes for 7 of the 8. No for TabPFN-3.5, whose Elo does not rise |
+| 6 | Is the old version still the cheaper choice? | It goes | Yes for all 7, so TF-IDF stays as their marked second row |
+| 7 | Has the refresh come? | The other models wait | 14 models wait |
 
 A refresh is a new dataset release, or the moment a maintainer calls it. Every waiting model then gets all steps
 accepted since the last one, so it is rerun once and not per step. The second row is outside the rating: it changes

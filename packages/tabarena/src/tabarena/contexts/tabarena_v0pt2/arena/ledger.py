@@ -67,6 +67,15 @@ FIRST_RUN = (
 )
 """The entrants of the first full run: the core roster."""
 
+TILE_PICKS = {
+    "text": "TILE",
+    "validation": "none",
+    "threshold": "on a holdout of a fifth of the rows, then a fit on all rows",
+    "temperature": "none",
+    "ensemble": "none, one config",
+}
+"""The picks of the foundation models and KNN with TILE as the text step."""
+
 ENTRANTS = (
     *FIRST_RUN,
     # calibration and the decision threshold, on the tasks whose metric they can change
@@ -114,13 +123,7 @@ ENTRANTS = (
             "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
             "components as bring the input to 200 to 800 columns."
         ),
-        picks={
-            "text": "TILE",
-            "validation": "none",
-            "threshold": "on a holdout of a fifth of the rows, then a fit on all rows",
-            "temperature": "none",
-            "ensemble": "none, one config",
-        },
+        picks=TILE_PICKS,
     ),
     # round one of TILE (R-UPDATE-3): the Pareto front and the three strongest models, on the text datasets and on
     # all data, next to the pilot above
@@ -132,6 +135,7 @@ ENTRANTS = (
             parent=parent,
             pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
             note="TILE in place of TF-IDF as the text step, as Causilo-1.5@2026-12-21b.",
+            picks=TILE_PICKS,
         )
         for method, version, parent in (
             ("KNN", "2", "KNN@2026-12-17"),
@@ -313,6 +317,23 @@ RUNS = (
             "Kumo-Tabular@2026-12-23",
             "TabPFN-3.5@2026-12-23",
         ),
+        answer=Answer(
+            "2026-12-23",
+            "TILE for Causilo-1.5, Kumo-Tabular, Kumo-Tabular-Medium, Kumo-Tabular-Small, Seldon-Mini, LightPFN-2 and "
+            "KNN, with TF-IDF as the second row of each. TF-IDF for TabPFN-3.5, whose Elo does not rise. The models "
+            "outside the run keep TF-IDF until the refresh.",
+            evidence=(
+                "All 140 core splits of the 22 text datasets for each of the 8 models, no imputed cell, each model "
+                "swapped in alone. Mean change of the test error with its 95% interval, and the change of the Elo on "
+                "the text datasets and on all data: Causilo-1.5 -9.4% (-16.7 to -2.8), +73, +5; Kumo-Tabular -8.7% "
+                "(-15.3 to -2.8), +97, +8; Kumo-Tabular-Medium -9.3% (-15.8 to -3.2), +133, +12; Kumo-Tabular-Small "
+                "-8.3% (-14.2 to -2.8), +125, +12; Seldon-Mini -9.1% (-15.3 to -3.4), +129, +13; LightPFN-2 -7.7% "
+                "(-14.3 to -1.9), +136, +14; KNN -12.9% (-22.7 to -3.1), +376, +32; TabPFN-3.5 -7.1% (-14.3 to "
+                "-0.7), -12, -1. Almost all of the gain is on six datasets, picked out after the results were read: "
+                "huntprohibited_1m, phreshphish_phishing_pages, emscad, wine_world_cost, kickstarter and "
+                "mercari_price_suggestion. TILE adds about 2.20 USD per text split, almost all for the embeddings."
+            ),
+        ),
     ),
     Run(
         "decision-holdout",
@@ -402,17 +423,45 @@ DECISIONS = (
         run="text-tile",
         evidence="TF-IDF is the cheaper version of the line: about a quarter of the cost per split on the text datasets.",
     ),
+    Decision(
+        "2026-12-23",
+        "choose",
+        (
+            "KNN@2026-12-23",
+            "LightPFN-2@2026-12-23",
+            "Seldon-Mini@2026-12-23",
+            "Kumo-Tabular-Small@2026-12-23",
+            "Kumo-Tabular-Medium@2026-12-23",
+            "Kumo-Tabular@2026-12-23",
+        ),
+        run="text-tile",
+    ),
+    Decision(
+        "2026-12-23",
+        "second-row",
+        (
+            "KNN@2026-12-17",
+            "LightPFN-2@2026-12-17",
+            "Seldon-Mini@2026-12-17",
+            "Kumo-Tabular-Small@2026-12-18",
+            "Kumo-Tabular-Medium@2026-12-18",
+            "Kumo-Tabular@2026-12-18",
+        ),
+        run="text-tile",
+        evidence=(
+            "TF-IDF is the cheaper version of each line: 0.05 to 0.19 USD per split on the text datasets, against 2.21 "
+            "to 2.38 USD with TILE."
+        ),
+    ),
 )
 
 QUESTIONS = (
     Question(
-        "tile-round-one",
-        "Which models gain from TILE in place of TF-IDF on the text datasets?",
-        holds=(
-            "TILE for Causilo-1.5, the pilot of the run text-tile, with TF-IDF as its second row; TF-IDF for every "
-            "other model until its results of round one are read."
-        ),
-        state="next",
+        "tile-refresh",
+        "Which of the models outside the run text-tile gain from TILE in place of TF-IDF on the text datasets?",
+        holds="TF-IDF for the 14 models that have not run with TILE (R-UPDATE-6).",
+        state="parked",
+        reopen="The next refresh: a new dataset release, or a maintainer's call.",
     ),
     Question(
         "twenty-configs",

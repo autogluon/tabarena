@@ -297,8 +297,10 @@ def test_the_leaderboard_is_the_chosen_entrants_of_the_ledger_on_the_core_subset
     standing = LEDGER.standing()
     assert set(standing.core_roster) == set(CORE_ROSTER)
     assert {LEDGER.entrant(found).method for found in CORE_ROSTER} == set(standing.chosen), "a line keeps its row"
-    assert set(standing.chosen.values()) - set(CORE_ROSTER) == {"Causilo-1.5@2026-12-21b"}
-    assert standing.second == {"Causilo-1.5": "Causilo-1.5@2026-12-17"}
+    tile = set(LEDGER.run("text-tile").entrants) - {"TabPFN-3.5@2026-12-23"}
+    assert set(standing.chosen.values()) - set(CORE_ROSTER) == tile, "TILE for every model of its run but TabPFN-3.5"
+    parents = {LEDGER.entrant(found).method: LEDGER.entrant(found).parent for found in tile}
+    assert standing.second == parents, "with TF-IDF as the second row of each"
     assert set(config.configs().values()) == {1}, "every entrant is on the leaderboard with its default config"
     without = {name for name, method in config.roster.items() if method.validation is None}
     assert len(without) == 12 and {"KNN", "TabPFN-3.5", "Seldon"} <= without
@@ -655,7 +657,7 @@ def test_an_open_question_says_what_holds_and_what_opens_it_again(capsys):
     assert main(["questions"]) == 0
     printed = capsys.readouterr().out
     assert (
-        "tile-round-one (next)" in printed and "can-threshold holds 1 of the 10 datasets it needs: not met" in printed
+        "tile-refresh (parked)" in printed and "can-threshold holds 1 of the 10 datasets it needs: not met" in printed
     )
 
 
