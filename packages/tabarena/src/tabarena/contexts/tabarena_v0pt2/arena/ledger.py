@@ -272,6 +272,30 @@ RUNS = (
         ),
         entrants=WITHOUT_VALIDATION,
         scope="threshold",
+        answer=Answer(
+            "2026-12-22",
+            "The holdout gives every model without validation a threshold that lowers its test error, so it stays "
+            "the default (decision_validation in the config): on the threshold scope such a model holds out a fifth "
+            "of its rows, fits again on all rows, and the threshold is fitted on the held-out predictions when the "
+            "results are read. Its results on the scope replace those of the full run. Open: whether inner "
+            "cross-validation in place of the holdout fits a better threshold, at about k times the fit cost.",
+            evidence=(
+                "sepsis_prediction_1m, the one core dataset of the scope, 3 splits per model, the threshold kept on "
+                "all 36. Mean test error without and with the threshold: Causilo 0.986 to 0.632, TabPFN-3.5 0.998 "
+                "to 0.649, Causilo-1.5 0.960 to 0.667, Seldon-Mini 0.996 to 0.671, TabPFN-3.5-Fast 0.960 to 0.671, "
+                "LightPFN-2 0.999 to 0.674, Kumo-Tabular-Small 0.976 to 0.680, Kumo-Tabular-Medium 0.869 to 0.688, "
+                "Kumo-Tabular 0.926 to 0.692, Seldon 0.940 to 0.708, LimiX-2-1016 0.971 to 0.786 (at its fallback "
+                "step of 20,000 rows), KNN 0.994 to 0.862; the validated models with their own threshold: TabPack "
+                "0.617, RealMLP 0.628, CatBoost 0.640, LightGBM 0.689, XGBoost 0.711. Elo on the core subset, with "
+                "these results in place of the full run's: TabPFN-3.5 +5.5, Causilo +4.7, Seldon-Mini and "
+                "LightPFN-2 +3.7, Causilo-1.5 +3.0, Kumo-Tabular-Small +2.9, TabPFN-3.5-Fast +2.7, Kumo-Tabular "
+                "+1.7, Kumo-Tabular-Medium +1.5, Seldon and LimiX-2-1016 +1.3, KNN -1.0, all within the intervals. "
+                "On the six datasets of the subset metric-decision (Decisions at a threshold, below the official "
+                "count): TabPFN-3.5 +145, Causilo +138, LightPFN-2 +110, Seldon-Mini +105, Causilo-1.5 +84, "
+                "Kumo-Tabular-Small +83, TabPFN-3.5-Fast +75, Kumo-Tabular +40, Kumo-Tabular-Medium +36, Seldon +32, "
+                "LimiX-2-1016 +31, KNN -1.5."
+            ),
+        ),
     ),
     Run(
         "group-key",

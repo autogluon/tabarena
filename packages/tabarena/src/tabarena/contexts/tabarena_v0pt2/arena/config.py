@@ -111,7 +111,11 @@ class TabArenaV0pt2Alpha(RunConfig):
     post_hoc = {"calibration": None, "decision": Threshold()}
     # A model without validation (the foundation models, KNN) holds out a fifth of its rows on the tasks where a
     # decision threshold can change the error (binary tasks whose metric takes labels), then fits again on all rows,
-    # so the threshold has validated rows; on every other task it keeps its one fit on all sampled rows.
+    # so the threshold has validated rows; on every other task it keeps its one fit on all sampled rows. The run
+    # decision-holdout chose this strategy (ledger.py).
+    # Open question: inner cross-validation in place of the holdout gives the threshold out-of-fold predictions on
+    # all train rows, not on a fifth of them, which may fit it better, at about k times the fit cost of the
+    # holdout. Not tested yet; a study of the models without validation on the threshold scope would answer it.
     decision_validation = Holdout(fraction=0.2)
 
     # BeyondArena's limits, whatever the size of the task
