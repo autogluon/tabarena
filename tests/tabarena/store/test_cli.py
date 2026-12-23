@@ -46,5 +46,13 @@ def test_pack_upload_and_verify_from_the_command_line(hosted, tmp_path, capsys):
     cache = ["--cache", str(tmp_path / "cache")]
     assert main([*verify, "--bucket", "results", *cache], bucket_of=buckets.__getitem__) == 0
     assert "6 of 6 records" in capsys.readouterr().out
+    live = read_pointer(buckets["results"], ARENA, "ToySystem")["upload"]
+    stale = ["--upload", "20000101T000000Z-000000"]
+    assert main([*verify, "--bucket", "results", *cache, *stale, "--mark-verified"], bucket_of=buckets.__getitem__)
+    assert read_pointer(buckets["results"], ARENA, "ToySystem")["verified"] is False
+    assert main([*verify, "--bucket", "results", *cache, "--mark-verified"], bucket_of=buckets.__getitem__) == 0
+    assert "marked verified" in capsys.readouterr().out
+    pointer = read_pointer(buckets["results"], ARENA, "ToySystem")
+    assert pointer["verified"] is True and pointer["upload"] == live
     with pytest.raises(SystemExit):
         main(verify)  # neither a root nor a bucket
