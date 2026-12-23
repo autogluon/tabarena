@@ -722,8 +722,9 @@ class RunConfig(TimeLimits):
             run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
                 with its configs, its splits, its datasets, its subset or the scope of its entrants, under this config's
                 limits and machines. A run of entrants that do not hold their method's own keys is
-                stored under its name. ``None`` plans the config's roster on its splits, which is the
-                leaderboard as long as every chosen entrant holds its method's own keys.
+                stored under its name. ``None`` plans the methods of the leaderboard on its splits, each as the
+                results under its own keys were run. A chosen entrant that stores its results apart, such as one
+                with another text encoder, has them from its run and is planned with it.
 
         Raises:
             ValueError: ``run`` is named and the config has no ledger.
@@ -732,10 +733,17 @@ class RunConfig(TimeLimits):
         from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
 
         cls.check()
+        roster = cls.methods()
+        if cls.ledger is not None:
+            kept = {name: cls.ledger.protocol_method(name) for name in roster}
+            roster = {
+                name: cls.resolve(replace(kept[name], configs=method.configs)) if kept[name] is not None else method
+                for name, method in roster.items()
+            }
         settings = RunSettings(
             name=cls.name,
             release=cls.release,
-            roster=cls.methods(),
+            roster=roster,
             splits=cls.splits,
             policy=cls.policy(),
             pipeline=cls.pipeline(),

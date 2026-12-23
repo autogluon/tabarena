@@ -121,6 +121,13 @@ ENTRANTS = (
             "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
             "components as bring the input to 200 to 800 columns."
         ),
+        picks={
+            "text": "TILE",
+            "validation": "none",
+            "threshold": "on a holdout of a fifth of the rows, then a fit on all rows",
+            "temperature": "none",
+            "ensemble": "none, one config",
+        },
     ),
     # round one of TILE (R-UPDATE-3): the Pareto front and the three strongest models, on the text datasets and on
     # all data, next to the pilot above
@@ -364,6 +371,25 @@ DECISIONS = (
         run="calibration-validated",
         post_hoc={"calibration": Temperature()},
     ),
+    Decision(
+        "2026-12-23",
+        "choose",
+        ("Causilo-1.5@2026-12-21b",),
+        run="text-tile",
+        evidence=(
+            "The pilot of TILE, on the 22 text datasets (140 core splits): Elo 1453 against 1371 with TF-IDF there and "
+            "1298 against 1293 on all data. The error falls by 9.4% on average (95% interval 2.8% to 16.9%), on 13 of "
+            "the 22 datasets, at about four times the cost per split. The memory test of its language model flags no "
+            "dataset (10 clear, 12 with cells too short for a verdict)."
+        ),
+    ),
+    Decision(
+        "2026-12-23",
+        "second-row",
+        ("Causilo-1.5@2026-12-17",),
+        run="text-tile",
+        evidence="TF-IDF is the cheaper version of the line: about a quarter of the cost per split on the text datasets.",
+    ),
 )
 
 QUESTIONS = (
@@ -371,8 +397,8 @@ QUESTIONS = (
         "tile-round-one",
         "Which models gain from TILE in place of TF-IDF on the text datasets?",
         holds=(
-            "TF-IDF for every model on the leaderboard. The pilot with Causilo-1.5 has the higher Elo on the text "
-            "datasets at about four times the cost per split there (the run text-tile)."
+            "TILE for Causilo-1.5, the pilot of the run text-tile, with TF-IDF as its second row; TF-IDF for every "
+            "other model until its results of round one are read."
         ),
         state="next",
     ),

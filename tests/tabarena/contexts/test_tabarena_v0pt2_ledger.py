@@ -293,10 +293,10 @@ def test_the_leaderboard_is_the_chosen_entrants_of_the_ledger_on_the_core_subset
     assert config.splits in SPLIT_SETS and all(run.splits in SPLIT_SETS for run in LEDGER.runs)
     assert dict(config.roster) == LEDGER.roster() and len(config.roster) == 22
     standing = LEDGER.standing()
-    assert set(standing.chosen.values()) == set(CORE_ROSTER) == set(standing.core_roster)
-    assert [decision.actions for decision in LEDGER.decisions] == [("core-roster", "choose"), ("post-hoc",)], (
-        "one call, one entry"
-    )
+    assert set(standing.core_roster) == set(CORE_ROSTER)
+    assert {LEDGER.entrant(found).method for found in CORE_ROSTER} == set(standing.chosen), "a line keeps its row"
+    assert set(standing.chosen.values()) - set(CORE_ROSTER) == {"Causilo-1.5@2026-12-21b"}
+    assert standing.second == {"Causilo-1.5": "Causilo-1.5@2026-12-17"}
     assert set(config.configs().values()) == {1}, "every entrant is on the leaderboard with its default config"
     without = {name for name, method in config.roster.items() if method.validation is None}
     assert len(without) == 12 and {"KNN", "TabPFN-3.5", "Seldon"} <= without

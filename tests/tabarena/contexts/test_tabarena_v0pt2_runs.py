@@ -226,6 +226,8 @@ def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
     assert LEADERBOARD.overrides("TabPFN-3.5")["validation"] == NoValidation()
     assert LEADERBOARD.hardware == MACHINES
     assert LEADERBOARD.replace(splits="full").study == "", "every split of the same config is still the leaderboard"
+    assert "features" in run.roster["Causilo-1.5"].pipeline, "chosen with another text encoder, so"
+    assert "features" not in LEADERBOARD.roster["Causilo-1.5"].pipeline, "it is planned with its run, not here"
 
 
 def test_a_run_that_departs_from_the_leaderboard_plans_as_a_study_named_after_it(tmp_path, monkeypatch):
