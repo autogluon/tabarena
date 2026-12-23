@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SKILL = REPO / ".claude" / "skills" / "knowledge-tabarena" / "SKILL.md"
+SKILL = REPO / ".claude" / "skills" / "knowledge-tabarena"
+REFERENCES = sorted((SKILL / "references").glob("*.md"))
+BANNER = "This is only for TabArena-v0.2. TabArena-v0.1 and BeyondArena were run differently"
 ROOTS = {"tabarena": REPO / "packages" / "tabarena" / "src", "tabflow": REPO / "packages" / "tabflow" / "src"}
 
 RULE_ROW = re.compile(r"^\| (R-[A-Z]+-\d+) \| (.+?) \| (.+?) \|$", re.MULTILINE)
@@ -18,8 +20,8 @@ POINTER = re.compile(r"^`([\w./-]+\.py)::(\w+)`$")
 
 
 def _rules() -> list[tuple[str, str, str]]:
-    """Every rule of the skill as ``(id, text, held by)``, in file order."""
-    return RULE_ROW.findall(SKILL.read_text())
+    """Every rule of the skill as ``(id, text, held by)``, from all of its files."""
+    return [rule for path in sorted(SKILL.rglob("*.md")) for rule in RULE_ROW.findall(path.read_text())]
 
 
 def _defined(path: Path) -> set[str]:
@@ -41,7 +43,27 @@ def _file(pointer: str) -> Path:
 
 
 def test_the_skill_has_rules():
-    assert len(_rules()) >= 50
+    assert len(_rules()) >= 100
+
+
+@pytest.mark.parametrize("name", ["README.md", "SKILL.md"])
+def test_the_first_lines_say_which_arena_the_skill_is_for(name):
+    text = (SKILL / name).read_text()
+    body = text.split("---\n", 2)[2] if text.startswith("---\n") else text
+    assert BANNER in "\n".join(body.strip().splitlines()[:4])
+
+
+def test_the_index_names_every_reference_file():
+    index = (SKILL / "SKILL.md").read_text().split("## Reference files", 1)[1]
+    assert set(re.findall(r"\]\(references/(\w+\.md)\)", index)) == {path.name for path in REFERENCES}
+
+
+@pytest.mark.parametrize("path", REFERENCES, ids=lambda path: path.name)
+def test_the_index_lists_the_groups_of_a_reference_file(path):
+    index = (SKILL / "SKILL.md").read_text().split("## Reference files", 1)[1]
+    row = next(line for line in index.splitlines() if f"(references/{path.name})" in line)
+    groups = {rule_id.rsplit("-", 1)[0] for rule_id, _, _ in RULE_ROW.findall(path.read_text())}
+    assert set(re.findall(r"`(R-[A-Z]+)`", row)) == groups
 
 
 def test_rule_ids_are_unique_and_counted_from_one_per_group():
@@ -52,7 +74,9 @@ def test_rule_ids_are_unique_and_counted_from_one_per_group():
         _, group, number = rule_id.split("-")
         groups.setdefault(group, []).append(int(number))
     for group, numbers in groups.items():
-        assert numbers == list(range(1, len(numbers) + 1)), f"the rules of {group} are not numbered 1, 2, 3, ..."
+        assert sorted(numbers) == list(range(1, len(numbers) + 1)), (
+            f"the rules of {group} are not numbered 1, 2, 3, ..."
+        )
 
 
 @pytest.mark.parametrize(("rule_id", "held_by"), [(rule_id, held_by) for rule_id, _, held_by in _rules()])

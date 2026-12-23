@@ -299,7 +299,7 @@ The AutoGluon wrapper class. Use the template in `references/model_patterns.md` 
 - Decide the model's untimed **warm-up** (Step 3g) while you have the library docs in hand
 - **Foundation model with Hugging Face weights: always pin `revision=`** on every `hf_hub_download` / `snapshot_download` call the wrapper or its `prefetch_weights` makes, and pass the pinned file to the library where it takes a path; never resolve against the repo's moving default branch. See "Foundation-model weights: always pin the HF checkpoint revision" in `references/model_patterns.md` for how to resolve the commit.
 - **Declare the same repository and commit for TabArena-v0.2**: `hub_weights = ({"repo": ..., "commit": ..., "files": (...)},)` on the model class, from the wrapper's own constants. A v0.2 run fetches the declared commit in `prepare` and runs its items with the Hub offline, and certify's `pinned_files` gate fails a Hub file the class does not declare (`tabarena/method/weights.py`; TabICL is the reference).
-- **A pretrained model has a contamination tier in certify for TabArena-v0.2**: `tabflow certify --store <run store> --method <Method> --tier contamination --release <name@version>` probes the tasks of the release with numeric and categorical features only (`--datasets` names some of them), here or with `--backend skypilot` on a machine with a GPU. It is the release-wide form of `tabarena.tools.audit_contamination`. The arena does not require the tier yet, so run it when the maintainer asks for it or when the model reports training on public tables.
+- **A pretrained model has a contamination tier in certify for TabArena-v0.2**: `tabflow certify --store <run store> --method <Method> --tier contamination --release <name@version>` probes the tasks of the release with numeric and categorical features only (`--datasets` names some of them), here or with `--backend skypilot` on a machine with a GPU. It is the release-wide form of `tabarena.tools.audit_contamination`. A new pretrained model needs it before it reaches the v0.2 leaderboard (R-ACCESS-8).
 
 ### 3c. `packages/tabarena/src/tabarena/models/{ModelKey}/hpo.py`
 
@@ -642,6 +642,18 @@ This mirrors the **`upload-method`** skill's registration step — use that skil
 
 **If the model has not been benchmarked yet, skip this step entirely** — `info.py` already declares the metadata for the registry; the collection entry is only needed when results artifacts actually exist.
 
+### TabArena-v0.2
+
+TabArena-v0.2 has no `methods.py`: a model joins through the ledger, and the path is in the `knowledge-tabarena`
+skill, section "Add a model or a system". Three things are settled while the model is added:
+
+- State `trained_on_real_data` for a pretrained model, with the authors' source. Without one the answer is yes (R-ARENA-26).
+- Ask the submitter, or the maintainer for a model we add, for a pick on every pipeline step with several accepted
+  options: text encoder, inner validation, threshold, temperature, ensemble (R-ARENA-24). There is no default to
+  fall back on silently. Propose one per step, with what it costs and whether it could reach the Pareto front.
+- A submitter may propose a step that does not exist yet. It is added as a pipeline element and tested on the path
+  of R-UPDATE-1. One submission is accepted at a time, so ask for the version they recommend (R-ARENA-25).
+
 ## Step 9: Report
 
 Summarize what was created/edited:
@@ -651,6 +663,7 @@ Summarize what was created/edited:
   question for the user (library warm-up entry point / version), and the worker-process limitation
 - The review (Step 7): the confirmed and plausible findings with what was done about each, the
   rejected ones in a line each, and the lenses that came back clean
+- For TabArena-v0.2: the picks with who made them, and the training-data flag with its source
 - Note any TODOs left for the user (e.g., implementing `_predict_proba` if the library API is unclear, tuning `ag_priority`, adding a real search space later, registering benchmark artifacts after a real run)
 
 When asked to open the PR, start its body with `🤖 Generated with [Claude Code](https://claude.com/claude-code)` (unless the user says otherwise) and use
