@@ -83,6 +83,15 @@ class HubBucket(Bucket):
         except EntryNotFoundError as error:
             raise FileNotFoundError(f"{self.name} holds no {key}.") from error
 
+    def fetch_many(self, files: Sequence[tuple[str, Path]]) -> None:
+        """Write the bytes of every key of ``files`` to its path in one call; a key the bucket does not hold is
+        skipped. A call per file took hours for the thousands of files one method's records read.
+        """
+        if files:
+            self.client.download_bucket_files(
+                self.name, [(key, str(path)) for key, path in files], raise_on_missing_files=False
+            )
+
     def read(self, key: str) -> bytes:
         """The bytes of a key.
 

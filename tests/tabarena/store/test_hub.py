@@ -67,7 +67,9 @@ class FakeHub:
         for remote, local in files:
             key = remote if isinstance(remote, str) else remote.path
             if key not in self.objects:
-                raise EntryNotFoundError(key)
+                if raise_on_missing_files:
+                    raise EntryNotFoundError(key)
+                continue
             Path(local).write_bytes(self.objects[key])
 
     def list_bucket_tree(self, bucket_id: str, prefix: str | None = None, *, recursive: bool | None = None):
@@ -172,8 +174,11 @@ def test_a_pull_gives_a_folder_that_reads_as_the_bucket(hosted, bucket, tmp_path
     references = ["--references", str(hosted.root / layout.REFERENCE)]
     assert main(["upload", "--run", str(hosted.packed), *command, "--no-dry-run", *references], hub_of=by_id) == 0
     assert "team/results" in capsys.readouterr().out
+    fake.calls.clear()
     assert main(["verify", *command, "--cache", str(tmp_path / "cache")], hub_of=by_id) == 0
     assert "records of ToySystem hold against the reference" in capsys.readouterr().out
+    downloads = [count for call, count in fake.calls if call == "download"]
+    assert len(downloads) <= 4 and sum(downloads) > 3, "the files are copied in batches, not one call each"
 
     mirror = tmp_path / "mirror"
     assert main(["pull", "--hub", "team/results", "--arena", ARENA, "--out", str(mirror)], hub_of=by_id) == 0
