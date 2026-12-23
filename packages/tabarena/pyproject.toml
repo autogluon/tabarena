@@ -84,6 +84,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+refineicl2 = ["refineicl[arena] @ git+https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2@7ea3d9955cb8eb4194ace3a893350538524b0d09"]
 
 # Requirements with a direct URL (`name @ git+https://...`) install from a git checkout but cannot
 # be published to PyPI. `scripts/release/build_pypi_dists.py` strips them from the PyPI build, which
