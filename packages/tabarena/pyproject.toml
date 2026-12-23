@@ -234,6 +234,13 @@ kumo_tabular = [
 ]
 # TabSil; keep in sync with `pip_extra` in models/tabsil/info.py.
 tabsil = ["tabsil==0.2.2"]
+# TabPOINT is installed from its repository at a pinned commit. FlashAttention-4 (a pre-release on PyPI) is the
+# attention kernel of the run and is pinned to the tested release, here and in the package's `[fast]` extra. Keep in
+# sync with `pip_extra` in models/tabpoint/info.py.
+tabpoint = [
+  "tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@b87224473b23680e8d56b12f234d53c41506d2e5",
+  "flash-attn-4==4.0.0b44",
+]
 # Seldon / Seldon-Mini (Neuralk-AI). Keep in sync with `pip_extra` in models/seldon/info.py. Not in `extended`
 # because neuralk-oss and the `kumo_tabular` extra pin different versions of structured-data-models.
 seldon = ["neuralk-oss==0.3.0"]
@@ -333,6 +340,7 @@ extended = [
   "tabarena[agentic_mlp]",
   "tabarena[agentic_tabm]",
   "tabarena[tabh2o]",
+  "tabarena[tabpoint]",
   "tabarena[tabsil]",
   "tabarena[epicl]",
 ]
