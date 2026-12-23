@@ -224,7 +224,7 @@ mitra_v2 = ["autogluon.tabular[mitra]>=1.6,<1.7"]
 # TabPFN-3.5 / TabPFN-3.5-Fast need the release that ships the v3.5 checkpoints; the shared
 # `tabpfn` extra above stays at the floor the earlier TabPFN versions were benchmarked with.
 tabpfn_3_5 = ["tabpfn>=9.0.0"]
-refineicl2 = ["refineicl @ git+https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2@003bdf68c19d3cbd59b2a676598949e9caeed36b"]
+refineicl2 = ["refineicl @ git+https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2@4794be330fa7b2c8b76c6100ffdc87688f8af3f2"]
 # Kumo Tabular's library is not on PyPI yet (only a placeholder release); pinned to a commit so the
 # benchmarked code is fixed (empty extra on PyPI). Keep in sync with `pip_extra` in models/kumo_tabular/info.py.
 kumo_tabular = [

@@ -26,6 +26,6 @@ refineicl2_info = ModelInfo(
     ),
     prefetch_weights=prefetch_weights,
     pip_extra=(
-        "refineicl @ git+https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2@003bdf68c19d3cbd59b2a676598949e9caeed36b",
+        "refineicl @ git+https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2@4794be330fa7b2c8b76c6100ffdc87688f8af3f2",
     ),
 )
