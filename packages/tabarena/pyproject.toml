@@ -248,7 +248,7 @@ lightpfn = [
 lightpfn_2 = ["lightpfn==2.0.1"]
 # BoostICL: GPU-boosted oblivious trees plus a 401k-parameter pretrained head (weights ship in the package).
 # Keep in sync with `pip_extra` in models/boosticl/info.py.
-boosticl = ["boosticl @ git+https://github.com/Ofirlin/BoostICL@4441d4c13db578880c103a7f1c80a09e2d516b33"]
+boosticl = ["boosticl @ git+https://github.com/Ofirlin/BoostICL@bbb6912e14027a5320ffb9bcfcaee63a84abac5a"]
 # FTFM is not published on PyPI; pinned to a commit so the benchmarked code is fixed (empty extra on
 # PyPI). Keep in sync with `pip_extra` in models/ftfm/info.py.
 ftfm = ["ftfm @ git+https://github.com/machinelearningnuremberg/ftfm-official.git@7e5e237daa26ef20f0faec1650d000b04de5122e"]

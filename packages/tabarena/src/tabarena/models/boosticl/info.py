@@ -7,7 +7,7 @@ from tabarena.models.boosticl.model import BoostICLModel
 
 #: Keep in sync with packages/tabarena/pyproject.toml. The package ships its 1.6 MB checkpoint, so there
 #: is nothing to prefetch.
-_PIP_EXTRA = ("boosticl @ git+https://github.com/Ofirlin/BoostICL@4441d4c13db578880c103a7f1c80a09e2d516b33",)
+_PIP_EXTRA = ("boosticl @ git+https://github.com/Ofirlin/BoostICL@bbb6912e14027a5320ffb9bcfcaee63a84abac5a",)
 
 boosticl_descriptor = ModelDescriptor(
     display_name="BoostICL",
