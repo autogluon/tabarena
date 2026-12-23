@@ -111,6 +111,7 @@ from tabarena.models.perpetual_booster.info import (
 from tabarena.models.prismboost.info import prismboost_method_metadata
 from tabarena.models.random_forest.info import random_forest_method_metadata
 from tabarena.models.realmlp.info import realmlp_method_metadata as realmlp_gpu_metadata
+from tabarena.models.refineicl2.info import refineicl2_method_metadata
 from tabarena.models.sap_rpt_oss.info import (
     sap_rpt_oss_method_metadata as contexttab_metadata,
 )
@@ -308,6 +309,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         causilo15_method_metadata,
         firepfn_method_metadata,
         exaone_tabular_v15_method_metadata,
+        refineicl2_method_metadata,
     ],
 )
 
