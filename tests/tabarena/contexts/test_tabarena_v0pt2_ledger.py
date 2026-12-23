@@ -333,8 +333,9 @@ def test_the_settings_of_a_run_of_the_ledger_plan_its_entrants_under_the_protoco
     assert core.overrides("TabPFN-3.5")["validation"] == NoValidation()
     with pytest.raises(KeyError, match="has no run"):
         config.settings(run="other")
-    assert plan_command(config, "tuning-20-configs", "gs://bucket/run") == (
-        f"tabflow plan --store gs://bucket/run --release {config.release} --arena tabarena-v0.2 --subset lite "
+    assert plan_command(config, "tuning-20-configs", "gs://bucket/run", "/bucket") == (
+        f"tabflow plan --store gs://bucket/run --release {config.release} --arena tabarena-v0.2 --results /bucket "
+        "--subset lite "
         "--configs 20 --method XGBoost --method Linear --method RandomForest --method ExtraTrees"
     )
 

@@ -157,7 +157,10 @@ def _upload(args: argparse.Namespace, buckets: Buckets) -> int:
 
 def _verify(args: argparse.Namespace, buckets: Buckets) -> int:
     store = ResultStore(_root(args, buckets), args.arena, cache=args.cache, study=args.study)
-    rows = store.records(args.method, upload=args.upload, governs=True, status="ok")
+    upload = args.upload or store.live(args.method).upload  # the pointer is read once, not once per record
+    where = {"governs": True, "status": "ok"}
+    store.prefetch(args.method, upload=upload, references=args.against == "reference", **where)
+    rows = store.records(args.method, upload=upload, **where)
     failed = 0
     for row in rows.itertuples():
         record = store.record(
@@ -167,7 +170,7 @@ def _verify(args: argparse.Namespace, buckets: Buckets) -> int:
             repeat=int(row.repeat),
             fold=int(row.fold),
             seed_replicate=int(row.seed_replicate),
-            upload=args.upload,
+            upload=upload,
         )
         try:
             store.verify(record, against=args.against)

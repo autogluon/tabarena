@@ -74,6 +74,8 @@ def _arena_studies() -> tuple[str, ...]:
 def _arena_plan(args: argparse.Namespace) -> WorkBatch | None:
     """The plan of an arena: its budget policy, config count and subset, and a certificate per method."""
     from tabarena.contexts.tabarena_v0pt2 import STUDY_PLANS, CertificateError, TabArenaV0pt2Context
+    from tabarena.run.fallback_carry import UnmappedFallbackError
+    from tabarena.store import ResultStore
 
     context = TabArenaV0pt2Context(args.release)
     options = {
@@ -82,18 +84,37 @@ def _arena_plan(args: argparse.Namespace) -> WorkBatch | None:
         "seed_replicates": args.seed_replicate or (0,),
         "on_demand_above_s": args.on_demand_above_s,
         "uncertified": args.uncertified,
+        "results": None if args.results is None else ResultStore(args.results, "TabArena-v0.2"),
+        "start_steps": _start_steps(args.start_step),
+        "start_reason": args.start_reason,
     }
     try:
         if args.study in STUDY_PLANS:  # a study the arena names brings its change, its tasks and its budget
             return context.plan_study(args.study, args.method, subset=args.subset, **options)
         return context.plan(args.method, subset=args.subset or "full", study_name=args.study, **options)
-    except (CertificateError, ValueError) as error:  # no certificate, a study without a name or without a task
-        print(error, file=sys.stderr)
+    except (CertificateError, UnmappedFallbackError, ValueError) as error:  # no certificate, a study without a
+        print(error, file=sys.stderr)  # name or without a task, a fallback step no longer held
         return None
+
+
+def _start_steps(given: list[str] | None) -> dict[str, dict[str, int]]:
+    """The start steps of ``--start-step METHOD:DATASET:STEP``, per method and dataset."""
+    out: dict[str, dict[str, int]] = {}
+    for text in given or ():
+        method, dataset, step = text.rsplit(":", 2)
+        out.setdefault(method, {})[dataset] = int(step)
+    return out
 
 
 def _plan_refusal(args: argparse.Namespace) -> str | None:
     """Why the options of a plan do not go together: one its kind of plan would not read, or one it lacks."""
+    if args.arena is not None and (args.results is None) == (args.no_results is None):
+        return (
+            "a plan with --arena starts each dataset at the fallback step its earlier run needed: give the store "
+            "of the earlier results with --results, or say with --no-results why there are none to read."
+        )
+    if args.arena is None and (args.results or args.no_results or args.start_step):
+        return "--results, --no-results and --start-step plan an arena's run: give --arena."
     if args.arena is not None:
         numbers = ("budget_a", "budget_b", "fit_min_s", "fit_max_s")
         own = {"--splits first": args.splits != "all"}
@@ -152,6 +173,17 @@ def _plan(args: argparse.Namespace) -> int:
     print(f"{len(batch.items):,} items planned into {args.store} (lock {batch.lock_hash}, code {batch.code_sha}).")
     for method, reason in batch.uncertified.items():
         print(f"{method} is planned without a certificate: {reason}")
+    if args.no_results is not None:
+        print(f"No earlier results were read, so every dataset starts at fallback step 0: {args.no_results}")
+    for method, by in batch.fallbacks.items():
+        for dataset, why in sorted(by.items()):
+            if why.get("source") == "carried":
+                print(
+                    f"{method} starts {dataset} at fallback step {why['step']}: version {why['from_version']} "
+                    f"needed step {why['from_step']} on {why['splits']} splits ({', '.join(why['causes']) or 'no cause kept'})."
+                )
+            else:
+                print(f"{method} starts {dataset} at fallback step {why['step']}, picked: {why['reason']}")
     return 0
 
 
@@ -886,6 +918,23 @@ def parser() -> argparse.ArgumentParser:
         type=_text,
         help="with --arena: the reason to plan methods without a certificate that holds",
     )
+    sub.add_argument(
+        "--results",
+        help="with --arena: the store of the methods' earlier results (a packed bucket folder); a dataset where "
+        "an earlier run passed at a fallback step starts at that step",
+    )
+    sub.add_argument(
+        "--no-results",
+        type=_text,
+        help="with --arena, in place of --results: why there are no earlier results to read",
+    )
+    sub.add_argument(
+        "--start-step",
+        action="append",
+        metavar="METHOD:DATASET:STEP",
+        help="with --arena: a start step a person picked, over the carried one; repeat for more. Needs --start-reason",
+    )
+    sub.add_argument("--start-reason", type=_text, help="why a person picked the --start-step values")
     sub.add_argument(
         "--budget-a",
         type=float,

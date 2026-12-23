@@ -62,6 +62,7 @@ from tabarena.models.ebm.info import (
     ebm_method_metadata as ebm_metadata,
     ebm_new_method_metadata,
 )
+from tabarena.models.epicl.info import epicl_method_metadata
 from tabarena.models.exaone_tabular.info import (
     exaone_tabular_method_metadata,
     exaone_tabular_new_method_metadata,
@@ -112,6 +113,7 @@ from tabarena.models.perpetual_booster.info import (
 from tabarena.models.prismboost.info import prismboost_method_metadata
 from tabarena.models.random_forest.info import random_forest_method_metadata
 from tabarena.models.realmlp.info import realmlp_method_metadata as realmlp_gpu_metadata
+from tabarena.models.refineicl2.info import refineicl2_method_metadata
 from tabarena.models.sap_rpt_oss.info import (
     sap_rpt_oss_method_metadata as contexttab_metadata,
 )
@@ -163,6 +165,7 @@ from tabarena.models.xgboost.info import xgboost_method_metadata
 from tabarena.models.xrfm.info import xrfm_method_metadata as xrfm_metadata
 
 # Systems (whole pipelines rather than single models) have their own per-system `info.py`.
+from tabarena.systems.autoprognosis.info import autoprognosis_method_metadata
 from tabarena.systems.chakra_tab.info import chakra_tab_full_metadata, chakra_tab_medium_metadata
 from tabarena.systems.hyperbox.info import hyperbox_best_metadata, hyperbox_fast_metadata, hyperbox_standard_metadata
 from tabarena.systems.tabfm_plus.info import tabfm_plus_method_metadata
@@ -227,6 +230,7 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         ag_150_eq_4h8c_metadata,
         ag_160_eq_4h_metadata,
         ag_160_noncomm_4h_metadata,
+        autoprognosis_method_metadata,
         chakra_tab_full_metadata,
         chakra_tab_medium_metadata,
         hyperbox_standard_metadata,
@@ -310,6 +314,8 @@ tabarena_method_metadata_collection = MethodMetadataCollection(
         causilo15_method_metadata,
         firepfn_method_metadata,
         exaone_tabular_v15_method_metadata,
+        epicl_method_metadata,
+        refineicl2_method_metadata,
     ],
 )
 

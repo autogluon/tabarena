@@ -247,3 +247,24 @@ def test_the_lock_hash_does_not_follow_the_import_path(tmp_path, monkeypatch):
 
     assert lock_hash.__wrapped__() == before
     assert "shipped" not in code_shas.__wrapped__()
+
+
+def test_a_plan_starts_a_dataset_at_the_fallback_step_it_is_given_and_keeps_why(release, tmp_path, monkeypatch):
+    from tabarena.method import registry
+    from tabarena.run import WorkBatch
+
+    why = {"ToySystem": {"large": {"dataset": "large", "step": 1, "source": "carried", "from_version": "1"}}}
+    with pytest.raises(ValueError, match="states 0 fallback steps"):
+        plan("Toy@1", ["ToySystem"], policy=POLICY, configs=1, start_steps={"ToySystem": {"large": 1}})
+    with pytest.raises(KeyError, match="has no task"):
+        plan("Toy@1", ["ToySystem"], policy=POLICY, configs=1, start_steps={"ToySystem": {"huge": 0}})
+    monkeypatch.setattr(registry, "fallback_steps", lambda name: 2)
+
+    batch = plan(
+        "Toy@1", ["ToySystem"], policy=POLICY, configs=1, start_steps={"ToySystem": {"large": 1}}, fallbacks=why
+    )
+
+    assert {item.task.name: item.fallback for item in batch.items} == {"small": 0, "large": 1}
+    assert batch.fallbacks == why
+    batch.save(tmp_path / "batch.jsonl")
+    assert WorkBatch.load(tmp_path / "batch.jsonl").fallbacks == why, "the batch keeps why each step was planned"

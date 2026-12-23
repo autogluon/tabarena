@@ -147,7 +147,7 @@ def _plan(args: argparse.Namespace) -> int:
 
     config = _config(args.config)
     try:
-        print(plan_command(config, args.run, args.store))
+        print(plan_command(config, args.run, args.store, args.results))
     except (KeyError, ValueError) as error:
         print(error.args[0], file=sys.stderr)
         return 2
@@ -234,6 +234,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = command("plan", _plan, "Print the tabflow plan command of a run of the ledger.")
     sub.add_argument("run", help="a run of the ledger")
     sub.add_argument("--store", default="<run store>", help="the run store the command writes")
+    sub.add_argument(
+        "--results",
+        default="<result store>",
+        help="the store of the methods' earlier results, which sets each dataset's first fallback step",
+    )
 
     sub = command(
         "certify",
