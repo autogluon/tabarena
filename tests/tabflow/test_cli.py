@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import shlex
 import subprocess
@@ -705,6 +706,28 @@ def test_certify_keeps_certificates_in_the_store_and_collect_brings_them_home(tm
     assert printed.count("holds for the installed code") == 2  # the same code and lock made them
     with pytest.raises(SystemExit, match="--method"):
         main(["certify", "--store", str(store)])
+
+
+def test_the_certificate_of_a_pipeline_comes_home_apart_from_the_method_s_own(tmp_path, monkeypatch):
+    import tabflow.cli as flow_cli
+    from tabarena.certify.certificate import read_certificates
+
+    steps = {"features": {"id": "feature_steps", "version": 1}}
+
+    def certify(argv: list[str], mirror: str | None = None) -> int:
+        stated = json.loads(argv[argv.index("--pipeline") + 1])
+        gate = CheckResult(name="respects_groups", kind="gate", tier="fast", status="pass")
+        made = new_certificate(argv[0], (0,), modules={}, packages={}, results=[gate], pipeline=stated)
+        write_certificate(made, argv[-1])
+        return 0
+
+    monkeypatch.setattr(flow_cli, "_run_certify", certify)
+    store, home = str(tmp_path / "run"), str(tmp_path / "at_home")
+    made = ["certify", "--store", store, "--method", "LightGBM", "--pipeline", json.dumps(steps)]
+    assert main([*made, "--out", str(tmp_path / "machine")]) == 0
+    assert main(["certify", "--store", store, "--collect", "--out", home]) == 0
+    assert len(read_certificates("LightGBM", home, pipeline=steps)) == 1
+    assert read_certificates("LightGBM", home) == []
 
 
 def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_path, capsys):

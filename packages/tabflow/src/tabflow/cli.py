@@ -613,8 +613,9 @@ def _certify(args: argparse.Namespace) -> int:
         for method in args.method:
             out = ["--out", str(args.out)] if args.out else []
             code = max(code, _run_certify([method, *_certify_arguments(args), *out], args.mirror))
-            for path in sorted((certificates_folder(args.out) / method).glob("*.json")):
-                store.storage.put(path, f"{CERTIFICATES}/{method}/{path.name}")
+            home = certificates_folder(args.out) / method
+            for path in sorted(home.rglob("*.json")):  # one made with a pipeline is in a folder of the pipeline
+                store.storage.put(path, f"{CERTIFICATES}/{method}/{path.relative_to(home).as_posix()}")
         return code
 
     name = time.strftime("cert-%m%d-%H%M%S")
