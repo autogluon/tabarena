@@ -12,7 +12,7 @@ import pytest
 from tabarena.certify import CheckResult, new_certificate, write_certificate
 from tabarena.certify.certificate import gate_names
 from tabarena.contexts import TabArenaV0pt2Context
-from tabarena.contexts.tabarena_v0pt2 import EvaluationSettings, Subset
+from tabarena.contexts.tabarena_v0pt2 import EvaluationSettings, SplitSet
 from tabarena.run import RunEnv, run_item
 from tabarena.store import Bucket, RecordSource, ResultStore, layout, pack, upload, write_references
 from tabarena.store.r2 import upload_references
@@ -20,7 +20,7 @@ from tests.tabarena.store.helpers import RELEASE, FakeS3, register_toys, release
 
 METHODS = ("ToySystem", "ToyTuned")
 DATASETS = ("toy_binary", "toy_reg")
-SLICE = Subset("slice", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
+SLICE = SplitSet("slice", tasks=lambda spec: spec.name in DATASETS, splits=lambda spec: [(0, 0), (0, 1)])
 
 
 def test_a_dummy_slice_runs_from_the_plan_to_the_leaderboard(tmp_path, monkeypatch):
@@ -33,7 +33,7 @@ def test_a_dummy_slice_runs_from_the_plan_to_the_leaderboard(tmp_path, monkeypat
         certificate = new_certificate(method, (0, 1), modules={}, packages={}, results=gates)
         certificates[method] = (certificate, write_certificate(certificate, context.certificates))
 
-    batch = context.plan(list(METHODS), subset=SLICE)
+    batch = context.plan(list(METHODS), splits=SLICE)
     assert len(batch.items) == 2 * 2 * 2 * 2 and batch.uncertified == {}
     env = RunEnv(out=tmp_path / "items", scratch=tmp_path / "scratch")
     assert {run_item(item, env=env).status for item in batch.items} == {"ok"}
@@ -50,13 +50,13 @@ def test_a_dummy_slice_runs_from_the_plan_to_the_leaderboard(tmp_path, monkeypat
     store = ResultStore(bucket, context.name, cache=tmp_path / "cache")
     for method in METHODS:
         assert store.certificate(method) == certificates[method][0]
-        state = context.state(store, method, subset=SLICE)
+        state = context.state(store, method, splits=SLICE)
         assert (state.state, state.planned, state.missing, state.open) == ("complete", 8, 0, 0)
     assert len(RecordSource(store, "ToyTuned", dataset="toy_reg").rows) == 4
     store.verify(store.record(method="ToyTuned", config=1, dataset="toy_reg", repeat=0, fold=1))
 
     settings = EvaluationSettings(reference=("ToySystem (default)",))
-    evaluation = context.evaluate(store, list(METHODS), subset=SLICE, settings=settings)
+    evaluation = context.evaluate(store, list(METHODS), splits=SLICE, settings=settings)
     assert len(evaluation.entries) == 2 * 5, "the default, tuned@2, tuned@T and the ensembles of the two"
     assert evaluation.entries.headline.all() and not evaluation.results.imputed.any()
     assert evaluation.results.metric_error.notna().all() and len(evaluation.results) == 10 * 4
