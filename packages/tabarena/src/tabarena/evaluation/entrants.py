@@ -11,9 +11,9 @@ locally or behind a closed-source API (the ``closed-source-api`` tag). Local mod
 :data:`ENTRANT_CATEGORIES` holds the independently selectable groups: two for systems (``open`` for
 the systems without an LLM, ``llm`` for those with one) and one for the API axis (``api``), which
 applies to models and systems alike. Every combination is published as its own :class:`EntrantPool`
-under ``entrants_<key>/``. Independent rather than cumulative on purpose: "API models but no
-systems" and "LLM-based systems but not the plain ones" are questions people actually have, and a
-ladder cannot express them.
+under ``entrants_<key>/``. Independent rather than cumulative on purpose: "the hosted APIs but no
+local systems" and "LLM-based systems but not the plain ones" are questions people actually have, and
+a ladder cannot express them.
 
 Every pool also has a twin without the methods that carry a leakage warning
 (:attr:`~tabarena.models._method_metadata.MethodMetadata.leakage_evidence`), under
@@ -48,8 +48,8 @@ class EntrantCategory:
         What the toggle shows.
     tag
         The :class:`~tabarena.models._method_metadata.MethodTag` this category covers, or
-        ``None`` for the systems without an LLM. A method needs every tag it carries selected;
-        a system without ``with-llm`` additionally needs ``None``'s category.
+        ``None`` for the untagged systems (local, without an LLM). A method needs every tag it
+        carries selected; an untagged system needs ``None``'s category.
     note
         One line explaining what selecting it adds.
     """
@@ -60,17 +60,16 @@ class EntrantCategory:
     note: str
 
 
-#: The selectable groups, in toggle order. ``open`` and ``llm`` select systems; ``api`` selects the
-#: closed-source API implementations of models and systems alike. A method needs every category it
-#: belongs to selected, so an API model appears only when `api` is on, and an API system without
-#: an LLM only when both `open` and `api` are on. The key ``open`` predates the API axis and stays
-#: for the published folder layout; it means "systems without an LLM", local or API.
+#: The selectable groups, in toggle order. ``open`` selects the local systems without an LLM, ``llm``
+#: the systems with one, and ``api`` everything behind a closed-source API, models and systems
+#: alike. A method needs every category it belongs to selected, so an API system without an LLM
+#: needs `api` alone, and one with an LLM needs both `llm` and `api`.
 ENTRANT_CATEGORIES: list[EntrantCategory] = [
     EntrantCategory(
         key="open",
         label="📊 Systems",
         tag=None,
-        note="Systems without an LLM, such as AutoGluon.",
+        note="Local systems without an LLM, such as AutoGluon.",
     ),
     EntrantCategory(
         key="llm",
@@ -146,8 +145,8 @@ class EntrantPool:
         return frozenset(c.tag for c in ENTRANT_CATEGORIES if c.key in self.categories and c.tag is not None)
 
     @property
-    def includes_systems_without_llm(self) -> bool:
-        """Whether the systems without an LLM compete (local or API, as the ``api`` category says)."""
+    def includes_untagged_systems(self) -> bool:
+        """Whether the untagged systems (local, without an LLM) compete."""
         return any(c.key in self.categories and c.tag is None for c in ENTRANT_CATEGORIES)
 
     def admits(self, method_class: str, tags: Iterable[str], *, leakage: bool = False) -> bool:
@@ -155,9 +154,8 @@ class EntrantPool:
 
         Every tag a method carries has to be selected, whatever its class, so a method is never
         admitted on the strength of a property the reader excluded: an API model needs ``api``.
-        A system additionally needs a system category: ``llm`` covers it when it carries
-        ``with-llm``, and ``open`` has to be selected otherwise. A local, untagged model always
-        competes. A method with a leakage warning (``leakage``) stays out of a pool that excludes
+        A tagged system needs no more than its tags' categories, so ``api`` alone brings the API
+        systems in; an untagged one needs ``open``. An untagged model always competes. A method with a leakage warning (``leakage``) stays out of a pool that excludes
         them, whatever its class.
         """
         if leakage and self.exclude_leakage:
@@ -167,7 +165,7 @@ class EntrantPool:
             return False
         if method_class != "system":
             return True
-        return MethodTag.WITH_LLM in tags or self.includes_systems_without_llm
+        return bool(tags) or self.includes_untagged_systems
 
     def admits_metadata(self, method_metadata: MethodMetadata) -> bool:
         """:meth:`admits` for a :class:`MethodMetadata` (or a stand-in without the leakage fields)."""

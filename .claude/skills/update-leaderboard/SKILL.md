@@ -231,7 +231,8 @@ cd <lb_code_dir> && git status --short | awk '{print $1}' | sort | uniq -c   # e
 The BeyondArena output has the main board's layout: one `entrants_<pool>/` folder per entrant pool (16, the
 same keys as `data/`), each holding a cell folder `split_*/size_*/features_*/tasks_*/` with its
 `website_leaderboard.csv` for every cell that has a dataset (354 today) and `result_plots/*.png.zip` (the
-pool's four cross-subset overview figures), plus `n_datasets.json` and `pages.sqlite` at the top. Each cell
+pool's four cross-subset overview figures). `entrants_<pool>/imputation_no/` repeats both, computed without the
+methods that have an imputed result in the cell. `n_datasets.json` and `pages.sqlite` sit at the top. Each cell
 has six pages in the pack (the table and five explorers); only the all-`all` cell adds
 `per_dataset_explorer.html`.
 

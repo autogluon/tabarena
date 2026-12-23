@@ -184,6 +184,23 @@ def test_family_legend_names_the_best_member_or_all_members(leaderboards, legend
     assert expected in labels, labels
 
 
+def test_family_legend_skips_a_member_that_is_only_on_the_easy_subsets(leaderboards):
+    from matplotlib.text import Text
+
+    from tabarena.plot import subset_results as sr
+
+    # XGBoost has the higher average, but a value on one of the three subsets only.
+    lbs = dict(leaderboards)
+    xgb = lbs["tiny"][lbs["tiny"]["method"] == "RandomForest (default)"].assign(method="XGBoost (default)", elo=1900.0)
+    lbs["tiny"] = pd.concat([lbs["tiny"], xgb])
+    order = list(lbs)
+    fig = sr._per_family_figure(
+        sr._prepare_frame(lbs, order), order, sr.METRIC_SPECS["elo"], sr.DEFAULT_FAMILY_GROUPS, []
+    )
+    labels = [t.get_text() for t in fig.findobj(Text)]
+    assert "(CatBoost, ...)" in labels, labels
+
+
 def test_figsize_sets_the_figure_size_and_keeps_the_dataset_counts_under_the_axis(leaderboards):
     from tabarena.plot import subset_results as sr
 

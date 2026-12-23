@@ -163,11 +163,11 @@ Each config becomes one benchmarked variant. Prefer a small set of meaningful pr
 | tag | when | effect |
 |---|---|---|
 | `with-llm` | an LLM is involved anywhere, agents included | competes only where the `llm` category ("🤖 Systems with LLMs") is selected |
-| `closed-source-api` | runs behind a remote API we cannot inspect | also needs the `api` category ("🔒 Closed-source APIs") selected |
+| `closed-source-api` | runs behind a remote API we cannot inspect | needs the `api` category ("🔒 Closed-source APIs") selected |
 
-The API category is an axis of its own and covers API models too: selecting `api` alone adds the API models and no system, and an API system needs its system category as well. A system without `with-llm` needs `open` ("📊 Systems"), one with it needs `llm`, and each tag it carries needs its category, so it never appears on the strength of a property the reader excluded. The folder key `open` predates the API axis and means "systems without an LLM".
+The API category is an axis of its own and covers API models too: selecting `api` alone adds the API models and the API systems, and no local system. An untagged system needs `open` ("📊 Systems"), and a tagged one needs the category of each tag it carries (`llm` for `with-llm`), so it never appears on the strength of a property the reader excluded.
 
-No tags means local and LLM-free, which is the common case (AutoGluon, LightAutoML, FLAML, TabFM+) and puts the system in the `open` category. The two tags are independent: an open-source agent is `("with-llm",)` (pool `llm`), and a hosted non-LLM pipeline is `("closed-source-api",)` (pool `open_api`). Each combination of categories is published as its own pool, so a new category doubles the artifact count.
+No tags means local and LLM-free, which is the common case (AutoGluon, LightAutoML, FLAML, TabFM+) and puts the system in the `open` category. The two tags are independent: an open-source agent is `("with-llm",)` (pool `llm`), and a hosted non-LLM pipeline is `("closed-source-api",)` (pool `api`). Each combination of categories is published as its own pool, so a new category doubles the artifact count.
 
 If the system needs a property neither tag covers, do not invent one inline. Add it to `MethodTag` in `models/_method_metadata.py`, give it presentation in `website_format.TAG_SPECS`, and decide which pools admit it in `evaluation/entrants.py`. All three or none, otherwise it will not render.
 
