@@ -25,8 +25,8 @@ rows, the other models with the config's validation.
 
 from __future__ import annotations
 
-from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.arena.dataset_subsets import DATASET_SUBSETS
+from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Question, Run
 from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
@@ -46,7 +46,13 @@ FIRST_RUN = (
     Entrant("TabPFN-3.5-Fast@2026-12-17", version="1", validation=None),
     Entrant("Seldon-Mini@2026-12-17", version="1", validation=None),
     Entrant("LightPFN-2@2026-12-17", version="1", validation=None),
-    Entrant("KNN@2026-12-17", version="1", validation=None),
+    Entrant(
+        "KNN@2026-12-17",
+        version="2",
+        validation=None,
+        note="Version 2 fits KNN again on all rows after a holdout. Its results of version 1 hold on every task that "
+        "runs without one, so all but those with a decision threshold.",
+    ),
     # the config's validation
     Entrant("XGBoost@2026-12-18", version="3"),
     Entrant("Linear@2026-12-18", version="3"),
@@ -70,7 +76,6 @@ ENTRANTS = (
             version,
             parent=parent,
             pipeline=CALIBRATED,
-            scope="calibration",
             note=CALIBRATED_NOTE,
         )
         for method, version, parent in (
@@ -94,7 +99,6 @@ ENTRANTS = (
         validation=Holdout(fraction=0.2),
         parent="Causilo-1.5@2026-12-17",
         pipeline=CALIBRATED,
-        scope="calibration",
         note="A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold.",
     ),
     # TabM with the search space of the agentic modules: a line of its own, because its default config is another
@@ -112,7 +116,6 @@ ENTRANTS = (
         validation=None,
         parent="Causilo-1.5@2026-12-17",
         pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
-        scope="text",
         note=(
             "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of "
             "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
@@ -126,7 +129,6 @@ ENTRANTS = (
         validation=None,
         parent="TabPFN-3.5@2026-12-17",
         pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())},
-        scope="grouped-per-sample",
         note=(
             "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of "
             "the group's name, so it says which rows belong together and nothing a name says, and a group the fit "
@@ -202,7 +204,7 @@ RUNS = (
             "methods that validate?"
         ),
         entrants=tuple(
-            entrant.id for entrant in ENTRANTS if entrant.scope == "calibration" and entrant.method != "Causilo-1.5"
+            entrant.id for entrant in ENTRANTS if entrant.pipeline is CALIBRATED and entrant.method != "Causilo-1.5"
         ),
         answer=Answer(
             "2026-12-21",
@@ -261,7 +263,7 @@ RUNS = (
             "Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the "
             "test error against TF-IDF as the text step?"
         ),
-        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
+        entrants=("Causilo-1.5@2026-12-21b",),
     ),
     Run(
         "decision-holdout",
@@ -271,7 +273,7 @@ RUNS = (
             "error, when they hold out a fifth of their rows for it and then fit again on all rows?"
         ),
         entrants=WITHOUT_VALIDATION,
-        scope="threshold",
+        subset="can-threshold",
         answer=Answer(
             "2026-12-22",
             "The holdout gives every model without validation a threshold that lowers its test error, so it stays "
@@ -290,7 +292,7 @@ RUNS = (
                 "these results in place of the full run's: TabPFN-3.5 +5.5, Causilo +4.7, Seldon-Mini and "
                 "LightPFN-2 +3.7, Causilo-1.5 +3.0, Kumo-Tabular-Small +2.9, TabPFN-3.5-Fast +2.7, Kumo-Tabular "
                 "+1.7, Kumo-Tabular-Medium +1.5, Seldon and LimiX-2-1016 +1.3, KNN -1.0, all within the intervals. "
-                "On the six datasets of the subset metric-decision (Decisions at a threshold, below the official "
+                "On the six datasets of the subset metric-decision (the score depends on a cut-off, below the official "
                 "count): TabPFN-3.5 +145, Causilo +138, LightPFN-2 +110, Seldon-Mini +105, Causilo-1.5 +84, "
                 "Kumo-Tabular-Small +83, TabPFN-3.5-Fast +75, Kumo-Tabular +40, Kumo-Tabular-Medium +36, Seldon +32, "
                 "LimiX-2-1016 +31, KNN -1.5."
@@ -334,5 +336,53 @@ DECISIONS = (
     ),
 )
 
-LEDGER = Ledger(ENTRANTS, RUNS, DECISIONS, SCOPES)
+QUESTIONS = (
+    Question(
+        "tile-round-one",
+        "Which models gain from TILE in place of TF-IDF on the text datasets?",
+        holds=(
+            "TF-IDF for every model on the leaderboard. The pilot with Causilo-1.5 has the higher Elo on the text "
+            "datasets at about four times the cost per split there (the run text-tile)."
+        ),
+        state="next",
+    ),
+    Question(
+        "twenty-configs",
+        "What do 20 configs add over the default config, and does one model lead because it was tuned?",
+        holds="Every model is on the leaderboard with its default config; a tuned model runs 20 configs.",
+        state="next",
+    ),
+    Question(
+        "more-than-twenty-configs",
+        "Would more than 20 configs change the order of the models?",
+        holds="A tuned model runs 20 configs.",
+        state="parked",
+        reopen="The result of twenty-configs, if the gain has not levelled off by then.",
+    ),
+    Question(
+        "threshold-by-cross-validation",
+        "Do inner folds in place of the holdout fit a better threshold for the models without validation?",
+        holds="They hold out a fifth of their rows on such a task and then fit again on all rows.",
+        state="parked",
+        reopen="Ten datasets on which a threshold can change the error.",
+        datasets=("can-threshold", 10),
+    ),
+    Question(
+        "temporal-inner-gap",
+        "Should the inner folds of temporal tasks leave the gap the test window has?",
+        holds="A validation block sits next to its fit rows in time, as in BeyondArena.",
+        state="parked",
+        reopen="A sign that a chosen config or a stopping point is worse on the tasks with a gap.",
+    ),
+    Question(
+        "rare-class-rows",
+        "Should the rows of a class with fewer than two rows be fitted on instead of left out?",
+        holds="They are in no fit and no validation. No split of the release drops a row.",
+        state="parked",
+        reopen="The first split that drops a row (`rows_dropped` of its record).",
+    ),
+)
+"""What the protocol leaves open. An answered question is its run, so it leaves this list."""
+
+LEDGER = Ledger(ENTRANTS, RUNS, DECISIONS, QUESTIONS, DATASET_SUBSETS)
 """The ledger of TabArena-v0.2."""

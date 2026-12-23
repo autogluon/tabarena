@@ -13,7 +13,8 @@ As of 2026-12-23. When a row changes, change its date with it.
 | Dependence on other test rows | Settled | A gate (R-ACCESS-4) |
 | Updating models with a better step | Settled | [updates.md](updates.md) |
 | Subsets and scopes | Settled | One catalog; a scope follows from the step (R-ARENA-17, R-ARENA-20) |
-| Training-data flag and leak checks | Decided | The flag has to be collected for the pretrained models on the board; the memory test for encoders is planned (R-ACCESS-9) |
+| Training-data flag | Settled | Stated for every pretrained model on the board and for TILE; `arena/REPORT.md` lists them (R-ARENA-26) |
+| Leak checks | Built, not run | The `contamination` tier has no result for a model on the board, and no text encoder has had the memory test (R-ACCESS-8, R-ACCESS-9) |
 | Line view on the website | Open | The table exists (`ledger line`), and no page shows it |
 | Scope of a changed fallback step | Open | Such an entrant runs on every dataset |
 | Final dataset release | Later | The config names a development release |

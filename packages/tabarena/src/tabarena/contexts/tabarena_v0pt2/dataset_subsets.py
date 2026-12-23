@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
     from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
     from tabarena.contexts.tabarena_v0pt2.evaluation import Evaluation
+    from tabarena.pipeline.elements.features import FeatureStep
 
 DATASET_FACTS = Path(__file__).parent / "arena" / "dataset_facts.json"
 """The facts of the datasets of the arena's release (:func:`write_facts`)."""
@@ -71,11 +72,21 @@ DECLARED = (
 """The facts taken as they are from the release's datasets table."""
 KINDS = ("numeric", "categorical", "datetime", "text", "smiles", "spectrum")
 """The feature kinds of a release; a dataset has ``n_<kind>`` columns of each."""
-DERIVED = (*(f"n_{kind}" for kind in KINDS), "width", "minority", "group_labels", "has_gap", "reach_days")
+DERIVED = (
+    *(f"n_{kind}" for kind in KINDS),
+    "width",
+    "minority",
+    "group_labels",
+    "has_gap",
+    "reach_days",
+    "can_calibrate",
+    "can_threshold",
+)
 """The facts computed from what the release declares: the columns of each kind, ``width`` (the columns the feature
 steps of the config hand a model), ``minority`` (the rarest class's share of the rows), ``group_labels`` (whether a
 grouped task has one label per group or per row), ``has_gap`` and ``reach_days`` (the gap plus the test window of a
-temporal task in days; missing when its rows are ordered without a calendar)."""
+temporal task in days; missing when its rows are ordered without a calendar), and whether a temperature
+(``can_calibrate``) or a decision threshold (``can_threshold``) can change the error under the task's metric."""
 MEASURED = (
     "n_columns",
     "n_two_valued",
@@ -111,6 +122,8 @@ class DatasetSubset:
             missing fact keeps a dataset out.
         about: The rule in words, with its threshold.
         group: A heading inside the section, for subsets that split one quantity (``Train rows``).
+        board: Whether the subset gets a leaderboard of its own. A subset that only says which tasks a pipeline
+            step can change has none.
     """
 
     key: str
@@ -119,6 +132,7 @@ class DatasetSubset:
     rule: Callable[[pd.DataFrame], pd.Series]
     about: str = ""
     group: str = ""
+    board: bool = True
 
     def keeps(self, facts: pd.DataFrame) -> pd.Series:
         """Whether each dataset of ``facts`` is in the subset."""
@@ -131,6 +145,14 @@ class DatasetSubset:
     def members(self, facts: pd.DataFrame) -> list[str]:
         """The names of the datasets in the subset, sorted."""
         return sorted(facts.index[self.keeps(facts)])
+
+    def holds(self, spec: TaskSpec) -> bool:
+        """Whether a task is in the subset, from its spec alone (:func:`spec_facts`), so for a task of any release.
+
+        Raises:
+            SubsetError: The rule reads a fact that only the release's table or the rows of the task show.
+        """
+        return bool(self.keeps(pd.DataFrame([spec_facts(spec)], index=[spec.name])).iloc[0])
 
 
 def cross(first: DatasetSubset, second: DatasetSubset, *, key: str, section: str = "Size limits") -> DatasetSubset:
@@ -179,7 +201,7 @@ class SubsetCatalog:
 
     def table(self, facts: pd.DataFrame) -> pd.DataFrame:
         """One row per subset: ``key``, ``section``, ``group``, ``label``, ``about``, ``datasets`` (how many of
-        ``facts`` it keeps) and ``official``.
+        ``facts`` it keeps) and ``official`` (whether it has a leaderboard of its own).
         """
         rows = [
             {
@@ -189,18 +211,41 @@ class SubsetCatalog:
                 "label": subset.label,
                 "about": subset.about,
                 "datasets": int(subset.keeps(facts).sum()),
+                "board": subset.board,
             }
             for subset in self.subsets
         ]
-        table = pd.DataFrame(rows, columns=["key", "section", "group", "label", "about", "datasets"])
-        return table.assign(official=table.datasets >= self.official_at)
+        table = pd.DataFrame(rows, columns=["key", "section", "group", "label", "about", "datasets", "board"])
+        return table.assign(official=table.board & (table.datasets >= self.official_at)).drop(columns="board")
 
     def official(self, facts: pd.DataFrame) -> list[DatasetSubset]:
-        """The subsets with at least :attr:`official_at` datasets."""
-        return [subset for subset in self.subsets if subset.keeps(facts).sum() >= self.official_at]
+        """The subsets with a leaderboard of their own: those with at least :attr:`official_at` datasets, without
+        the ones that only say which tasks a step can change (:attr:`DatasetSubset.board`).
+        """
+        return [subset for subset in self.subsets if subset.board and subset.keeps(facts).sum() >= self.official_at]
 
 
 # --- facts -------------------------------------------------------------------------------------------------------
+
+
+def spec_facts(spec: TaskSpec) -> dict[str, Any]:
+    """The facts of a task that its spec shows, without the release's table and without its rows."""
+    from tabarena.pipeline import Temperature, threshold_can_change
+    from tabarena.pipeline.post import may_be_tried
+
+    info, roles = spec.info, spec.info.column_roles
+    kinds = [kind for _, kind in info.feature_kinds or ()]
+    return {
+        "problem_type": info.problem_type,
+        "metric": info.metric.name,
+        "split_kind": info.outer.kind,
+        "grouping_context": info.grouping_context,
+        **{f"n_{kind}": kinds.count(kind) for kind in KINDS},
+        "group_labels": roles.group_labels,
+        "has_gap": info.outer.kind == "temporal" and (roles.gap or 0) > 0,
+        "can_calibrate": may_be_tried(Temperature(), info),
+        "can_threshold": threshold_can_change(info),
+    }
 
 
 def measure(spec: TaskSpec, frame: pd.DataFrame) -> dict[str, Any]:
@@ -294,19 +339,17 @@ def build_facts(context: TabArenaV0pt2Context, measured: Mapping[str, Mapping[st
     for name in table.index:
         info, found = specs[name].info, dict(measured[name])
         roles, outer = info.column_roles, info.outer
-        kinds = [kind for _, kind in info.feature_kinds]
-        unknown = sorted(set(kinds) - set(KINDS))
+        unknown = sorted({kind for _, kind in info.feature_kinds} - set(KINDS))
         if unknown:
             raise SubsetError(f"{name} has columns of the kinds {unknown}, which the facts do not count: add them.")
-        row = {fact: table.loc[name, fact] for fact in DECLARED}
-        row.update({f"n_{kind}": kinds.count(kind) for kind in KINDS})
+        shown = spec_facts(specs[name])
+        row = {fact: table.loc[name, fact] for fact in DECLARED} | {
+            fact: shown[fact] for fact in DERIVED if fact in shown
+        }
         row["width"] = int(steps.width(info))
         row["minority"] = table.loc[name, "min_class_count"] / table.loc[name, "n_rows"]
-        row["group_labels"] = roles.group_labels
-        temporal = outer.kind == "temporal"
-        row["has_gap"] = temporal and (roles.gap or 0) > 0
         row["reach_days"] = float("nan")
-        if temporal:
+        if outer.kind == "temporal":
             step = found.get("time_step_days")
             gap = _in_days(roles.gap, roles.gap_unit, roles.time_unit, step)
             window = _in_days(outer.horizon, outer.horizon_unit, roles.time_unit, step)
@@ -319,7 +362,7 @@ def build_facts(context: TabArenaV0pt2Context, measured: Mapping[str, Mapping[st
 def _typed(facts: pd.DataFrame) -> pd.DataFrame:
     """The facts with a number, a boolean or a text in every column, whatever wrote them."""
     text = ("problem_type", "metric", "prediction_unit", "split_kind", "grouping_context", "domain", "group_labels")
-    flags = ("has_sample_weight", "has_unit", "has_gap")
+    flags = ("has_sample_weight", "has_unit", "has_gap", "can_calibrate", "can_threshold")
     for column in facts:
         if column in flags:
             facts[column] = facts[column].fillna(False).astype(bool)
@@ -459,6 +502,21 @@ def differences(built: pd.DataFrame, held: pd.DataFrame) -> list[str]:
     return lines
 
 
+def acting_outside(context: TabArenaV0pt2Context, steps: Sequence[FeatureStep]) -> list[str]:
+    """The tasks of the context's release a feature step reads or writes a column of although they are outside the
+    subset it states (``acts_on``), as lines to print. An entrant that changes the step runs on that subset alone.
+    """
+    catalog, lines = context.config.dataset_subsets, []
+    for step in steps:
+        if step.acts_on is None:
+            continue
+        subset = catalog[step.acts_on]
+        for name, spec in context.specs().items():
+            if (step.consumes(spec.info) or step.adds(spec.info)) and not subset.holds(spec):
+                lines.append(f"{name}: {type(step).__name__} acts on it, and it is outside {subset.key}")
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     """List the dataset subsets of the arena, or write and check the facts they read."""
     from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
@@ -483,7 +541,11 @@ def main(argv: list[str] | None = None) -> int:
             measured = {name: measured.get(name, {}) for name in context.specs()}
         built = build_facts(context, measured)
         if args.check:
+            from tabarena.pipeline import GroupKey, TileText
+
             found = differences(built, dataset_facts(args.path, release=context.release))
+            steps = [step for _, step in context.config.features.steps]
+            found += acting_outside(context, [*steps, TileText(), GroupKey()])
             print("\n".join(found) or f"{args.path} holds the facts of {context.release}.")
             return 1 if found else 0
         print(
@@ -495,10 +557,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     table = catalog.table(facts)
     print(table[["key", "section", "label", "datasets", "official"]].to_string(index=False))
-    short = table[~table.official]
+    steps_only = {subset.key for subset in catalog if not subset.board}
+    short = table[~table.official & ~table.key.isin(steps_only)]
     print(
         f"{len(table)} subsets on the {len(facts)} datasets of {facts.attrs['release']}: {int(table.official.sum())} "
-        f"with {catalog.official_at} or more datasets, {len(short)} that need data ({', '.join(short.key)})."
+        f"with {catalog.official_at} or more datasets, {len(short)} that need data ({', '.join(short.key)}), "
+        f"{len(steps_only)} that only say what a step can change ({', '.join(sorted(steps_only))})."
     )
     return 0
 

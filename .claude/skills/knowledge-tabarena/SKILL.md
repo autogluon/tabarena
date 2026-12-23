@@ -40,7 +40,8 @@ an index of the rules.
 
 1. Integrate it with the add-model or the add-system skill, and freeze its settings
    (`python -P -m tabarena.method.history freeze <Method> --note "..."`).
-2. State `trained_on_real_data` with its source for a pretrained model (R-ARENA-26).
+2. State `training_data` in the `info.py` of a pretrained model: trained on real data or not, with the source
+   (R-ARENA-26).
 3. Ask the submitter or the maintainer for a pick on every step with several accepted options (R-ARENA-24). Propose
    one per step: say whether either option could reach the Pareto front, and what each costs. A proposed new step
    takes the third procedure.

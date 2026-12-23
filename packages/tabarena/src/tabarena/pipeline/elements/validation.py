@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 TINY_MAX_INSTANCES = 500
 """At or below this many rows (groups, when labels are per group) a task gets 5 folds and 5 repeats."""
+TINY_REPEATS = 5
+"""The repeats of the folds of such a task."""
 
 SplitKind = Literal["kfold", "blocked", "forward", "holdout", "model_oof"]
 
@@ -327,7 +329,7 @@ def tiny_rule(train: TrainData, folds: int) -> tuple[int, int]:
     """
     per_group = train.groups is not None and train.info.column_roles.group_labels == "per_group"
     instances = train.groups.nunique(dropna=False) if per_group else len(train.y)
-    return (5, 5) if instances <= TINY_MAX_INSTANCES else (folds, 1)
+    return (5, TINY_REPEATS) if instances <= TINY_MAX_INSTANCES else (folds, 1)
 
 
 def rare_class_rows(train: TrainData, *, min_rows: int = 2) -> np.ndarray:

@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
     from tabarena.models._method_metadata import MethodMetadata
     from tabarena.utils.config_utils import SystemConfigGenerator
+    from tabarena.utils.training_data import TrainingData
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,10 @@ class SystemInfo:
     prefetch_weights
         Optional zero-arg callable that ensures any (foundation) weights the system needs
         are present locally. `None` (the default) means there is nothing to prefetch.
+    training_data
+        What the pretrained weights were trained on (:class:`tabarena.utils.training_data.TrainingData`):
+        whether any real data, and where the authors say so. Weights (``prefetch_weights`` is set) without a
+        statement count as trained on real data. ``None`` for a system without pretrained weights.
     """
 
     system_cls: type[ExternalSystemModel]
@@ -49,6 +54,7 @@ class SystemInfo:
     method_metadata: MethodMetadata
     pip_extra: tuple[str, ...] = field(default_factory=tuple)
     prefetch_weights: Callable[[], None] | None = None
+    training_data: TrainingData | None = None
 
     def __post_init__(self) -> None:
         if self.method_metadata.method_class != MethodClass.SYSTEM:

@@ -647,7 +647,7 @@ This mirrors the **`upload-method`** skill's registration step — use that skil
 TabArena-v0.2 has no `methods.py`: a model joins through the ledger, and the path is in the `knowledge-tabarena`
 skill, section "Add a model or a system". Three things are settled while the model is added:
 
-- State `trained_on_real_data` for a pretrained model, with the authors' source. Without one the answer is yes (R-ARENA-26).
+- State `training_data` in `info.py` for a pretrained model: trained on real data or not, with the authors' source. Without one the answer is yes (R-ARENA-26).
 - Ask the submitter, or the maintainer for a model we add, for a pick on every pipeline step with several accepted
   options: text encoder, inner validation, threshold, temperature, ensemble (R-ARENA-24). There is no default to
   fall back on silently. Propose one per step, with what it costs and whether it could reach the Pareto front.

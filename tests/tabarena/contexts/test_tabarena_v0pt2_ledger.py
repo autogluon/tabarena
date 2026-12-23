@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import (
@@ -16,6 +17,7 @@ from tabarena.contexts.tabarena_v0pt2 import (
     Method,
     TabArenaV0pt2Alpha,
 )
+from tabarena.contexts.tabarena_v0pt2.arena.dataset_subsets import DATASET_SUBSETS
 from tabarena.contexts.tabarena_v0pt2.arena.ledger import CORE_ROSTER, LEDGER
 from tabarena.contexts.tabarena_v0pt2.ledger import (
     Answer,
@@ -23,10 +25,11 @@ from tabarena.contexts.tabarena_v0pt2.ledger import (
     Entrant,
     Ledger,
     LedgerError,
+    Question,
     Run,
 )
 from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
+from tabarena.contexts.tabarena_v0pt2.ledger.model import PICKS_SINCE
 from tabarena.contexts.tabarena_v0pt2.ledger.report import (
     ROSTER_PAGE,
     entrant_status,
@@ -35,7 +38,8 @@ from tabarena.contexts.tabarena_v0pt2.ledger.report import (
     roster_page,
     run_status,
 )
-from tabarena.pipeline import DefaultValidation, NoValidation
+from tabarena.contexts.tabarena_v0pt2.run_config import PICKS
+from tabarena.pipeline import DEFAULT_FEATURES, DefaultValidation, NoValidation, TileText
 from tabarena.store import ResultStore, write_references
 from tests.tabarena.store.conftest import host
 from tests.tabarena.store.helpers import ARENA, RELEASE, register_toys, release, run
@@ -57,13 +61,13 @@ def _decision(day: str, action: str | tuple[str, ...], *entrants: str, **more) -
     return Decision(day, action, entrants, evidence="a comparison", **more)
 
 
-ODD = (Scope("odd", "the odd tasks", lambda spec: True),)
+TILE = {"features": DEFAULT_FEATURES.swap("text", TileText())}
 
 
 def _scoped(*runs: Run) -> Ledger:
-    """The entrants with ``A2`` on a scope."""
-    entrants = (ENTRANTS[0], ENTRANTS[1], Entrant(A2, version="1", parent=A, scope="odd"), ENTRANTS[3])
-    return Ledger(entrants, runs, scopes=ODD)
+    """The entrants with ``A2`` on the text datasets, as its pipeline has another text step."""
+    entrants = (ENTRANTS[0], ENTRANTS[1], Entrant(A2, version="1", parent=A, pipeline=TILE), ENTRANTS[3])
+    return Ledger(entrants, runs, subsets=DATASET_SUBSETS)
 
 
 # ------------------------------------------------------------------------------------------------- the entries
@@ -170,17 +174,14 @@ def test_a_ledger_refuses_entries_that_do_not_fit_together():
         (lambda: _ledger(_decision("2026-01-01", "admit", A, run="none")), "names no run of the ledger"),
         (lambda: _ledger(_decision("2026-01-01", "retire", A)), "which is not admitted"),
         (lambda: _ledger(_decision("2026-01-01", "configs", A, configs=20)), "which is not admitted"),
-        (lambda: Ledger((Entrant(A, "1"), Entrant(A2, "1", parent=A, scope="text"))), "is no scope of the ledger"),
-        (lambda: Ledger((Entrant(A, "1", scope="odd"),), scopes=ODD), "needs a parent of its own method"),
-        (lambda: Ledger((Entrant(A, "1"), Entrant(C, "1", parent=A, scope="odd")), scopes=ODD), "of its own method"),
         (lambda: _scoped(Run("r", "study", "Why?", (A2, C))), "differ in their scope"),
         (lambda: _ledger(runs=(Run("r", "study", "Why?", (A2, B)),)), "stores its results in one place"),
         (
             lambda: _ledger(runs=(Run("r", "model", "Why?", (A2,)), Run("s", "model", "Why?", (A2,)))),
             "one run holds it",
         ),
-        (lambda: _ledger(runs=(Run("r", "study", "Why?", (A, B), scope="odd"),)), "is no scope of the ledger"),
-        (lambda: _scoped(Run("r", "model", "Why?", (A2,), scope="odd")), "have a scope of their own"),
+        (lambda: _ledger(runs=(Run("r", "study", "Why?", (A, B), subset="odd"),)), "is on is not in the catalog"),
+        (lambda: _scoped(Run("r", "model", "Why?", (A2,), subset="can-threshold")), "a scope of their own"),
         (lambda: _ledger(_decision("2026-01-01", "post-hoc", A, post_hoc={"decision": None})), "is not admitted"),
     ):
         with pytest.raises(LedgerError, match=match):
@@ -210,11 +211,9 @@ def test_a_later_entrant_of_a_method_is_stored_under_the_name_of_its_run():
     assert [ledger.apart(found) for found in (A, B, A2, C)] == [False, False, True, False]
     assert [ledger.study_of(found) for found in (A, A2, C)] == ["", "more-trees", ""]
     assert Ledger(ENTRANTS).study_of(A2) is None, "no run holds it yet"
-    assert ledger.scope("odd").about == "the odd tasks" and ledger.entrant(A2).scope == "odd"
-    with pytest.raises(KeyError, match="has no scope"):
-        ledger.scope("even")
-    more = ledger.extended(scopes=(Scope("even", "the even tasks", lambda spec: False),))
-    assert [scope.name for scope in more.scopes] == ["odd", "even"]
+    assert ledger.scope_of(A2) == ("modality-text",) and ledger.subset("modality-text").label == "Free-text columns"
+    with pytest.raises(KeyError, match="has no dataset subset 'even'"):
+        ledger.subset("even")
 
 
 def test_an_entrant_states_the_other_pipeline_elements_it_replaces():
@@ -449,7 +448,7 @@ def test_the_roster_page_is_what_the_ledger_and_the_histories_give():
     assert (
         "| RandomForest@2026-12-18 | 3 (2026-12-18) | model | CPU | 5 folds | Temperature on read, Threshold on" in page
     )
-    assert "| decision-holdout | study | core, threshold scope | 1 |" in page
+    assert "| decision-holdout | study | core, on can-threshold | 1 |" in page
     assert "| tuning-20-configs | model | lite | 20 |" in page and "the 22 of the core roster" in page
     assert "| Run | Kind | Splits | Configs | Entrants | Results under | Question | Answer | Decisions |" in page
     assert "| open |" in page, "a run without an answer is open"
@@ -470,54 +469,197 @@ def test_the_commands_write_and_check_the_roster_page_and_print_a_plan(tmp_path,
     assert main(["plan", "other"]) == 2 and "has no run 'other'" in capsys.readouterr().err
 
 
-def test_the_scopes_of_the_arena_are_rules_over_a_task():
-    def task(
-        problem="binary",
-        kinds=(),
-        time=None,
-        group=(),
-        metric="roc_auc",
-        prediction="proba",
-        unit="row",
-        labels="per_sample",
-    ):
-        roles = SimpleNamespace(time=time, group=group, group_labels=labels if group else None)
-        from data_foundry.schema import MetricSpec
+def _task(
+    problem="binary",
+    kinds=(),
+    time=None,
+    group=(),
+    metric="roc_auc",
+    prediction="proba",
+    unit="row",
+    labels="per_sample",
+):
+    from data_foundry.schema import MetricSpec
 
-        better = metric == "roc_auc"
-        scored = MetricSpec(
-            name=metric, kind="standard", prediction=prediction, greater_is_better=better, origin="fallback"
-        )
-        info = SimpleNamespace(problem_type=problem, feature_kinds=kinds, column_roles=roles, metric=scored)
-        return SimpleNamespace(info=info, scoring=SimpleNamespace(prediction_unit=unit))
+    roles = SimpleNamespace(time=time, group=group, group_labels=labels if group else None, gap=None)
+    better = metric == "roc_auc"
+    scored = MetricSpec(
+        name=metric, kind="standard", prediction=prediction, greater_is_better=better, origin="fallback"
+    )
+    outer = SimpleNamespace(kind="temporal" if time else "grouped" if group else "iid")
+    info = SimpleNamespace(
+        problem_type=problem,
+        feature_kinds=kinds,
+        column_roles=roles,
+        metric=scored,
+        outer=outer,
+        grouping_context=None,
+        classes=("a", "b", "c") if problem == "multiclass" else ("a", "b"),
+        columns=lambda kind: [name for name, held in kinds or () if held == kind],
+    )
+    return SimpleNamespace(name="task", info=info, scoring=SimpleNamespace(prediction_unit=unit))
 
-    def scopes_of(spec) -> set[str]:
-        return {scope.name for scope in LEDGER.scopes if scope.on(spec)}
 
-    assert scopes_of(task()) == {"classification"}
-    regression = task("regression", (("a", "numeric"), ("note", "text")), metric="rmse", prediction="value")
-    assert scopes_of(regression) == {"regression", "text"}
-    kinds = (("s", "smiles"), ("d", "datetime"))
-    assert scopes_of(task("multiclass", kinds, time="d", group=("g",), metric="log_loss")) == {
-        "classification",
-        "smiles",
-        "datetime",
-        "temporal",
-        "grouped",
-        "grouped-per-sample",
-        "calibration",
+def test_the_subsets_the_steps_act_on_are_read_from_a_task_alone():
+    from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Temperature, Threshold, TileText
+    from tabarena.pipeline.element import acts_on
+
+    steps = [step for _, step in DEFAULT_FEATURES.steps] + [GroupKey(), TileText(), Temperature(), Threshold()]
+    keys = {acts_on(step) for step in steps} - {None}
+    assert keys == {
+        "modality-text",
+        "features-datetime",
+        "modality-molecules",
+        "modality-spectra",
+        "grouped-label-per-row",
+        "can-calibrate",
+        "can-threshold",
+    }
+
+    def held_by(spec) -> set[str]:
+        return {key for key in keys if LEDGER.holds((key,), spec)}
+
+    assert held_by(_task()) == set(), "ROC AUC over every row reads the order alone"
+    assert held_by(_task("regression", (("a", "numeric"), ("note", "text")), metric="rmse", prediction="value")) == {
+        "modality-text"
+    }
+    assert held_by(_task("multiclass", (("s", "smiles"), ("d", "datetime")), group=("g",), metric="log_loss")) == {
+        "modality-molecules",
+        "features-datetime",
+        "grouped-label-per-row",
+        "can-calibrate",
     }
     # a group key is for rows with labels of their own: where a group has one label, the group is predicted
-    assert "grouped-per-sample" not in scopes_of(task(group=("g",), labels="per_group"))
-    assert "grouped" in scopes_of(task(group=("g",), labels="per_group"))
+    assert held_by(_task(group=("g",), labels="per_group")) == set()
     # a temperature or a threshold can move the error: probabilities read as values, or labels
-    assert "calibration" in scopes_of(task(metric="log_loss"))
-    assert scopes_of(task(metric="cost_matrix", prediction="label")) >= {"calibration", "threshold"}
-    assert "calibration" not in scopes_of(task()), "ROC AUC over every row reads the order alone"
-    assert "calibration" not in scopes_of(task(unit="group")), "so does ROC AUC over groups, as the temperature"
-    assert "calibration" not in scopes_of(task(metric="precision_at_k")), "a top-k share reads the order alone"
-    assert "threshold" not in scopes_of(task(metric="log_loss")) | scopes_of(task("multiclass", prediction="label"))
-    assert scopes_of(task(kinds=None)) == {"classification"}, "a task that states no feature kinds"
+    assert held_by(_task(metric="log_loss")) == {"can-calibrate"}
+    assert "can-threshold" in held_by(_task(metric="cost_matrix", prediction="label"))
+    assert held_by(_task(unit="group")) == set() and held_by(_task(metric="precision_at_k")) == set()
+    assert "can-threshold" not in held_by(_task("multiclass", metric="cost_matrix", prediction="label"))
+    assert held_by(_task(kinds=None)) == set(), "a task that states no feature kinds"
+
+
+def test_a_feature_step_touches_no_column_outside_the_subset_it_acts_on():
+    from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, TileText
+    from tabarena.pipeline.element import acts_on
+
+    kinds = ("numeric", "categorical", "datetime", "text", "smiles", "spectrum")
+    tasks = [_task(kinds=((kind, kind),)) for kind in kinds]
+    tasks += [_task(kinds=(("n", "numeric"),), group=("g",), labels=labels) for labels in ("per_sample", "per_group")]
+    steps = [step for _, step in DEFAULT_FEATURES.steps] + [GroupKey(), TileText()]
+    for step in (step for step in steps if acts_on(step) is not None):
+        touched = [bool(step.consumes(task.info) or step.adds(task.info)) for task in tasks]
+        assert touched == [LEDGER.holds((acts_on(step),), task) for task in tasks], step
+
+
+def test_the_scope_of_an_entrant_follows_from_the_steps_it_replaces():
+    from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Holdout, KFold, Temperature, TileText, Types
+
+    def scope(parent=None, **changes):
+        first = Entrant(A, version="1", **(parent or {}))
+        stated = {"version": "1", "parent": A, "validation": first.validation} | changes
+        return Ledger((first, Entrant(A2, **stated)), subsets=DATASET_SUBSETS).scope_of(A2)
+
+    tile = {"features": DEFAULT_FEATURES.swap("text", TileText())}
+    keyed = {"features": DEFAULT_FEATURES.plus("group_key", GroupKey())}
+    both = {"features": DEFAULT_FEATURES.swap("text", TileText()).plus("group_key", GroupKey())}
+    assert scope(pipeline=tile) == ("modality-text",) and scope(pipeline=keyed) == ("grouped-label-per-row",)
+    assert scope(pipeline=both) == ("grouped-label-per-row", "modality-text")
+    assert scope(pipeline=both, parent={"pipeline": tile}) == ("grouped-label-per-row",), "against its parent alone"
+    assert scope(pipeline={"calibration": Temperature()}) == ("can-calibrate",)
+    assert scope(decision_validation=None) == ("can-threshold",)
+    # what can change any task has no scope: another version, validation or a step that reads every column
+    assert scope(version="2") is None and scope(validation=KFold(3)) is None and scope() is None
+    assert scope(pipeline={"features": DEFAULT_FEATURES.swap("types", Types()).without("types")}) is None
+    # a holdout in place of no validation refits on every row, so what it is there for says where it matters
+    held_out = {"validation": Holdout(fraction=0.2), "parent": {"validation": None}}
+    assert scope(**held_out, pipeline={"calibration": Temperature()}) == ("can-calibrate",)
+    ledger = Ledger((Entrant(A, "1"), Entrant(C, "1", parent=A, pipeline=tile)), subsets=DATASET_SUBSETS)
+    assert ledger.scope_of(A) is None and ledger.scope_of(C) is None, "another method changes every task"
+    with pytest.raises(LedgerError, match="an element of A@2026-02-01 acts on is not in the catalog: 'modality-text'"):
+        Ledger((Entrant(A, "1"), Entrant(A2, "1", parent=A, pipeline=tile)))
+    assert {e.id: LEDGER.scope_of(e.id) for e in LEDGER.entrants if e.parent and "features" in e.pipeline} == {
+        "Causilo-1.5@2026-12-21b": ("modality-text",),
+        "TabPFN-3.5@2026-12-21": ("grouped-label-per-row",),
+    }
+
+
+def test_an_entrant_joins_its_line_with_a_pick_for_every_open_step():
+    picks = dict.fromkeys(PICKS, "own")
+    assert Entrant(A, "1", picks={"text": "TILE"}).picks == {"text": "TILE"}
+    with pytest.raises(LedgerError, match="picks .*scaler"):
+        Entrant(A, "1", picks={"scaler": "robust"})
+    choose = _decision(PICKS_SINCE, "choose", A)
+    assert Ledger((Entrant(A, "1", picks=picks),), (), (choose,)).standing().chosen == {"A": A}
+    with pytest.raises(LedgerError, match="without a pick for .*ensemble"):
+        Ledger((Entrant(A, "1", picks={"text": "TILE"}),), (), (choose,))
+    earlier = _decision("2026-01-02", "admit", A)
+    assert Ledger((Entrant(A, "1"),), (), (earlier, choose)).standing().chosen == {"A": A}, "it was in its line already"
+
+
+def test_a_line_shows_its_cheaper_version_as_a_second_row():
+    admitted = (_decision("2026-01-02", "choose", A), _decision("2026-02-02", "choose", A2))
+    ledger = _ledger(*admitted, _decision("2026-02-03", "second-row", A))
+    standing = ledger.standing()
+    assert (standing.second, standing.chosen) == ({"A": A}, {"A": A2}) and standing.state(A) == "second row"
+    assert list(ledger.roster()) == ["A"], "the second row is no method of the leaderboard's roster"
+    retired = _ledger(*ledger.decisions, _decision("2026-02-04", "retire", A)).standing()
+    assert retired.second == {} and retired.state(A) == "retired"
+    back = _ledger(*ledger.decisions, _decision("2026-02-04", "choose", A)).standing()
+    assert (back.second, back.chosen) == ({}, {"A": A})
+    with pytest.raises(LedgerError, match="stands next to another chosen entrant"):
+        _ledger(admitted[0], _decision("2026-02-03", "second-row", A))
+    with pytest.raises(LedgerError, match="which is not admitted"):
+        _ledger(admitted[0], _decision("2026-02-03", "second-row", A2))
+
+
+def test_an_open_question_says_what_holds_and_what_opens_it_again(capsys):
+    stated = {"name": "q", "asks": "Is it better?", "holds": "The old one.", "state": "parked", "reopen": "Ten tasks."}
+    question = Question(**stated, datasets=("can-threshold", 2))
+    for changes, match in (
+        ({"name": "two words"}, "named with letters"),
+        ({"state": "open"}, "not 'open'"),
+        ({"holds": ""}, "what holds now"),
+        ({"reopen": " "}, "what would open it again"),
+    ):
+        with pytest.raises(LedgerError, match=match):
+            Question(**(stated | changes))
+    ledger = Ledger(ENTRANTS, questions=(question,), subsets=DATASET_SUBSETS)
+    facts = pd.DataFrame({"can_threshold": [True, False, None]}, index=["a", "b", "c"])
+    assert not ledger.met(question, facts) and ledger.met(question, facts.assign(can_threshold=True))
+    with pytest.raises(LedgerError, match="counts is not in the catalog"):
+        Ledger(ENTRANTS, questions=(question,))
+    with pytest.raises(LedgerError, match="Question names are used once"):
+        Ledger(ENTRANTS, questions=(question, question), subsets=DATASET_SUBSETS)
+    asked = Run("r", "model", "Is it better?", (A,))
+    answered = replace(asked, answer=Answer("2026-01-03", "Yes."))
+    named = replace(question, datasets=None, run="r")
+    assert Ledger(ENTRANTS, (asked,), questions=(named,)).questions == (named,)
+    for runs, match in (((), "names no run"), ((answered,), "so the question leaves the list")):
+        with pytest.raises(LedgerError, match=match):
+            Ledger(ENTRANTS, runs, questions=(named,))
+    assert main(["questions"]) == 0
+    printed = capsys.readouterr().out
+    assert (
+        "tile-round-one (next)" in printed and "can-threshold holds 1 of the 10 datasets it needs: not met" in printed
+    )
+
+
+def test_the_config_states_the_values_the_code_runs_with():
+    TabArenaV0pt2Alpha.check_values()
+    config = TabArenaV0pt2Alpha
+    for field, change in (
+        ("inner_rules", {"small_repeats": 3}),
+        ("post_hoc_rules", {"min_rows": 100}),
+        ("tuning", {"ensemble_size": 10}),
+        ("failures", {"kill_grace_s": 1.0}),
+        ("rating", {"bootstrap_rounds": 5}),
+        ("certify_rules", {"joint_prediction": 0.5}),
+        ("updates", {"picks": ("text",)}),
+    ):
+        other = type("Other", (config,), {field: replace(getattr(config, field), **change)})
+        with pytest.raises(ValueError, match=f"states other values than the code runs with: {field}"):
+            other.check_values()
 
 
 def test_an_entrant_that_replaces_feature_steps_needs_a_certificate_made_with_them(tmp_path, monkeypatch):
@@ -527,9 +669,9 @@ def test_an_entrant_that_replaces_feature_steps_needs_a_certificate_made_with_th
     keyed = Entrant(
         "A@2026-03-01", "1", parent=A, pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())}
     )
-    ledger = Ledger((*ENTRANTS, keyed))
+    ledger = Ledger((*ENTRANTS, keyed), subsets=DATASET_SUBSETS)
     (note,) = certificate_notes(ledger, tmp_path)
-    assert note.startswith("A@2026-03-01 replaces feature steps") and "ledger certify A@2026-03-01" in note
+    assert note.startswith("A@2026-03-01: it replaces feature steps") and "ledger certify A@2026-03-01" in note
 
     pipeline = entrant_pipeline(keyed)
     assert [step[0] for step in pipeline["features"]["params"]["steps"]][-1] == "group_key"
@@ -540,6 +682,29 @@ def test_an_entrant_that_replaces_feature_steps_needs_a_certificate_made_with_th
         gates = {"respects_groups": "pass"}
         return [SimpleNamespace(gates=lambda tier: gates, stale=list)]
 
-    monkeypatch.setattr("tabarena.certify.read_certificates", certificates)
+    monkeypatch.setattr("tabarena.certify.certificate.read_certificates", certificates)
     assert certificate_notes(ledger, tmp_path) == []
     assert asked == [("A", pipeline)], "only the entrant that replaces feature steps, with its own pipeline"
+
+
+def test_a_plan_with_other_feature_steps_needs_a_certificate_made_with_them(tmp_path, monkeypatch):
+    from tabarena.contexts.tabarena_v0pt2.context import CertificateError, TabArenaV0pt2Context
+
+    register_toys()
+    release(tmp_path, monkeypatch)
+    covered = SimpleNamespace(gates=lambda tier: {"respects_groups": "pass"}, stale=list)
+    held = {None: [], "with the step": []}
+    monkeypatch.setattr(
+        "tabarena.certify.certificate.read_certificates",
+        lambda method, folder, *, pipeline=None: held[None if pipeline is None else "with the step"],
+    )
+    monkeypatch.setattr(TabArenaV0pt2Context, "certificate", lambda self, method: SimpleNamespace(key="own"))
+    context = TabArenaV0pt2Context(RELEASE)
+    options = {"splits": "lite", "datasets": ["toy_reg"], "study_name": "tile"}
+    assert context.plan(["ToySystem"], **options, study={"decision": None}).items, "no feature step, so its own holds"
+    with pytest.raises(CertificateError, match="ToySystem: it replaces feature steps and has no certificate made with"):
+        context.plan(["ToySystem"], **options, study=TILE)
+    batch = context.plan(["ToySystem"], **options, study=TILE, uncertified="a pilot")
+    assert "it replaces feature steps" in batch.uncertified["ToySystem"]
+    held["with the step"].append(covered)
+    assert context.plan(["ToySystem"], **options, study=TILE).uncertified == {}

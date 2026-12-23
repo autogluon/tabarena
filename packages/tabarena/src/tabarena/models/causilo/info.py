@@ -4,6 +4,7 @@ from tabarena.models._method_metadata import MethodMetadata, ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.causilo.hpo import gen_causilo, gen_causilo15
 from tabarena.models.causilo.model import Causilo15Model, CausiloModel
+from tabarena.utils.training_data import TrainingData
 
 #: Keep in sync with packages/tabarena/pyproject.toml. One release serves both checkpoints; its 1.0 runtime
 #: reproduces the predictions of causilo 1.0.2 (the release of the hosted Causilo runs) exactly on the CPU.
@@ -74,12 +75,20 @@ causilo_new_method_metadata = MethodMetadata.config(
     license="Causilo License v1.0 (non-commercial weights)",
 )
 
+_TRAINING_DATA = TrainingData(
+    trained_on_real_data=False, source="https://arxiv.org/abs/2609.22866, abstract and p. 3: synthetic tables alone"
+)
+_TRAINING_DATA_15 = TrainingData(
+    trained_on_real_data=False, source="https://arxiv.org/abs/2612.08668, abstract and Sec. 2: synthetic tables alone"
+)
+
 causilo_info = ModelInfo(
     model_cls=CausiloModel,
     search_space=gen_causilo,
     method_metadata=causilo_new_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=CausiloModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )
 
 causilo15_descriptor = ModelDescriptor(
@@ -115,4 +124,5 @@ causilo15_info = ModelInfo(
     method_metadata=causilo15_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=Causilo15Model.prefetch_weights,
+    training_data=_TRAINING_DATA_15,
 )

@@ -208,6 +208,13 @@ def roster_page(config: type[RunConfig]) -> str:
     ]
     lines += _table(columns, rows)
 
+    if standing.second:
+        lines += [
+            "A second row is the cheaper version of a line, shown next to it and outside the rating:",
+            ", ".join(f"{entrant} next to {standing.chosen[line]}" for line, entrant in standing.second.items()) + ".",
+            "",
+        ]
+
     others = [entrant for entrant in ledger.entrants if standing.state(entrant.id) != "chosen"]
     lines += ["## Other entrants", ""]
     if others:
@@ -216,18 +223,19 @@ def roster_page(config: type[RunConfig]) -> str:
                 *_entrant_row(ledger, config, entrant, standing.configs.get(entrant.id, 1))[:3],
                 standing.state(entrant.id),
                 entrant.parent or "",
-                entrant.scope or "every dataset",
+                ", ".join(ledger.scope_of(entrant.id) or ("every dataset",)),
                 changes(ledger, entrant, config),
+                ", ".join(f"{step}: {pick}" for step, pick in entrant.picks.items()),
                 entrant.note,
             ]
             for entrant in others
         ]
         lines += [
-            "Changes are what the entrant's entry states against its parent's. An entrant with a scope has results",
-            "of its own on the datasets of the scope, and its parent's on the others.",
+            "Changes are what the entrant's entry states against its parent's. The scope is the dataset subsets the",
+            "replaced elements act on: an entrant has results of its own there, and its parent's on the others.",
             "",
         ]
-        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Scope", "Changes", "Note"], rows)
+        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Scope", "Changes", "Picks", "Note"], rows)
     else:
         lines += ["None: every entrant of the ledger is on the leaderboard.", ""]
 
@@ -251,7 +259,7 @@ def roster_page(config: type[RunConfig]) -> str:
         [
             run.name,
             run.kind,
-            run.splits if run.scope is None else f"{run.splits}, {run.scope} scope",
+            run.splits if run.subset is None else f"{run.splits}, on {run.subset}",
             run.configs,
             _named(run.entrants, standing.core_roster),
             ledger.study_of(run.entrants[0]) or "the methods' own keys",
@@ -264,8 +272,24 @@ def roster_page(config: type[RunConfig]) -> str:
     header = ["Run", "Kind", "Splits", "Configs", "Entrants", "Results under", "Question", "Answer", "Decisions"]
     lines += _table(header, rows)
 
-    lines += ["## Scopes", "", "The parts of the datasets an entrant can differ from its parent on.", ""]
-    lines += _table(["Scope", "Tasks"], [[scope.name, scope.about] for scope in ledger.scopes])
+    used = {key for entrant in ledger.entrants for key in ledger.scope_of(entrant.id) or ()}
+    used |= {run.subset for run in ledger.runs if run.subset is not None}
+    lines += [
+        "## Subsets in use",
+        "",
+        "The dataset subsets an entrant differs from its parent on, or a run is on (`dataset_subsets.py`).",
+        "",
+    ]
+    lines += _table(
+        ["Subset", "Datasets"],
+        [[subset.key, subset.about or subset.label] for subset in ledger.subsets if subset.key in used],
+    )
+
+    lines += ["## Open questions", "", "What the protocol leaves open, and what takes it up again.", ""]
+    lines += _table(
+        ["Question", "State", "What holds now", "Taken up again by", "Run"],
+        [[q.asks, q.state, q.holds, q.reopen, q.run or ""] for q in ledger.questions],
+    )
 
     lines += ["## Decisions", ""]
     rows = [
@@ -342,7 +366,7 @@ def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
                 "version": entrant.version,
                 "current_version": current_version(entrant.method),
                 "stored": "no run" if study is None else study,
-                "scope": entrant.scope or "",
+                "scope": ", ".join(ledger.scope_of(entrant.id) or ()),
                 "splits": config.splits,
                 "results": state.state if reader.uploaded(entrant.id) else "none",
                 "planned": state.planned,
@@ -381,22 +405,15 @@ def certificate_notes(ledger: Ledger, folder: str | Path | None = None) -> list[
     Feature steps decide what a model reads of a row and of its group (``GroupKey`` hands it the group), so the
     method's own certificate does not cover them. ``ledger certify <entrant>`` makes the certificate.
     """
-    from tabarena.certify import read_certificates
+    from tabarena.certify.certificate import why_not_covered
 
     notes = []
     for entrant in ledger.entrants:
         if "features" not in entrant.pipeline:
             continue
-        held = [
-            certificate
-            for certificate in read_certificates(entrant.method, folder, pipeline=entrant_pipeline(entrant))
-            if certificate.gates("fast").get("respects_groups") == "pass" and not certificate.stale()
-        ]
-        if not held:
-            notes.append(
-                f"{entrant.id} replaces feature steps and has no certificate made with its pipeline in which "
-                f"respects_groups passes: ledger certify {entrant.id} --only respects_groups."
-            )
+        why = why_not_covered(entrant.method, entrant_pipeline(entrant), folder)
+        if why:
+            notes.append(f"{entrant.id}: {why}: ledger certify {entrant.id} --only respects_groups.")
     return notes
 
 

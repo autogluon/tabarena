@@ -33,8 +33,15 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
     RTX_PRO_6000,
     T2D_STANDARD_16,
     T2D_STANDARD_32,
+    CertifyRules,
+    FailurePolicy,
+    InnerRules,
+    PostHocRules,
+    Rating,
     RunConfig,
     TimesFit,
+    TuningPolicy,
+    UpdatePolicy,
     hours,
     minutes,
 )
@@ -77,6 +84,7 @@ class TabArenaV0pt2Alpha(RunConfig):
     # Every regime keeps entities apart as the outer split does, leaves classes with fewer than 2 rows (or
     # groups) out of validation, and repeats the 5 folds 5 times at or below 500 rows or groups (not in time).
     validation = DefaultValidation(folds=5)
+    inner_rules = InnerRules(small_up_to=500, small_repeats=5, temporal_gap=False, rare_class_below=2)
 
     # Every model runs until its items pass, with its own fallback steps, and its pipeline elements may differ
     # from the others' (its validation, the sampler of a row-capped step); both are how the code runs.
@@ -109,13 +117,13 @@ class TabArenaV0pt2Alpha(RunConfig):
     calibration = None
     decision = None
     post_hoc = {"calibration": None, "decision": Threshold()}
+    post_hoc_rules = PostHocRules(min_rows=500, thresholds=99, temperatures=(0.05, 20.0), check_folds=5)
     # A model without validation (the foundation models, KNN) holds out a fifth of its rows on the tasks where a
     # decision threshold can change the error (binary tasks whose metric takes labels), then fits again on all rows,
     # so the threshold has validated rows; on every other task it keeps its one fit on all sampled rows. The run
     # decision-holdout chose this strategy (ledger.py).
-    # Open question: inner cross-validation in place of the holdout gives the threshold out-of-fold predictions on
-    # all train rows, not on a fifth of them, which may fit it better, at about k times the fit cost of the
-    # holdout. Not tested yet; a study of the models without validation on the threshold scope would answer it.
+    # Whether inner folds would fit a better threshold is an open question of the ledger
+    # (threshold-by-cross-validation), taken up again at ten such datasets.
     decision_validation = Holdout(fraction=0.2)
 
     # BeyondArena's limits, whatever the size of the task
@@ -130,10 +138,22 @@ class TabArenaV0pt2Alpha(RunConfig):
     gpu_machine = RTX_PRO_6000
     on_demand_above_s = None  # every item on spot
     worker_hours = 24.0
+    # Only what ends for a reason outside the method runs again by itself. An item is ended from outside at its
+    # limit times the factor plus the grace, or when its host is nearly out of memory.
+    failures = FailurePolicy(
+        attempts=3,
+        retried=("infra", "preempted"),
+        kill_factor=1.1,
+        kill_grace_s=120.0,
+        method_memory=0.85,
+        host_nearly_full=0.9,
+        memory_headroom=0.02,
+    )
     prices = PRICES  # fixed spot prices of 2026-12-21 (arena/prices.py)
 
     reference = ("XGBoost (default)",)
     anchor_elo = 1000
+    rating = Rating(bootstrap_rounds=100, interval=0.95, seed=0, scale=400, datasets_count="equally")
     max_imputed_share = None
     max_failed_share_of_dataset = None
     # The core splits: every method of the ledger's core roster runs at these settings on every split of a dataset
@@ -148,7 +168,26 @@ class TabArenaV0pt2Alpha(RunConfig):
     # like the main one, official from 10 datasets on (`dataset_subsets.py` next to this file).
     dataset_subsets = DATASET_SUBSETS
 
+    # Tuning: 20 configs for every tuned model, the default included, until the open question twenty-configs is
+    # answered; the ensemble is greedy over the tried configs.
+    tuning = TuningPolicy(configs=20, ensemble_size=40, trajectory=(2, 5, 10, 25, 50, 100, 200))
+    # A better pipeline step (a text encoder, a calibration): one pilot, then the front and the top three of the
+    # subset it acts on and of all data, then everyone else at the next refresh. The costs are recommendations, and
+    # a maintainer decides on each round. The steps are in the knowledge-tabarena skill, references/updates.md.
+    updates = UpdatePolicy(
+        pilots=1,
+        round_one_front=True,
+        round_one_top=3,
+        round_one_on=("subset", "all"),
+        recommended_usd_per_model=100.0,
+        recommended_usd_per_round=500.0,
+        second_rows=1,
+        refresh=("a new dataset release", "a maintainer's call"),
+        picks=("text", "validation", "threshold", "temperature", "ensemble"),
+    )
+
     certify_tiers = ("fast",)
+    certify_rules = CertifyRules(joint_prediction=0.01)
     feature_cache = FEATURE_CACHE
     require_features = True
 

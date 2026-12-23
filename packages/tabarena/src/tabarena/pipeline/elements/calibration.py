@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 import numpy as np
 
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 CLIP = 1e-15
 """A probability is clipped to this before its logarithm is taken."""
+TEMPERATURES = (0.05, 20.0)
+"""The range a temperature is searched in."""
 
 
 class Calibrator(Protocol):
@@ -73,6 +75,7 @@ class Temperature:
     """
 
     min_rows: int = 500
+    acts_on: ClassVar[str | None] = "can-calibrate"
 
     def triggered(self, info: TaskInfo, pred: Predictions, scorer: Scorer) -> bool:
         if info.problem_type == "regression" or info.metric.prediction != "proba" or pred.kind != "proba":
@@ -84,7 +87,7 @@ class Temperature:
 
         best = minimize_scalar(
             lambda log_t: scorer(self.transform(pred, float(np.exp(log_t)))),
-            bounds=(np.log(0.05), np.log(20.0)),
+            bounds=tuple(np.log(TEMPERATURES)),
             method="bounded",
             options={"xatol": 1e-3},
         )

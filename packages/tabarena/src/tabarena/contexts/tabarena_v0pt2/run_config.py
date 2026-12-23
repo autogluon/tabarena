@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES, MachinePrice
@@ -50,6 +51,10 @@ DECISION_VALIDATION: Any = _Marker("DECISION_VALIDATION")
 is the config's own (:attr:`RunConfig.decision_validation`)."""
 SAME_AS_FIT = "fit"
 """A prediction limit equal to the item's fit limit."""
+
+PICKS = ("text", "validation", "threshold", "temperature", "ensemble")
+"""The steps with more than one accepted option, which every submission picks: the text encoder, the inner
+validation, the decision threshold, the temperature, and the ensemble of the tuned configs."""
 
 FEATURE_CACHE = "LennartPurucker/TabArena-v0.2-features"
 """The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
@@ -187,6 +192,118 @@ RTX_PRO_6000 = Hardware(cpus=48, memory_gb=180, gpus=1, accelerator="RTXPRO6000"
 """One RTX PRO 6000 (96 GB) on its whole host, ``g4-standard-48``: 48 virtual CPUs (24 physical cores) and 180 GB.
 GCP serves one card only on this host, and the launch pins it by name, so the GPU runs stay on the machine the
 first runs used."""
+
+
+# --------------------------------------------------------------------------------------------- stated protocol values
+@dataclass(frozen=True)
+class InnerRules:
+    """What the config's validation does on a small, temporal or rare-class train side."""
+
+    small_up_to: int = 500
+    """A task with at most this many rows (groups, where labels are per group) repeats its folds."""
+    small_repeats: int = 5
+    """The repeats of such a task. Temporal tasks never repeat."""
+    temporal_gap: bool = False
+    """Whether a validation block of a temporal task leaves the outer gap to its fit rows."""
+    rare_class_below: int = 2
+    """The rows of a class with fewer rows or groups than this are in no fit and no validation."""
+
+
+@dataclass(frozen=True)
+class PostHocRules:
+    """The limits of calibration and of the decision rule."""
+
+    min_rows: int = 500
+    """Validated rows needed before an element is tried."""
+    thresholds: int = 99
+    """The thresholds tried, evenly spaced inside (0, 1)."""
+    temperatures: tuple[float, float] = (0.05, 20.0)
+    """The range the temperature is searched in."""
+    check_folds: int = 5
+    """The folds of the kept-or-not check on a validation with a single fold."""
+
+
+@dataclass(frozen=True)
+class TuningPolicy:
+    """How a method is tuned."""
+
+    configs: int = 20
+    """The configs of a tuned model, its default included. A decision of the ledger puts them on the leaderboard."""
+    ensemble_size: int = 40
+    """The greedy selection steps of an ensembled entry."""
+    trajectory: tuple[int, ...] = (2, 5, 10, 25, 50, 100, 200)
+    """The config counts a tuning trajectory is drawn over, up to the count a method runs."""
+
+
+@dataclass(frozen=True)
+class FailurePolicy:
+    """What happens to an item that does not finish."""
+
+    attempts: int = 3
+    """The attempts of an item that ended for a reason outside the method, the first one included."""
+    retried: tuple[str, ...] = ("infra", "preempted")
+    """The exit causes that run again without anyone looking."""
+    kill_factor: float = 1.1
+    """An item is ended at its limit times this, plus :attr:`kill_grace_s`."""
+    kill_grace_s: float = 120.0
+    method_memory: float = 0.85
+    """The share of an item's memory a method is told it has."""
+    host_nearly_full: float = 0.9
+    """The share of its memory from which a host counts as nearly out of it."""
+    memory_headroom: float = 0.02
+    """An item is ended for memory when less than this share of the limit is free."""
+
+
+@dataclass(frozen=True)
+class CertifyRules:
+    """What a method has to hold before it runs."""
+
+    joint_prediction: float = 0.01
+    """The largest shift of a prediction by the other test rows, as a share of the spread of the predictions, except
+    where a task lets predictions use the whole group."""
+
+
+@dataclass(frozen=True)
+class Rating:
+    """How the leaderboard rates the entries of a split set."""
+
+    bootstrap_rounds: int = 100
+    """The resamples of the datasets behind the interval of an Elo."""
+    interval: float = 0.95
+    """The interval is between the 2.5% and the 97.5% quantile of the resamples."""
+    seed: int = 0
+    """The seed of the resampling."""
+    scale: int = 400
+    """The Elo difference that is odds of 10 to 1."""
+    datasets_count: Literal["equally"] = "equally"
+    """Every dataset has the same weight, whatever its splits: the errors of its splits are averaged first."""
+
+
+@dataclass(frozen=True)
+class UpdatePolicy:
+    """How the leaderboard takes up a pipeline step that helps any model, such as a better text encoder.
+
+    The rules are the group R-UPDATE of the knowledge-tabarena skill. The costs are recommendations: a maintainer
+    decides on each round.
+    """
+
+    pilots: int = 1
+    """The strong models a step is tried on first, on the subset it acts on."""
+    round_one_front: bool = True
+    """Round one reruns the models on the Pareto front."""
+    round_one_top: int = 3
+    """Round one also reruns this many models with the highest Elo."""
+    round_one_on: tuple[str, ...] = ("subset", "all")
+    """The datasets the front and the top are read on: those the step acts on, and all of them. Round one is the
+    union, and runs on the subset alone."""
+    recommended_usd_per_model: float = 100.0
+    recommended_usd_per_round: float = 500.0
+    second_rows: int = 1
+    """The cheaper versions a line can show next to its row, marked and outside the rating."""
+    refresh: tuple[str, ...] = ("a new dataset release", "a maintainer's call")
+    """When every other model gets the steps accepted since the last refresh."""
+    picks: tuple[str, ...] = PICKS
+    """The steps a submission picks."""
 
 
 # ------------------------------------------------------------------------------------------------------- the run
@@ -343,6 +460,22 @@ class RunConfig(TimeLimits):
     (:mod:`tabarena.contexts.tabarena_v0pt2.dataset_subsets`). These are another thing than :attr:`splits`, which
     says which outer splits run."""
 
+    # values the code holds, stated here so that the config is the whole protocol (:meth:`check_values`)
+    inner_rules: ClassVar[InnerRules] = InnerRules()
+    """What :attr:`validation` does on a small, temporal or rare-class train side."""
+    post_hoc_rules: ClassVar[PostHocRules] = PostHocRules()
+    """The limits of calibration and of the decision rule."""
+    tuning: ClassVar[TuningPolicy] = TuningPolicy()
+    """How a method is tuned and ensembled."""
+    failures: ClassVar[FailurePolicy] = FailurePolicy()
+    """Attempts, kill margins and memory guards."""
+    rating: ClassVar[Rating] = Rating()
+    """How an Elo and its interval are computed."""
+    certify_rules: ClassVar[CertifyRules] = CertifyRules()
+    """The tolerances of the certify gates."""
+    updates: ClassVar[UpdatePolicy] = UpdatePolicy()
+    """How the leaderboard takes up a better pipeline step. No code reads the costs; an agent and a maintainer do."""
+
     # what a method needs to be planned
     certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
     """The certify tiers whose gates a method has passed to be planned."""
@@ -394,6 +527,69 @@ class RunConfig(TimeLimits):
                 "pipeline is frozen into the methods' versions, so change it in tabarena.pipeline.DEFAULT_PIPELINE "
                 "with new versions of the methods."
             )
+
+    @classmethod
+    def check_values(cls) -> None:
+        """Raise when the config states another value than the code runs with, for the values the code holds
+        (:attr:`inner_rules` to :attr:`updates`). Every plan calls it.
+
+        The values that live in ``tabflow`` are compared by a test (``tests/tabflow/test_config_values.py``), and
+        those no code reads (the costs and the rounds of :attr:`updates`, the configs of :attr:`tuning`) are the
+        config's alone.
+        """
+        unlike = [f"{name}: {stated} for {held}" for name, (stated, held) in cls._held().items() if stated != held]
+        if unlike:
+            raise ValueError(
+                f"{cls.__name__} states other values than the code runs with: {'; '.join(unlike)}. Change the "
+                "constant in the code and the config together."
+            )
+
+    @classmethod
+    def _held(cls) -> dict[str, tuple[Any, Any]]:
+        """Per field that states values of the code: what the config states, and what the code holds."""
+        import inspect
+
+        from bencheval.evaluator import BenchmarkEvaluator
+        from tabarena.certify.checks import GROUP_FLOOR
+        from tabarena.contexts.tabarena_v0pt2.tuning import ENSEMBLE_SIZE, TRAJECTORY_KS
+        from tabarena.pipeline import Temperature, Threshold
+        from tabarena.pipeline.elements.calibration import TEMPERATURES
+        from tabarena.pipeline.elements.validation import TINY_MAX_INSTANCES, TINY_REPEATS
+        from tabarena.pipeline.post import CHECK_FOLDS
+        from tabarena.run.budget import GRACE_S, HARD_FACTOR
+        from tabarena.run.machine import METHOD_MEMORY
+
+        elo = {
+            name: value.default for name, value in inspect.signature(BenchmarkEvaluator.compute_elo).parameters.items()
+        }
+        inner, rules, failures, rating = cls.inner_rules, cls.post_hoc_rules, cls.failures, cls.rating
+        found = {
+            "inner_rules": (
+                (inner.small_up_to, inner.small_repeats),
+                (TINY_MAX_INSTANCES, TINY_REPEATS),
+            ),
+            "post_hoc_rules": (
+                (rules.min_rows, rules.min_rows, rules.thresholds, rules.temperatures, rules.check_folds),
+                (Temperature().min_rows, Threshold().min_rows, Threshold().grid, TEMPERATURES, CHECK_FOLDS),
+            ),
+            "tuning": ((cls.tuning.ensemble_size, cls.tuning.trajectory), (ENSEMBLE_SIZE, TRAJECTORY_KS)),
+            "failures": (
+                (failures.kill_factor, failures.kill_grace_s, failures.method_memory),
+                (HARD_FACTOR, GRACE_S, METHOD_MEMORY),
+            ),
+            "rating": (
+                (rating.bootstrap_rounds, rating.seed, rating.scale),
+                (elo["BOOTSTRAP_ROUNDS"], elo["bootstrap_seed"], elo["SCALE"]),
+            ),
+            "certify_rules": (cls.certify_rules.joint_prediction, GROUP_FLOOR),
+            "updates.picks": (cls.updates.picks, PICKS),
+        }
+        if hasattr(cls.validation, "rare_min_rows"):  # the config's validation states these two itself
+            found["inner_rules (of the validation)"] = (
+                (inner.temporal_gap, inner.rare_class_below),
+                (cls.validation.gap, cls.validation.rare_min_rows),
+            )
+        return found
 
     @classmethod
     def methods(cls) -> dict[str, Method]:
@@ -524,7 +720,7 @@ class RunConfig(TimeLimits):
 
         Args:
             run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
-                with its configs, its splits, its datasets, its scope or that of its entrants, under this config's
+                with its configs, its splits, its datasets, its subset or the scope of its entrants, under this config's
                 limits and machines. A run of entrants that do not hold their method's own keys is
                 stored under its name. ``None`` plans the config's roster on its splits, which is the
                 leaderboard as long as every chosen entrant holds its method's own keys.
@@ -559,13 +755,13 @@ class RunConfig(TimeLimits):
         ledger = cls.ledger
         found = ledger.run(run)
         roster = {name: cls.resolve(method) for name, method in ledger.run_methods(run).items()}
-        scope = found.scope or ledger.entrant(found.entrants[0]).scope
+        keys = ledger.scope_of(found.entrants[0]) if found.subset is None else (found.subset,)
         return settings.replace(
             name=found.name,
             roster=roster,
             splits=found.splits,
             datasets=found.datasets,
-            on=None if scope is None else ledger.scope(scope).on,
+            on=None if keys is None else partial(ledger.holds, keys),
             apart=ledger.apart(found.entrants[0]),
         )
 

@@ -61,6 +61,10 @@ NEED_DATA = {
 }
 
 
+NO_BOARD = {"can-calibrate": 28, "can-threshold": 1}
+"""The subsets that only say which tasks a step can change."""
+
+
 def _facts(**columns) -> pd.DataFrame:
     return pd.DataFrame(columns, index=pd.Index([f"d{i}" for i in range(len(next(iter(columns.values()))))]))
 
@@ -72,8 +76,8 @@ def test_the_subsets_of_the_arena_on_its_release():
     assert list(facts.columns) == list(FACTS)
     assert len(facts) == 193
 
-    assert dict(zip(table.key, table.datasets, strict=True)) == COUNTS
-    assert set(table.key[~table.official]) == NEED_DATA
+    assert dict(zip(table.key, table.datasets, strict=True)) == COUNTS | NO_BOARD
+    assert set(table.key[~table.official]) == NEED_DATA | set(NO_BOARD), "no leaderboard, however many datasets"
     assert {subset.key for subset in DATASET_SUBSETS.official(facts)} == set(COUNTS) - NEED_DATA
     assert all(key.count("-") >= 1 or key in ("grouped", "temporal") for key in table.key)
 
@@ -136,7 +140,7 @@ def test_the_facts_of_a_release_are_built_written_and_checked(tmp_path, monkeypa
     assert facts.loc["toy_time_gap", "reach_days"] >= 5.0
     assert pd.isna(facts.loc["toy_reg", "reach_days"])
     # every rule of the arena reads only facts that the table holds
-    assert set(DATASET_SUBSETS.members(facts)) == set(COUNTS)
+    assert set(DATASET_SUBSETS.members(facts)) == set(COUNTS) | set(NO_BOARD)
     assert DATASET_SUBSETS["temporal-gap"].members(facts) == ["toy_time_gap"]
     assert DATASET_SUBSETS["grouped"].members(facts) == ["toy_group"]
 

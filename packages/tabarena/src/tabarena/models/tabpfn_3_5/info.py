@@ -4,6 +4,7 @@ from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.tabpfn_3_5.hpo import gen_tabpfn_3_5, gen_tabpfn_3_5_fast
 from tabarena.models.tabpfn_3_5.model import TabPFN35FastModel, TabPFN35Model
+from tabarena.utils.training_data import TrainingData
 
 tabpfn_3_5_descriptor = ModelDescriptor(
     display_name="TabPFN-3.5",
@@ -57,12 +58,18 @@ tabpfn_3_5_fast_method_metadata = tabpfn_3_5_fast_descriptor.method_metadata(
 )
 
 
+_TRAINING_DATA = TrainingData(
+    trained_on_real_data=False,
+    source="https://huggingface.co/Prior-Labs/tabpfn_3_5, 'Training Data and Priors': synthetic tables alone",
+)
+
 tabpfn_3_5_info = ModelInfo(
     model_cls=TabPFN35Model,
     search_space=gen_tabpfn_3_5,
     method_metadata=tabpfn_3_5_method_metadata,
     pip_extra=("tabpfn>=9.0.0",),
     prefetch_weights=TabPFN35Model.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )
 
 tabpfn_3_5_fast_info = ModelInfo(
@@ -71,4 +78,5 @@ tabpfn_3_5_fast_info = ModelInfo(
     method_metadata=tabpfn_3_5_fast_method_metadata,
     pip_extra=("tabpfn>=9.0.0",),
     prefetch_weights=TabPFN35FastModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )

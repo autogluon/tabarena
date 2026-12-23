@@ -137,10 +137,10 @@ def test_a_leaderboard_is_written_in_the_columns_the_space_reads(evaluation, tmp
     store, evaluated = evaluation
     leaderboard = evaluated.leaderboard()
     assert leaderboard.imputed.eq(0).all(), "nothing failed, so no cell of a row is imputed"
-    verified = {name: store.verified(name) for name in ("ToySystem", "ToyTuned")}
-    assert verified == {"ToySystem": False, "ToyTuned": False}
+    checked = {name: store.data_checked(name) for name in ("ToySystem", "ToyTuned")}
+    assert checked == {"ToySystem": False, "ToyTuned": False}
 
-    table = website_leaderboard(evaluated, verified={"ToySystem": True, "ToyTuned": False})
+    table = website_leaderboard(evaluated, data_checked={"ToySystem": True, "ToyTuned": False})
 
     legacy = pd.DataFrame(
         {
@@ -174,10 +174,14 @@ def test_a_leaderboard_is_written_in_the_columns_the_space_reads(evaluation, tmp
     assert set(website_leaderboard(evaluated).Verified) == {"Unknown"}
 
     pointer = Path(store.root) / layout.current_key(ARENA, "ToySystem")
-    pointer.write_text(json.dumps(json.loads(pointer.read_text()) | {"verified": True}))
+    held = json.loads(pointer.read_text())
+    pointer.write_text(json.dumps(held | {"data_checked": True}))
     context = TabArenaV0pt2Context(RELEASE, n_configs=2)
     every_entry = context.website_leaderboard(store, evaluated, tuning=None)
     assert every_entry.set_index("Model").Verified.to_dict() == rows.Verified.to_dict()
+    held.pop("data_checked")
+    pointer.write_text(json.dumps(held | {"verified": True}))
+    assert store.data_checked("ToySystem"), "a pointer that states the check under the field's first name"
 
     assert view_entries(evaluated, "configs") == [name for name in evaluated.entries.method if "@T" not in name]
     one_view = context.website_leaderboard(store, evaluated)

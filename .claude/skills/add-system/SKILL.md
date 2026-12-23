@@ -210,7 +210,7 @@ There is no per-system fit test. Tests specific to the system, if any, go into `
 On TabArena-v0.2 a system joins through the ledger and not through `methods.py`; follow the `knowledge-tabarena`
 skill, section "Add a model or a system". A system validates and post-processes on its own, so it picks no inner
 validation, threshold, temperature or ensemble. Ask for the picks that remain (R-ARENA-24), and state
-`trained_on_real_data` with a source when the system or a model inside it is pretrained (R-ARENA-26).
+`training_data` (trained on real data or not, with a source) when the system or a model inside it is pretrained (R-ARENA-26).
 
 ## Step 6: Report and open the PR
 

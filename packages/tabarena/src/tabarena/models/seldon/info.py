@@ -4,6 +4,7 @@ from tabarena.models._method_metadata import MethodMetadata, ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.seldon.hpo import gen_seldon, gen_seldon_mini
 from tabarena.models.seldon.model import SeldonMiniModel, SeldonModel
+from tabarena.utils.training_data import TrainingData
 
 #: Keep in sync with the `seldon` extra in pyproject.toml.
 _PIP_EXTRA = ("neuralk-oss==0.3.0",)
@@ -75,12 +76,21 @@ seldon_mini_classification_method_metadata = _method_metadata(
     seldon_mini_descriptor, "Seldon-Mini", "TA-SELDON-MINI", _tabarena_classification_run_kwargs
 )
 
+_TRAINING_DATA = TrainingData(
+    trained_on_real_data=False,
+    source=(
+        "https://huggingface.co/Neuralk-AI/seldon and https://huggingface.co/Neuralk-AI/seldon-mini, 'Pretraining', "
+        "and https://arxiv.org/abs/2611.32257, Sec. 3.2: synthetic tables alone"
+    ),
+)
+
 seldon_info = ModelInfo(
     model_cls=SeldonModel,
     search_space=gen_seldon,
     method_metadata=seldon_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=SeldonModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )
 seldon_mini_info = ModelInfo(
     model_cls=SeldonMiniModel,
@@ -88,4 +98,5 @@ seldon_mini_info = ModelInfo(
     method_metadata=seldon_mini_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=SeldonMiniModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )

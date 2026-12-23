@@ -9,6 +9,8 @@ How this file stays in order:
 - A key is ``<section>-<level>`` (``rows-small``, ``temporal-gap``), and a subset states its threshold in ``about``.
 - A subset is official from :data:`OFFICIAL_AT` datasets on. One below it stays listed, needs data, and gets no
   leaderboard by default.
+- A subset is also what a pipeline step acts on: the element names its key (``acts_on``), and an entrant that
+  changes the step runs on that subset alone. A subset that only serves this has ``board=False``.
 - Crosses of two subsets are not free: the two size limits crossed with the split kind and with the task type are
   the whole list (:data:`CROSSES`).
 - The facts the rules read are declared by Data Foundry or measured from the rows; the rules, thresholds, labels
@@ -284,7 +286,7 @@ METRIC = (
     ),
     DatasetSubset(
         "metric-decision",
-        "Decisions at a threshold",
+        "Score depends on a cut-off",
         "Metric",
         lambda f: f.metric.isin(DECISION_METRICS),
         "the score depends on a cut-off: cost matrix, balanced accuracy, net revenue at a cost, early-detection utility",
@@ -335,6 +337,28 @@ DOMAIN = (
     ),
 )
 
+# What a step can change: the tasks a calibration or a decision rule can move the error of. They decide where an
+# entrant that changes such a step runs, and have no leaderboard of their own.
+POST = (
+    DatasetSubset(
+        "can-calibrate",
+        "A temperature can change the error",
+        "Post-processing",
+        lambda f: f.can_calibrate,
+        "classification tasks whose metric reads probabilities as values, not their order alone",
+        board=False,
+    ),
+    DatasetSubset(
+        "can-threshold",
+        "A decision threshold can change the error",
+        "Post-processing",
+        lambda f: f.can_threshold,
+        "binary tasks whose metric takes labels; fewer than metric-decision, whose other metrics pick the cut-off "
+        "themselves or have several classes",
+        board=False,
+    ),
+)
+
 # The two size limits a method is often built for, and the only crosses of the catalog: each limit with the split
 # kind and with the task type.
 SIZE_LIMITS = (
@@ -372,6 +396,7 @@ DATASET_SUBSETS = SubsetCatalog(
         *MODALITY,
         *TARGET,
         *METRIC,
+        *POST,
         *DOMAIN,
         *SIZE_LIMITS,
         *CROSSES,

@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import ClassVar
 
 import pandas as pd
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import AS_METHOD, TabArenaV0pt2Alpha
-from tabarena.contexts.tabarena_v0pt2.dataset_subsets import build_facts, measure_release, write_facts
-from tabarena.contexts.tabarena_v0pt2.ledger import Answer, Decision, Entrant, Ledger, LedgerError, Run
+from tabarena.contexts.tabarena_v0pt2.dataset_subsets import (
+    DatasetSubset,
+    SubsetCatalog,
+    build_facts,
+    measure_release,
+    write_facts,
+)
+from tabarena.contexts.tabarena_v0pt2.ledger import Answer, Decision, Entrant, Ledger, Run
 from tabarena.contexts.tabarena_v0pt2.ledger.__main__ import main
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Scope
 from tabarena.contexts.tabarena_v0pt2.ledger.read import Reader, changes
 from tabarena.contexts.tabarena_v0pt2.ledger.report import entrant_status, run_status, version_notes
-from tabarena.pipeline import GroupKey, Temperature
+from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Temperature
+from tabarena.pipeline.element import element
+from tabarena.pipeline.elements.features import FeatureStep
 from tabarena.run import RunEnv, run_item
 from tabarena.store import ResultStore, pack, upload, write_references
 from tabarena.store.folder import folder_bucket
@@ -25,30 +33,48 @@ DATASETS = ("toy_binary", "toy_multi", "toy_reg")
 SYSTEM, FIRST, NEW = "ToySystem@2026-01-01", "ToyCalibrated@2026-01-01", "ToyTuned@2026-01-07"
 ON_MULTI, ON_REG, UNRUN = "ToyCalibrated@2026-01-05", "ToyCalibrated@2026-01-06", "ToyCalibrated@2026-01-08"
 CALIBRATED = Temperature(min_rows=50)
-SCOPES = (
-    Scope("multi", "the multiclass task", lambda spec: spec.name == "toy_multi"),
-    Scope("reg", "the regression task", lambda spec: spec.name == "toy_reg"),
+
+
+@element("toy_on_regression", version=1)
+@dataclasses.dataclass(frozen=True)
+class OnRegression(FeatureStep):
+    """A feature step that says it acts on the regression task."""
+
+    scope: ClassVar[str] = "value"
+    acts_on: ClassVar[str | None] = "toy-reg"
+
+    def consumes(self, info) -> list[str]:
+        return []
+
+
+SUBSETS = SubsetCatalog(
+    (
+        DatasetSubset("can-calibrate", "the multiclass task", "Toys", lambda f: f.problem_type == "multiclass"),
+        DatasetSubset("toy-reg", "the regression task", "Toys", lambda f: f.problem_type == "regression"),
+    ),
+    official_at=1,
 )
 
 
 def _ledger() -> Ledger:
     on = {"calibration": CALIBRATED}
+    stepped = {"features": DEFAULT_FEATURES.plus("toy", OnRegression())}
     entrants = (
         Entrant(SYSTEM, version="1", validation=AS_METHOD),
         Entrant(FIRST, version="1", validation=AS_METHOD),
-        Entrant(ON_MULTI, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="multi"),
-        Entrant(ON_REG, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="reg"),
+        Entrant(ON_MULTI, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on),
+        Entrant(ON_REG, "1", AS_METHOD, parent=FIRST, note="another feature step", pipeline=stepped),
         Entrant(NEW, version="1", validation=AS_METHOD),
-        Entrant(UNRUN, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on, scope="multi"),
+        Entrant(UNRUN, "1", AS_METHOD, parent=FIRST, note="calibrated", pipeline=on),
     )
     runs = (
         Run("first", "datasets", "How do the toys do?", (SYSTEM, FIRST, NEW), splits="full"),
         Run("on-multi", "model", "What does a calibration add?", (ON_MULTI,), splits="full"),
-        Run("on-reg", "model", "What does a calibration add?", (ON_REG,), splits="full"),
+        Run("on-reg", "model", "What does a feature step add?", (ON_REG,), splits="full"),
         Run("on-unrun", "model", "What does a calibration add?", (UNRUN,), splits="full"),
     )
     decisions = (Decision("2026-01-01", "choose", (SYSTEM, FIRST), evidence="the first run"),)
-    return Ledger(entrants, runs, decisions, SCOPES)
+    return Ledger(entrants, runs, decisions, subsets=SUBSETS)
 
 
 @pytest.fixture(scope="module")
@@ -111,30 +137,31 @@ def test_an_entrant_with_a_scope_reads_its_own_results_inside_it_and_its_parents
     assert (mine[~outside] != theirs.reindex(mine.index)[~outside]).any(), "the calibration changes a log loss"
 
 
-def test_an_entrant_with_a_scope_is_read_as_one_with_its_parent_when_both_run_one_version(read):
-    assert read.scope_faults(FIRST) == [] and read.scope_faults(ON_MULTI) == [] and read.scope_faults(ON_REG) == []
+def test_two_entrants_of_a_line_have_scopes_of_their_own(read):
     entries = read.entries(ON_REG)
     holds = entries.groupby("dataset").entrant.unique().map(list).to_dict()
     assert holds == {"toy_binary": [FIRST], "toy_multi": [FIRST], "toy_reg": [ON_REG]}
-    assert read.scope_faults(UNRUN) == []
     (why,) = read.why_not(UNRUN)
     assert why.startswith("Its results are incomplete"), "its run has no upload"
 
-    other = Entrant("ToyCalibrated@2026-01-09", "2", AS_METHOD, parent=FIRST, scope="multi")
-    ledger = read.ledger.extended(
-        entrants=(other,), runs=(Run("other-code", "model", "What does version 2 add?", (other.id,)),)
+
+def test_a_second_row_is_outside_the_rating(read):
+    decisions = (
+        Decision("2026-01-10", ("admit", "second-row"), (ON_MULTI,), evidence="cheaper on the multiclass task"),
     )
 
-    class Extended(TabArenaV0pt2Alpha):
+    class Two(TabArenaV0pt2Alpha):
         pass
 
-    Extended.ledger = ledger
-    extended = Reader(Extended, read.store)
-    (fault,) = extended.scope_faults(other.id)
-    assert "version 2 of ToyCalibrated and its parent version 1" in fault
-    with pytest.raises(LedgerError, match="not read as one with its parent"):
-        extended.entries(other.id)
-    assert extended.why_not(other.id) == [fault]
+    Two.ledger = read.ledger.extended(decisions=decisions)
+    two = Reader(Two, read.store)
+    (row,) = two.second_rows().itertuples(index=False)
+    assert (row.line, row.entrant, row.instead_of) == ("ToyCalibrated", ON_MULTI, FIRST)
+    assert row.elo == pytest.approx(read.compare(ON_MULTI).entries.elo_entrant.iloc[0]), "in place of the chosen one"
+    pd.testing.assert_series_equal(
+        two.evaluate().leaderboard("headline").elo, read.evaluate().leaderboard("headline").elo
+    )
+    assert read.second_rows().empty
 
 
 def test_the_leaderboard_of_the_ledger_is_the_contexts_until_an_entrant_stands_in(read):
@@ -201,7 +228,7 @@ def test_the_view_of_a_line_gives_every_entrant_its_elo_in_place_of_the_chosen_o
 def test_the_status_reads_every_entrant_where_its_results_are(read):
     status = entrant_status(TabArenaV0pt2Alpha, read.store).set_index("entrant")
     assert list(status.stored) == ["", "", "on-multi", "on-reg", "", "on-unrun"]
-    assert list(status.scope) == ["", "", "multi", "reg", "", "multi"]
+    assert list(status.scope) == ["", "", "can-calibrate", "toy-reg", "", "can-calibrate"]
     assert list(status.results) == ["complete"] * 5 + ["none"]
     assert status.loc[ON_MULTI, "record_versions"] == "none: 3", "its own records are those of its scope"
     runs = run_status(TabArenaV0pt2Alpha, read.store).set_index("run")
@@ -247,7 +274,7 @@ def test_the_changes_of_an_entrant_are_read_from_its_entry_and_its_parents(read)
     ledger = read.ledger
     assert changes(ledger, ledger.entrant(FIRST), TabArenaV0pt2Alpha) == ""
     assert changes(ledger, ledger.entrant(ON_MULTI), TabArenaV0pt2Alpha) == (
-        f"calibration: {CALIBRATED!r}; on the scope multi"
+        f"calibration: {CALIBRATED!r}; on can-calibrate"
     )
     newer = Entrant("ToyCalibrated@2026-02-01", "2", None, parent=FIRST)
     assert changes(ledger.extended(entrants=(newer,)), newer, TabArenaV0pt2Alpha) == (
@@ -257,8 +284,9 @@ def test_the_changes_of_an_entrant_are_read_from_its_entry_and_its_parents(read)
     steps = TabArenaV0pt2Alpha.features.without("text").plus("group_key", GroupKey())
     first = ledger.entrant(FIRST)
     keyed = Entrant("ToyCalibrated@2026-02-02", "1", first.validation, parent=FIRST, pipeline={"features": steps})
-    assert changes(ledger.extended(entrants=(keyed,)), keyed, TabArenaV0pt2Alpha) == (
-        "features: with group_key GroupKey(), without text"
+    ledger = Ledger((first, keyed), subsets=TabArenaV0pt2Alpha.dataset_subsets)
+    assert changes(ledger, keyed, TabArenaV0pt2Alpha) == (
+        "features: with group_key GroupKey(), without text; on grouped-label-per-row and modality-text"
     )
 
 
@@ -301,3 +329,29 @@ def test_the_leaderboard_command_gives_the_chosen_entrants_and_their_dataset_sub
     assert "holds the facts of" in capsys.readouterr().err
     assert main(["leaderboard", *store, "--subsets", "rows-huge", "--facts", str(facts)]) == 2
     assert "no dataset subset 'rows-huge'" in capsys.readouterr().err
+
+
+def test_the_report_names_the_entrants_of_the_ledger_alone_and_what_is_not_known_of_them(read, tmp_path, monkeypatch):
+    from tabarena.contexts.tabarena_v0pt2.ledger.disclosure import report_page, training_data
+    from tabarena.utils.training_data import UNSTATED, TrainingData
+
+    assert training_data(read.ledger.entrant(FIRST)) == {"ToyCalibrated": UNSTATED}, "nobody stated it: yes"
+    page = report_page(read, on="2026-01-12", certificates=tmp_path)
+    assert "| ToyCalibrated | ToyCalibrated@2026-01-01 | yes | none |" in page
+    assert "| ToyCalibrated | ToyCalibrated is pretrained and has no certificate of the contamination tier |" in page
+    assert "ToyTuned" not in page.split("## Leak checks")[1], "it is in the store, and not on the leaderboard"
+    assert f"Entrants that needed none: {SYSTEM}, {FIRST}." in page
+    from tabarena.method.registry import method_entry
+
+    monkeypatch.setattr(method_entry("ToySystem").cls, "training_data", None, raising=False)
+    monkeypatch.setattr(
+        method_entry("ToyCalibrated").cls, "training_data", TrainingData(False, "https://example.org"), raising=False
+    )
+    page = report_page(read, on="2026-01-12", certificates=tmp_path)
+    assert "No pretrained weights: ToySystem." in page
+    assert "| ToyCalibrated | ToyCalibrated@2026-01-01 | no | https://example.org |" in page
+    with pytest.raises(ValueError, match="count as trained on real data"):
+        TrainingData(trained_on_real_data=False, source="")
+    out = tmp_path / "REPORT.md"
+    store = ["--store", str(read.store.root), "--arena", ARENA]
+    assert main(["report", *store, "--path", str(out)]) == 0 and out.read_text().startswith("# What to know before")

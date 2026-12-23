@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tabarena.models._method_metadata import MethodMetadata
+    from tabarena.utils.training_data import TrainingData
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,10 @@ class ModelInfo:
         ``None`` (the default) means the model has nothing to prefetch (tree / linear baselines).
         Consumed by :func:`tabarena.models.prefetch.prefetch_weights`, the single standardized entry
         point for warming weights before a benchmark runs.
+    training_data
+        What the pretrained weights were trained on (:class:`tabarena.utils.training_data.TrainingData`):
+        whether any real data, and where the authors say so. Weights (``prefetch_weights`` is set) without a
+        statement count as trained on real data. ``None`` for a model without pretrained weights.
     superseded
         True when a newer entry has replaced this one and the two cannot be installed together,
         because `pip_extra` pins a version the newer entry excludes. The model stays registered so
@@ -58,4 +63,5 @@ class ModelInfo:
     method_metadata: MethodMetadata
     pip_extra: tuple[str, ...] = field(default_factory=tuple)
     prefetch_weights: Callable[[], Iterable[str | Path] | Mapping[str, str | Path] | str | Path | None] | None = None
+    training_data: TrainingData | None = None
     superseded: bool = False

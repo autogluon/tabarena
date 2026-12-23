@@ -207,7 +207,7 @@ class TabArenaV0pt2Context:
             workers: The datasets whose entries are computed at one time, in threads. An ensembled entry calls
                 the scorer of its task a thousand times on the validated rows of a split, which takes minutes
                 on a split with a million rows, and that time is spent in numpy and scikit-learn, where threads
-                run side by side. The entries do not depend on the number.
+                run side by side. The errors of the entries do not depend on the number.
             seed_replicate: The seed replicate whose records make the entries: 0 on the leaderboard, another one in
                 the store of a seed study.
             ks: The entries of a tuning trajectory in place of those of the leaderboard: the default, and tuned@k
@@ -226,14 +226,15 @@ class TabArenaV0pt2Context:
         """
         import pandas as pd
 
-        from tabarena.contexts.tabarena_v0pt2.tuning import COLUMNS, Tuner, trajectory_ks
+        from tabarena.contexts.tabarena_v0pt2.tuning import COLUMNS, Tuner, arena_pipeline, trajectory_ks
         from tabarena.method import method_entry
         from tabarena.store import RecordSource
 
         planned, specs, entry = self.configs_of(method), self.specs(), method_entry(method)
         post = self.config.post_hoc_of(method) if post is None else post
         counts = [planned] if ks is None else trajectory_ks(planned, ks) or [planned]
-        how = {"kind": entry.leaderboard_kind, "default": entry.default_pipeline}
+        usual = entry.default_pipeline if entry.kind == "system" else arena_pipeline(self.config)
+        how = {"kind": entry.leaderboard_kind, "default": usual}
         ran = set(store.records(method, upload=upload, governs=True, seed_replicate=seed_replicate).dataset)
 
         def of(spec: TaskSpec) -> list[pd.DataFrame]:
@@ -462,7 +463,7 @@ class TabArenaV0pt2Context:
     ) -> pd.DataFrame:
         """The leaderboard of a view as the table the leaderboard Space reads.
 
-        The descriptor facts of a method come from its registry entry, and whether its results are verified
+        The descriptor facts of a method come from its registry entry, and whether its data was checked
         from the pointer of its upload in ``store``. The table is of one tuning view, the one over the configs
         of a method unless ``tuning`` names the other: the default, the tuned and the ensembled entry of every
         method.
@@ -476,9 +477,9 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.website.leaderboard import website_leaderboard
 
         evaluated = [name for name, state in evaluation.states.items() if state.state != "incomplete"]
-        verified = {name: store.verified(name) for name in evaluated}
+        data_checked = {name: store.data_checked(name) for name in evaluated}
         options.setdefault("tuning", "configs")
-        return website_leaderboard(evaluation, view, verified=verified, **options)
+        return website_leaderboard(evaluation, view, data_checked=data_checked, **options)
 
     def dataset_facts(self) -> pd.DataFrame:
         """The facts of the release's datasets that the dataset subsets of the config read: one row per dataset
@@ -533,7 +534,7 @@ class TabArenaV0pt2Context:
     ) -> dict[Path, int]:
         """Write the leaderboard of every entrant pool and every dataset filter of the website into ``folder``.
 
-        The datasets of a filter come from the catalog of the release, and whether results are verified from
+        The datasets of a filter come from the catalog of the release, and whether the data was checked from
         the pointers in ``store``, as for :meth:`website_leaderboard`. The tables are of the tuning view over
         the configs of a method unless ``tuning`` names the other, and the pages the Space embeds are written
         next to them into ``pages.sqlite``. The trajectory pages are written with ``trajectories``, the
@@ -553,10 +554,10 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.website.leaderboard import write_website_grid
 
         evaluated = [name for name, state in evaluation.states.items() if state.state != "incomplete"]
-        verified = {name: store.verified(name) for name in evaluated}
+        data_checked = {name: store.data_checked(name) for name in evaluated}
         options.setdefault("tuning", "configs")
         catalog = self.catalog(count_categories=count_categories)
-        return write_website_grid(evaluation, catalog, folder, view, verified=verified, **options)
+        return write_website_grid(evaluation, catalog, folder, view, data_checked=data_checked, **options)
 
     def certificate(self, method: str) -> Certificate | None:
         """The certificate a plan schedules ``method`` under: the newest one that holds for the installed code
@@ -565,6 +566,21 @@ class TabArenaV0pt2Context:
         from tabarena.certify import valid_certificate
 
         return valid_certificate(method, self.certificates, tiers=self.certify_tiers, release=self.release)
+
+    def _uncovered_features(self, method: str, study: Mapping[str, Any] | None) -> str:
+        """Why the certificates of ``method`` do not cover the feature steps ``study`` replaces, as one clause;
+        empty when they do, or when it replaces none.
+
+        Feature steps decide what a model reads of a row and of its group, so the method's own certificate says
+        nothing about others. One made with these steps does, when its ``respects_groups`` passed.
+        """
+        from tabarena.certify.certificate import why_not_covered
+        from tabarena.run.plan import stored_study
+
+        if (study or {}).get("features") is None:
+            return ""
+        made_with = stored_study({name: element for name, element in study.items() if name != "validation"})
+        return why_not_covered(method, made_with, self.certificates)
 
     def plan_study(
         self,
@@ -661,13 +677,15 @@ class TabArenaV0pt2Context:
             start_reason: Why a person picked ``start_steps``; the batch keeps it with each such step.
 
         Raises:
-            CertificateError: A method has no certificate that holds, and no reason was given.
+            CertificateError: A method has no certificate that holds, or none made with the feature steps the
+                study replaces, and no reason was given.
             UnmappedFallbackError: An earlier run needed a step the method no longer holds, and no start was picked.
             ValueError: The plan is a study and has no name, or ``start_steps`` come without a reason.
         """
         from tabarena.certify import why_no_certificate
         from tabarena.run import plan
 
+        self.config.check_values()
         if budget is not None and budget != self.policy and not study_name:
             raise ValueError(
                 "A plan under another budget policy than the arena's is a study: give it a study_name. Its "
@@ -677,9 +695,11 @@ class TabArenaV0pt2Context:
         names = [spec.name for spec in self.tasks(chosen, datasets)]
         keys, without = {}, {}
         for method in methods:
-            certificate = self.certificate(method)
-            if certificate is not None:
+            certificate, uncovered = self.certificate(method), self._uncovered_features(method, study)
+            if certificate is not None and not uncovered:
                 keys[method] = certificate.key
+            elif uncovered:
+                without[method] = uncovered
             else:
                 without[method] = why_no_certificate(
                     method, self.certificates, tiers=self.certify_tiers, release=self.release
@@ -688,7 +708,9 @@ class TabArenaV0pt2Context:
             lines = "\n".join(f"  {method}: {why}." for method, why in without.items())
             raise CertificateError(
                 f"{len(without)} of {len(methods)} methods cannot be planned:\n{lines}\n"
-                "Run `python -P -m tabarena.certify <method>`, or pass uncertified=<reason> to plan them anyway."
+                "Run `python -P -m tabarena.certify <method>`, or for an entrant with other feature steps `python -P "
+                "-m tabarena.contexts.tabarena_v0pt2.ledger certify <entrant>`, or pass uncertified=<reason> to plan "
+                "them anyway."
             )
         steps, why = self._start_steps(methods, names, results, start_steps, start_reason)
         asked = configs if isinstance(configs, Mapping) else dict.fromkeys(methods, configs)

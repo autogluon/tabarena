@@ -4,6 +4,7 @@ from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.limix_2.hpo import gen_limix_2
 from tabarena.models.limix_2.model import LimiX2Model
+from tabarena.utils.training_data import TrainingData
 
 _limix_2_common = {
     "compute": "gpu",
@@ -66,6 +67,18 @@ limix_2_method_metadata = limix_2_descriptor.method_metadata(
 )
 
 
+_TRAINING_DATA = TrainingData(
+    trained_on_real_data=False,
+    source=(
+        "https://github.com/autogluon/tabarena/issues/648#issuecomment-6793554305 and "
+        "https://arxiv.org/abs/2609.17488v2, p. 3 and p. 24"
+    ),
+    note=(
+        "The first checkpoint of the model was trained on real tables through two bugs, which its authors say are "
+        "fixed in this one."
+    ),
+)
+
 limix_2_info = ModelInfo(
     model_cls=LimiX2Model,
     search_space=gen_limix_2,
@@ -78,4 +91,5 @@ limix_2_info = ModelInfo(
         "nvtx",
     ),
     prefetch_weights=LimiX2Model.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )

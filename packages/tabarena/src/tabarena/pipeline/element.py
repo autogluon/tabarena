@@ -86,6 +86,13 @@ def class_of(id: str) -> type | None:
     return _ELEMENTS[(id, max(versions))] if versions else None
 
 
+def acts_on(obj: Any) -> str | None:
+    """The dataset subset outside which an element changes nothing (``acts_on`` of its class), as a key of the
+    arena's subset catalog; ``None`` for an element that can change any task.
+    """
+    return getattr(type(obj), "acts_on", None)
+
+
 def newest(id: str) -> Any:
     """The element ``id`` at the newest version this code registers, with its default parameters.
 
