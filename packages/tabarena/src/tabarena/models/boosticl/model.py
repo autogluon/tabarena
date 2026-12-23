@@ -53,6 +53,7 @@ class BoostICLModel(AbstractTorchModel):
         "boosticl.s23_state",
     )
 
+    needs_validation = True  # without X_val a binary fit holds out a random 10% of the training rows
     _supported_problem_types: ClassVar[list[str]] = ["binary", "multiclass"]
     default_resources_physical_cores_only = True
     default_num_gpus = 1
@@ -62,6 +63,7 @@ class BoostICLModel(AbstractTorchModel):
     _default_ag_args_ensemble_extra: ClassVar[dict] = {
         "fold_fitting_strategy": "sequential_local",
         "refit_folds": True,
+        # Only the refit on all rows predicts (refit_folds), so a seed per fold would average nothing.
         "vary_seed_across_folds": False,
     }
 
@@ -93,10 +95,13 @@ class BoostICLModel(AbstractTorchModel):
         num_gpus: int = 0,
         **kwargs,
     ):
+        import time
+
         import numpy as np
         from autogluon.core.utils.exceptions import TimeLimitExceeded
         from boosticl import BoostICLClassifier, FitTimeExceeded
 
+        start = time.time()
         if getattr(self, "_fit_num_gpus_requested", None) == 0:
             num_gpus = 0
         params = self._get_model_params().copy()
@@ -111,13 +116,16 @@ class BoostICLModel(AbstractTorchModel):
         self.device = device  # also the shared network's device
 
         X = self.preprocess(X, is_train=True)
+        if X_val is not None:
+            X_val, y_val = self.preprocess(X_val), np.asarray(y_val)
+        if time_limit is not None:
+            # The library checks its estimate against the budget that is left after preprocessing.
+            time_limit = time_limit - (time.time() - start)
         # The estimator scopes its thread count and float settings to each call and restores them.
         self.model = BoostICLClassifier(device=device, n_jobs=num_cpus, **params)
         try:
             # A fold's rows can miss a class; the estimator keeps one output column per label of the task.
             # Binary targets stop their boosting rounds on the log loss of the validation rows.
-            if X_val is not None:
-                X_val, y_val = self.preprocess(X_val), np.asarray(y_val)
             self.model.fit(
                 X, np.asarray(y), X_val=X_val, y_val=y_val, classes=np.arange(self.num_classes), time_limit=time_limit
             )
