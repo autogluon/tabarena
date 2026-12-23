@@ -663,17 +663,18 @@ def test_the_config_states_the_values_the_code_runs_with():
     TabArenaV0pt2Alpha.check_values()
     config = TabArenaV0pt2Alpha
     for field, change in (
-        ("inner_rules", {"small_repeats": 3}),
         ("post_hoc_rules", {"min_rows": 100}),
         ("tuning", {"ensemble_size": 10}),
         ("failures", {"kill_grace_s": 1.0}),
         ("rating", {"bootstrap_rounds": 5}),
-        ("certify_rules", {"joint_prediction": 0.5}),
+        ("certify", {"joint_prediction": 0.5}),
         ("updates", {"picks": ("text",)}),
     ):
         other = type("Other", (config,), {field: replace(getattr(config, field), **change)})
         with pytest.raises(ValueError, match=f"states other values than the code runs with: {field}"):
             other.check_values()
+    with pytest.raises(ValueError, match="goes past the 20 of a tuned model"):
+        replace(config.tuning, trajectory=(2, 25))
 
 
 def test_an_entrant_that_replaces_feature_steps_needs_a_certificate_made_with_them(tmp_path, monkeypatch):

@@ -18,7 +18,7 @@ an index of the rules.
 2. Open the code pointer in the "Held by" column before you rely on a detail. `tabarena/...` lives under
    `packages/tabarena/src/`, `tabflow/...` under `packages/tabflow/src/`.
 3. Read a value from the config, `packages/tabarena/src/tabarena/contexts/tabarena_v0pt2/arena/config.py`. It states
-   every value of the protocol. A rule names the field and never repeats the number.
+   the values of the protocol; those no config changes are defaults in `run_config.py` next to that folder. A rule names the field and never repeats the number.
 4. A rule whose "Held by" says "planned" is decided and has no code yet. Say so when you cite it.
 
 `arena/` below is that folder, and `ledger <command>` is

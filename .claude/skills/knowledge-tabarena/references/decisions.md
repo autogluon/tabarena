@@ -7,7 +7,7 @@ As of 2026-12-23. When a row changes, change its date with it.
 | Topic | Status | Where |
 |---|---|---|
 | Budgets, machines, GPU | Settled | Fields of the config (R-TIME-5) |
-| Reference entry and allowed failures | Settled | `reference`, no bound on imputed cells, and the board has none (R-FAIL-5) |
+| Reference entry and allowed failures | Settled | `config.rating`, no bound on imputed cells, and the board has none (R-FAIL-5) |
 | Configs per tuned model | Settled for now | `config.tuning`; the run itself needs a maintainer's go (R-TUNE-1) |
 | Rare classes | Settled | Dropped below two rows or groups, and disclosed (R-VAL-3) |
 | Dependence on other test rows | Settled | A gate (R-ACCESS-4) |

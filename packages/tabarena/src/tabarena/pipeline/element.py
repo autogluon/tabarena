@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 
 _ELEMENTS: dict[tuple[str, int], type] = {}
+RECORDED_WHEN_SET = {"recorded_when_set": True}
+"""Metadata of a dataclass field that a reference holds only under another value than its default. A parameter that
+states a constant of the element takes it, so that references without the parameter name the same element."""
 
 
 @dataclass(frozen=True)
@@ -47,10 +50,17 @@ def is_element(obj: Any) -> bool:
 
 
 def ref_of(obj: Any) -> ElementRef:
-    """The reference of an element: its id, its version and its parameters as JSON-able data."""
+    """The reference of an element: its id, its version and its parameters as JSON-able data.
+
+    A parameter whose field carries :data:`RECORDED_WHEN_SET` is left out at its default.
+    """
     if not is_element(obj):
         raise TypeError(f"{obj!r} is not a pipeline element (its class lacks the @element decorator).")
-    params = {f.name: _plain(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
+    params = {
+        f.name: _plain(getattr(obj, f.name))
+        for f in dataclasses.fields(obj)
+        if not (f.metadata.get("recorded_when_set") and getattr(obj, f.name) == f.default)
+    }
     return ElementRef(type(obj).element_id, type(obj).element_version, params)
 
 

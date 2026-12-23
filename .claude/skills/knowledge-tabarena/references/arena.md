@@ -9,7 +9,7 @@ pipeline step has rules of its own in [updates.md](updates.md).
 |---|---|---|
 | R-ARENA-1 | The v0.2 run path and the code that only the legacy arenas need do not import each other, except in the converter of hosted legacy results. | `tests/integration/test_import_contract.py::test_import_linter_keeps_both_contracts` |
 | R-ARENA-2 | Legacy results never enter a v0.2 aggregate. The bridge panel reads both and compares the order of methods, never their errors. | `tabarena/contexts/tabarena_v0pt2/bridge.py::bridge_panel` |
-| R-ARENA-3 | An Elo is valid within one release. The first entry of `config.reference` has `config.anchor_elo` on every leaderboard that holds it. | `tabarena/contexts/tabarena_v0pt2/evaluation.py::Evaluation` |
+| R-ARENA-3 | An Elo is valid within one release. The first entry of `config.rating.reference` has `config.rating.anchor_elo` on every leaderboard that holds it. | `tabarena/contexts/tabarena_v0pt2/evaluation.py::Evaluation` |
 | R-ARENA-4 | The leaderboard, every new entrant and every study are on the splits `config.splits` names, which is `core`. `full` is for the core roster, and `lite`, the first split of every task, is for pilots and is not published. | `tabarena/contexts/tabarena_v0pt2/splits.py::SPLIT_SETS` |
 | R-ARENA-5 | The website output is one table per entrant pool and dataset filter, in the folder layout of the BeyondArena tab. | `tabarena/contexts/tabarena_v0pt2/website/leaderboard.py::write_website_grid` |
 | R-ARENA-6 | A website row computed on a part of the datasets of its table says so in its name. | `tabarena/website/website_format.py::partial_tag` |

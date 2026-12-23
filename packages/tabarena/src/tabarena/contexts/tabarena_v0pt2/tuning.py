@@ -122,7 +122,7 @@ PREDICT_SIDE = (
     "cost_infer_usd",
 )
 """The times and costs of an entry that its predicting configs give; missing for an entry without one."""
-TRAJECTORY_KS = (2, 5, 10, 25, 50, 100, 200)
+TRAJECTORY_KS = (2, 5, 10, 20)
 """The config counts a tuning trajectory is drawn over after the default; the count a method runs ends it."""
 TAG_SEPARATOR = "; "
 """What stands between the tags of an entry."""
@@ -377,7 +377,7 @@ def arena_pipeline(config: type[RunConfig]) -> Pipeline:
     from tabarena.contexts.tabarena_v0pt2.run_config import Method
     from tabarena.pipeline import DEFAULT_PIPELINE
 
-    stated = {name: getattr(config, name) for name in ("sampler", "features", "weighting", "final")}
+    stated = {name: getattr(config, name) for name in ("sampler", "features", "weighting")} | {"final": config.refit}
     stated |= Method(configs=1).resolved(config.validation).overrides() | config.pipeline()
     stated |= {place: element for place, element in config.post_hoc.items() if element is not None}
     return DEFAULT_PIPELINE.replace(**stated)

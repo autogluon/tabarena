@@ -116,7 +116,8 @@ out to be faster is fair. One submission is accepted at a time, so the submitter
 
 | You look for | Open |
 |---|---|
-| A value: limit, machine, price, folds, configs, recommended cost | [`arena/config.py`](../../../packages/tabarena/src/tabarena/contexts/tabarena_v0pt2/arena/config.py) |
+| A value: limit, machine, price, folds, configs | [`arena/config.py`](../../../packages/tabarena/src/tabarena/contexts/tabarena_v0pt2/arena/config.py) |
+| Attempts and memory guards of a failed item, the recommended cost of a round | `FailurePolicy` and `UpdatePolicy` in [`run_config.py`](../../../packages/tabarena/src/tabarena/contexts/tabarena_v0pt2/run_config.py) |
 | Who is on the leaderboard and why | `arena/ledger.py`, and its summary `arena/ROSTER.md` |
 | What to know before you quote a result: fallbacks used, training data, what the times leave out | `arena/REPORT.md` |
 | Which datasets are in a subset | `arena/dataset_subsets.py`, or `python -P -m tabarena.contexts.tabarena_v0pt2.dataset_subsets` |

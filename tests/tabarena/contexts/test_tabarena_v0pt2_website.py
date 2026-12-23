@@ -418,7 +418,7 @@ def test_the_pages_of_a_leaderboard_have_its_points_and_its_win_rates(evaluation
 
 def test_the_entries_of_a_trajectory_are_those_of_a_method_over_config_counts(evaluation):
     assert trajectory_ks(1) == [] and trajectory_ks(2) == [2]
-    assert trajectory_ks(25) == [2, 5, 10, 25] and trajectory_ks(30) == [2, 5, 10, 25, 30]
+    assert trajectory_ks(20) == [2, 5, 10, 20] and trajectory_ks(30) == [2, 5, 10, 20, 30]
     assert trajectory_ks(4, (1, 2, 3, 9)) == [2, 3, 4], "the count a method runs ends its trajectory"
 
     store, _ = evaluation

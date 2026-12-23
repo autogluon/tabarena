@@ -4,7 +4,7 @@ The files in this folder state the arena. Everything next to this folder is the 
 
 | File | What it holds | How it changes |
 |---|---|---|
-| `config.py` | The whole protocol in one config: time limits, machines, the default pipeline, the splits, the evaluation, tuning, failures, and how a better step reaches the leaderboard. Values the code holds are stated too and compared. | Edited by hand. |
+| `config.py` | The whole protocol in one config: time limits, machines, the default pipeline, the splits, the evaluation and tuning. Values the code holds are stated too and compared. The handling of failed items and the rounds of a better step are defaults of `RunConfig` in `run_config.py`. | Edited by hand. |
 | `ledger.py` | The entrants (a method at one version with its pipeline), the runs under the protocol, the decisions that put an entrant on the leaderboard, and the open questions. | Edited by hand; a decision is a maintainer's call. |
 | `dataset_subsets.py` | The dataset subsets a leaderboard is also read on (binary tasks, temporal splits with a gap, small data, ...), each a rule over the facts of a dataset with its threshold. A pipeline step names the subset it acts on, which decides where an entrant that changes it runs. | Edited by hand. |
 | `prices.py` | The spot price of each machine type behind the cost of an entry, a dated snapshot. | Edited by hand, with a new snapshot date. |

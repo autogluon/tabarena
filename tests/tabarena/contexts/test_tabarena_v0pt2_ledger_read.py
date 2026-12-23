@@ -91,7 +91,8 @@ def read(tmp_path_factory):
         monkeypatch.setattr(TabArenaV0pt2Alpha, "roster", ledger.roster())
         monkeypatch.setattr(TabArenaV0pt2Alpha, "release", RELEASE)
         monkeypatch.setattr(TabArenaV0pt2Alpha, "splits", "full")
-        monkeypatch.setattr(TabArenaV0pt2Alpha, "reference", ("ToySystem (default)",))
+        rating = dataclasses.replace(TabArenaV0pt2Alpha.rating, reference=("ToySystem (default)",))
+        monkeypatch.setattr(TabArenaV0pt2Alpha, "rating", rating)
         for name in ("first", "on-multi", "on-reg"):
             settings = TabArenaV0pt2Alpha.settings(run=name)
             batch = settings.plan(settings.context(certificates=tmp / "certificates"), uncertified="a test")

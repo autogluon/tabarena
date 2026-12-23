@@ -17,7 +17,9 @@ other limits or with other pipeline elements for a method, is planned as a study
 results never mix with the leaderboard's.
 
 A config is a subclass of :class:`~tabarena.contexts.tabarena_v0pt2.run_config.RunConfig` and sets every field
-that has no default (a config that leaves one unset raises an error naming it).
+that has no default (a config that leaves one unset raises an error naming it). Working values that no config
+chooses stay at their defaults in ``run_config.py``: the attempts and memory guards of a failed item
+(``FailurePolicy``), and the rounds by which a better pipeline step reaches the leaderboard (``UpdatePolicy``).
 ``TabArenaV0pt2Alpha.settings()`` plans the leaderboard and prints its launches, and
 ``TabArenaV0pt2Alpha.settings(run="<name>")`` plans a run of the ledger.
 """
@@ -33,21 +35,19 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
     RTX_PRO_6000,
     T2D_STANDARD_16,
     T2D_STANDARD_32,
+    CachedFeatures,
     CertifyRules,
-    FailurePolicy,
-    InnerRules,
     PostHocRules,
     Rating,
     RunConfig,
+    SeedPolicy,
     TimesFit,
     TuningPolicy,
-    UpdatePolicy,
     hours,
     minutes,
 )
 from tabarena.pipeline import (
     Auto,
-    ContainerSample,
     DatetimeParts,
     DefaultValidation,
     FeatureSteps,
@@ -72,19 +72,19 @@ class TabArenaV0pt2Alpha(RunConfig):
     # their default config (`ledger.py` next to this file, summarised in ROSTER.md).
     ledger = LEDGER
     roster = LEDGER.roster()
-    seed_replicates = (0,)
-    # Seeds from the task's root seed (Data Foundry), each SeedSequence([root, replicate, repeat, fold]) for the
-    # data (inner folds, samplers) and with the config appended for the model; frozen, so only stated here.
-    seeds = Seeds.derive
+    # One seed replicate. Seeds come from the task's root seed (Data Foundry), each SeedSequence([root, replicate,
+    # repeat, fold]) for the data (inner folds, samplers) and with the config appended for the model; the rule is
+    # frozen, so only stated here.
+    seeds = SeedPolicy(replicates=(0,), derive=Seeds.derive)
 
     # The inner validation of a roster method without its own: 5 folds, cut by the task's regime.
     # IID: stratified k-fold on the target (k-fold on a regression).
     # Grouped: group k-fold, whole groups per fold, stratified by a group's class where the outer split is.
     # Temporal: blocked folds, contiguous blocks in time, without the outer gap around a validation block.
     # Every regime keeps entities apart as the outer split does, leaves classes with fewer than 2 rows (or
-    # groups) out of validation, and repeats the 5 folds 5 times at or below 500 rows or groups (not in time).
-    validation = DefaultValidation(folds=5)
-    inner_rules = InnerRules(small_up_to=500, small_repeats=5, temporal_gap=False, rare_class_below=2)
+    # groups) out of the fit and the validation, and repeats the 5 folds 5 times at or below 500 rows or groups
+    # (not in time).
+    validation = DefaultValidation(folds=5, small_up_to=500, small_repeats=5, gap=False, rare_min_rows=2)
 
     # Every model runs until its items pass, with its own fallback steps, and its pipeline elements may differ
     # from the others' (its validation, the sampler of a row-capped step); both are how the code runs.
@@ -94,9 +94,9 @@ class TabArenaV0pt2Alpha(RunConfig):
     # The default pipeline of a model. Every method's version freezes it, so it is stated here and changes in
     # tabarena.pipeline.DEFAULT_PIPELINE with new method versions. A system gets no feature steps and no
     # calibration or decision rule; a method can state its own elements (its fallback steps, e.g. `row_cap`).
-    # Data Foundry's draw for the row budget: at most 1M train rows (the 21 tasks above it), the newest year of a
-    # temporal task extended back, whole groups of a grouped one, stratified on the target of a classification.
-    sampler = ContainerSample()
+    # The sampler is frozen for now, and opening it to a config or an entrant comes later. It is Data Foundry's draw
+    # for the row budget: at most 1M train rows (the 21 tasks above it), the newest year of a temporal task extended
+    # back, whole groups of a grouped one, stratified on the target of a classification.
     features = FeatureSteps(
         (
             ("types", Types()),  # two-valued columns to 0/1, constant and copied columns dropped
@@ -108,7 +108,7 @@ class TabArenaV0pt2Alpha(RunConfig):
         )
     )
     weighting = PassOrResample()  # weights to a model that uses them, rows redrawn by weight for the others
-    final = Auto()  # the fold models predict test; a refit on all rows where the method states one
+    refit = Auto()  # no refit, the fold models predict test; one refit on all rows where the method states it
     # Calibration and the decision rule are applied when results are read, not in the run: a run fits neither, and
     # its stored validation predictions are post-processed once, when the method's results are packed (or at the
     # first read), as a run would: fitted on the inner folds and kept where they lower the validation error.
@@ -122,8 +122,6 @@ class TabArenaV0pt2Alpha(RunConfig):
     # decision threshold can change the error (binary tasks whose metric takes labels), then fits again on all rows,
     # so the threshold has validated rows; on every other task it keeps its one fit on all sampled rows. The run
     # decision-holdout chose this strategy (ledger.py).
-    # Whether inner folds would fit a better threshold is an open question of the ledger
-    # (threshold-by-cross-validation), taken up again at ten such datasets.
     decision_validation = Holdout(fraction=0.2)
 
     # BeyondArena's limits, whatever the size of the task
@@ -138,24 +136,21 @@ class TabArenaV0pt2Alpha(RunConfig):
     gpu_machine = RTX_PRO_6000
     on_demand_above_s = None  # every item on spot
     worker_hours = 24.0
-    # Only what ends for a reason outside the method runs again by itself. An item is ended from outside at its
-    # limit times the factor plus the grace, or when its host is nearly out of memory.
-    failures = FailurePolicy(
-        attempts=3,
-        retried=("infra", "preempted"),
-        kill_factor=1.1,
-        kill_grace_s=120.0,
-        method_memory=0.85,
-        host_nearly_full=0.9,
-        memory_headroom=0.02,
-    )
     prices = PRICES  # fixed spot prices of 2026-12-21 (arena/prices.py)
 
-    reference = ("XGBoost (default)",)
-    anchor_elo = 1000
-    rating = Rating(bootstrap_rounds=100, interval=0.95, seed=0, scale=400, datasets_count="equally")
-    max_imputed_share = None
-    max_failed_share_of_dataset = None
+    # The first reference entry anchors the Elo and stands in for a missing result. The interval is over resamples of
+    # the datasets, which all count the same, and no share of missing results takes an entry off the leaderboard.
+    rating = Rating(
+        reference=("XGBoost (default)",),
+        anchor_elo=1000,
+        scale=400,
+        datasets_count="equally",
+        bootstrap_rounds=100,
+        interval=0.95,
+        seed=0,
+        max_imputed_share=None,
+        max_failed_share_of_dataset=None,
+    )
     # The core splits: every method of the ledger's core roster runs at these settings on every split of a dataset
     # (default config, no tuning, 0 imputed), then BeyondArena's core2k allocation per dataset decides its split
     # count. A dataset keeps at least 3 splits and adds one while it removes at least 3e-4 of the variance of its
@@ -170,26 +165,9 @@ class TabArenaV0pt2Alpha(RunConfig):
 
     # Tuning: 20 configs for every tuned model, the default included, until the open question twenty-configs is
     # answered; the ensemble is greedy over the tried configs.
-    tuning = TuningPolicy(configs=20, ensemble_size=40, trajectory=(2, 5, 10, 25, 50, 100, 200))
-    # A better pipeline step (a text encoder, a calibration): one pilot, then the front and the top three of the
-    # subset it acts on and of all data, then everyone else at the next refresh. The costs are recommendations, and
-    # a maintainer decides on each round. The steps are in the knowledge-tabarena skill, references/updates.md.
-    updates = UpdatePolicy(
-        pilots=1,
-        round_one_front=True,
-        round_one_top=3,
-        round_one_on=("subset", "all"),
-        recommended_usd_per_model=100.0,
-        recommended_usd_per_round=500.0,
-        second_rows=1,
-        refresh=("a new dataset release", "a maintainer's call"),
-        picks=("text", "validation", "threshold", "temperature", "ensemble"),
-    )
-
-    certify_tiers = ("fast",)
-    certify_rules = CertifyRules(joint_prediction=0.01)
-    feature_cache = FEATURE_CACHE
-    require_features = True
+    tuning = TuningPolicy(configs=20, ensemble_size=40, trajectory=(2, 5, 10, 20))
+    certify = CertifyRules(tiers=("fast",), joint_prediction=0.01)
+    feature_cache = CachedFeatures(repository=FEATURE_CACHE, required=True)
 
     name = "tabarena-v0pt2-alpha"
     release = "TabArena-v0.2-dev-hub@2026.12.0-rc8"

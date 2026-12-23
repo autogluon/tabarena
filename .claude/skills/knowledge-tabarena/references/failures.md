@@ -1,6 +1,7 @@
 # Failures and fallback steps
 
-What happens when an item does not finish. Attempts, kill margins and memory guards are in `config.failures`.
+What happens when an item does not finish. Attempts, kill margins and memory guards are the defaults of `RunConfig.failures`
+(`run_config.py::FailurePolicy`), which no config changes.
 
 | Id | Rule | Held by |
 |---|---|---|
@@ -8,7 +9,7 @@ What happens when an item does not finish. Attempts, kill margins and memory gua
 | R-FAIL-2 | Every failed item has a failure record with an exit cause, written by the item for an exception and by the launcher for an item it killed. | `tabarena/run/item.py::record_failure` |
 | R-FAIL-3 | A method is complete when every failure is fixed and rerun, or signed off as unfixable by a maintainer with a class and a reason. Fixing comes first, and only infrastructure failures and preemptions are rerun automatically. | `tabflow/triage.py::triage` |
 | R-FAIL-4 | A method is complete, complete with exclusions, or incomplete, and an incomplete one enters no leaderboard. A method that ran on a release without some dataset is partial: nothing is imputed there, and its row is marked. | `tabarena/contexts/tabarena_v0pt2/evaluation.py::method_state` |
-| R-FAIL-5 | Imputation happens only in evaluation and only on the failed splits. The first entry of `config.reference` stands in, and `max_imputed_share` and `max_failed_share_of_dataset` can bound it. | `tabarena/contexts/tabarena_v0pt2/evaluation.py::EvaluationSettings` |
+| R-FAIL-5 | Imputation happens only in evaluation and only on the failed splits. The first entry of `config.rating.reference` stands in, and `max_imputed_share` and `max_failed_share_of_dataset` of `config.rating` can bound it. | `tabarena/contexts/tabarena_v0pt2/evaluation.py::EvaluationSettings` |
 | R-FAIL-6 | A size limit is data on the method's class, depends only on size and is known before the run. A task beyond it is unsupported input. | `tabarena/method/settings.py::largest_fit_rows` |
 | R-FAIL-7 | No threshold is placed around failing datasets, and no item gets extra time or other hardware. The budget and the machine tier follow from the train cells of the task alone (`large_above_cells`), are set before the run, and hold for every method. | `tabarena/run/budget.py::BudgetPolicy` |
 | R-FAIL-8 | A worker told to end while its host is nearly out of memory records its item as out of memory, and the item does not run again as a preemption. | `tabflow/launcher.py::MemoryWatch` |

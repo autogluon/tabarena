@@ -92,7 +92,7 @@ class TabArenaV0pt2Context:
         self.n_configs = config.configs() if n_configs is None else n_configs
         self.split_sets = dict(split_sets)
         self.certificates = certificates
-        self.certify_tiers = tuple(config.certify_tiers if certify_tiers is None else certify_tiers)
+        self.certify_tiers = tuple(config.certify.tiers if certify_tiers is None else certify_tiers)
         self._specs: dict[str, TaskSpec] | None = None
         self._builds: dict[str, dict[str, str]] = {}
 
