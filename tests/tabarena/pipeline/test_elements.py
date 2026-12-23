@@ -42,6 +42,16 @@ def test_a_reference_rebuilds_its_element():
         from_ref({"id": "no_such_element", "version": 1, "params": {}})
 
 
+def test_a_reference_holds_the_rule_of_small_tasks_only_when_it_is_not_the_default():
+    stated = DefaultValidation(folds=5, small_up_to=500, small_repeats=5)
+    assert stated == DefaultValidation(folds=5) and not {"small_up_to", "small_repeats"} & set(ref_of(stated).params)
+    other = DefaultValidation(folds=5, small_repeats=2)
+    assert ref_of(other).params["small_repeats"] == 2 and from_ref(ref_of(other)) == other
+    assert departures(DEFAULT_PIPELINE.replace(validation=DefaultValidation(small_repeats=2)).refs()) == (
+        "validation: default_validation (small_repeats=2)",
+    )
+
+
 def test_the_elements_that_are_not_the_default_ones_are_named_as_tags():
     assert departures(DEFAULT_PIPELINE.refs()) == ()
     assert departures(SYSTEM_PIPELINE.refs(), SYSTEM_PIPELINE) == ()

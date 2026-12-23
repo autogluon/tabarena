@@ -9,11 +9,14 @@ import pandas as pd
 import pytest
 
 from tabarena.contexts import TabArenaV0pt2Context
+from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
+from tabarena.contexts.tabarena_v0pt2.arena.prices import feature_usd_per_hour
 from tabarena.contexts.tabarena_v0pt2.tuning import (
     COLUMNS,
     Tuner,
     _predicting,
     _trained,
+    arena_pipeline,
     entry_name,
     entry_parts,
     split_tags,
@@ -21,12 +24,38 @@ from tabarena.contexts.tabarena_v0pt2.tuning import (
     tune,
 )
 from tabarena.method import MethodEntry, method_entry, register_method
-from tabarena.pipeline import DEFAULT_PIPELINE, GAP_DROPPED, SAMPLE_BOUND, SYSTEM_PIPELINE
+from tabarena.pipeline import (
+    DEFAULT_PIPELINE,
+    GAP_DROPPED,
+    SAMPLE_BOUND,
+    SYSTEM_PIPELINE,
+    DefaultValidation,
+    NoValidation,
+    Temperature,
+    departures,
+)
 from tabarena.store import RecordSource
 from tests.tabarena.store.conftest import TUNED_DATASETS, tuned_run
 from tests.tabarena.store.helpers import RELEASE, TUNED_CONFIGS
 
 PLANNED = len(TUNED_CONFIGS)
+
+
+ENSEMBLE_CLOCKED = [
+    "time_post_s",
+    "time_to_deploy_s",
+    "time_end_to_end_s",
+    "cost_to_deploy_usd",
+    "cost_end_to_end_usd",
+]
+"""The columns that hold the seconds of an ensemble, which are measured whenever its entry is computed."""
+
+
+def _repeatable(entries: pd.DataFrame) -> pd.DataFrame:
+    """Entries without the times and costs of their ensembled rows, which two evaluations measure anew."""
+    ensembled = entries.variant == "tuned_ensemble"
+    kept = entries.assign(**{column: entries[column].mask(ensembled) for column in ENSEMBLE_CLOCKED})
+    return kept.reset_index(drop=True)
 
 
 def _attempts(charged: dict[int, float]) -> pd.DataFrame:
@@ -79,6 +108,7 @@ def _timed(**columns) -> pd.DataFrame:
         "time_model_predict_s": [3.0, 3.0, 3.0],
         "time_machine_s": [70.0, 70.0, 70.0],
         "usd_per_hour": [3600.0, 3600.0, 3600.0],  # one dollar a second
+        **{f"cached_{clock}_{kind}_s": [0.0] * 3 for clock in ("fit", "predict") for kind in ("cpu", "gpu")},
     }
     return pd.DataFrame(rows | columns)
 
@@ -104,6 +134,19 @@ def test_a_record_of_an_unknown_machine_leaves_the_cost_missing():
     assert _trained(unknown)["time_to_deploy_s"] == 130.0, "the time stays"
     assert _predicting(unknown.iloc[[0]])["cost_infer_usd"] == 5.0
     assert np.isnan(_predicting(unknown.iloc[[1]])["cost_infer_usd"])
+
+
+def test_a_cached_feature_step_costs_what_the_machine_that_computed_it_costs():
+    """Of the 10 s of features, 6 s were computed on a GPU machine and 3 s on a CPU machine; 1 s is the item's own."""
+    cached = _timed(cached_fit_gpu_s=[6.0] * 3, cached_fit_cpu_s=[3.0] * 3, cached_predict_gpu_s=[2.0] * 3)
+    of_cache = (6.0 * feature_usd_per_hour("gpu") + 3.0 * feature_usd_per_hour("cpu")) / 3600.0
+    assert _trained(cached)["cost_to_deploy_usd"] == pytest.approx(of_cache + 1.0 + 120.0)
+    assert _trained(cached)["time_to_deploy_s"] == 130.0, "the price changes, the time does not"
+    in_infer = 2.0 * feature_usd_per_hour("gpu") / 3600.0
+    assert _predicting(cached.iloc[[0]])["cost_infer_usd"] == pytest.approx(in_infer + 3.0)
+
+    other_machine = cached.assign(usd_per_hour=360.0)
+    assert _trained(other_machine)["cost_to_deploy_usd"] == pytest.approx(of_cache + 12.1)
 
 
 @pytest.fixture(scope="module")
@@ -151,7 +194,12 @@ def test_a_method_gets_its_default_its_tuned_and_its_ensembled_entry_per_split(h
         assert tuned.time_final_fit_s == best.time_final_fit_s, "the final fit of the chosen config"
 
         assert mixed.metric_error_val <= tuned.metric_error_val + 1e-9
-        assert 1 <= mixed.n_members <= 5 and mixed.time_to_deploy_s == tuned.time_to_deploy_s
+        assert 1 <= mixed.n_members <= 5
+        ensembling = mixed.time_post_s - tuned.time_post_s
+        assert ensembling > 0, "the seconds that chose the ensemble and fitted its post-processing"
+        assert mixed.time_to_deploy_s == pytest.approx(tuned.time_to_deploy_s + ensembling)
+        assert mixed.time_end_to_end_s == pytest.approx(mixed.time_to_deploy_s + mixed.time_infer_s)
+        assert mixed.charged_s == tuned.charged_s, "the budget is what the runs were charged"
         assert 0 < mixed.time_infer_s <= records.predict_s.sum()
     binary = entries[(entries.dataset == "toy_binary") & (entries.variant == "tuned_ensemble")].iloc[0]
     assert binary.n_members >= 2
@@ -159,7 +207,7 @@ def test_a_method_gets_its_default_its_tuned_and_its_ensembled_entry_per_split(h
     two = tuner.entries(k=2)
     assert set(two[two.variant == "tuned"].config) == {0}, "column a says more than column b"
     assert set(two.n_tried[two.variant != "default"]) == {2} and (two.n_failed == 0).all()
-    assert tune(source, context.specs(), planned=PLANNED, k=2).equals(two)
+    assert _repeatable(tune(source, context.specs(), planned=PLANNED, k=2)).equals(_repeatable(two))
 
 
 def test_a_time_budget_decides_how_many_configs_a_view_tries(hosted, context):
@@ -222,7 +270,8 @@ def test_the_context_gives_the_five_entries_of_a_method(hosted, context):
     assert not np.isnan(entries.metric_error).any()
     one = context.entries(hosted.store(), "ToyTuned", datasets=["toy_f1"])
     assert set(one.dataset) == {"toy_f1"} and len(one) == 5
-    pd.testing.assert_frame_equal(context.entries(hosted.store(), "ToyTuned", workers=4), entries)
+    threaded = context.entries(hosted.store(), "ToyTuned", workers=4)
+    pd.testing.assert_frame_equal(_repeatable(threaded), _repeatable(entries))
 
 
 def test_an_entry_names_its_kind_and_the_elements_that_are_not_the_default_ones(hosted, context, monkeypatch):
@@ -265,6 +314,28 @@ def test_an_entry_names_its_kind_and_the_elements_that_are_not_the_default_ones(
     }, "a fit on fewer rows than the container drew is named on the leaderboard"
 
 
+def test_a_model_is_tagged_with_what_differs_from_the_config_of_the_arena():
+    usual = arena_pipeline(TabArenaV0pt2Alpha)
+
+    def tags(**elements) -> tuple[str, ...]:
+        return departures(usual.replace(**elements).refs(), usual)
+
+    ran = DEFAULT_PIPELINE.replace(
+        features=TabArenaV0pt2Alpha.features,
+        sampler=TabArenaV0pt2Alpha.sampler,
+        validation=DefaultValidation(folds=5),
+        calibration=None,
+        decision=TabArenaV0pt2Alpha.post_hoc["decision"],
+    )
+    assert departures(ran.refs(), usual) == (), "five folds and the threshold on read are the arena's own"
+    (folds,) = tags(validation=DefaultValidation(folds=8))
+    assert folds.startswith("validation: ") and "folds" in folds
+    assert tags(calibration=Temperature()) == ("calibration: temperature",)
+    assert tags(decision=None) == ("decision: none",)
+    (without,) = tags(validation=NoValidation())
+    assert without.startswith("validation: ")
+
+
 def test_a_config_system_has_one_entry_the_ensemble_of_its_first_configs_as_a_system(hosted, context):
     portfolio = MethodEntry(name="Portfolio", cls=object, configs=({}, {}), config_system=True)
     assert (portfolio.kind, portfolio.leaderboard_kind, portfolio.default_pipeline) == (
@@ -285,4 +356,4 @@ def test_a_config_system_has_one_entry_the_ensemble_of_its_first_configs_as_a_sy
     assert set(one.method) == {entry_name("ToyTuned", "tuned_ensemble", "7")} and len(one) == len(TUNED_DATASETS)
     assert set(one.kind) == {"system"}
     by_count = five[(five.variant == "tuned_ensemble") & (five.view == "7")]
-    pd.testing.assert_frame_equal(one.reset_index(drop=True), by_count.reset_index(drop=True))
+    pd.testing.assert_frame_equal(_repeatable(one), _repeatable(by_count))

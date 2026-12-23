@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -354,7 +356,7 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     release(tmp_path, monkeypatch)
     monkeypatch.setenv(ENV_CERTIFICATES, str(tmp_path / "certificates"))
     plan = ["plan", "--release", RELEASE, "--method", "ToySystem", "--configs", "1"]
-    arena = [*plan, "--arena", "tabarena-v0.2", "--subset", "lite", "--no-results", "a test plan"]
+    arena = [*plan, "--arena", "tabarena-v0.2", "--splits", "lite", "--no-results", "a test plan"]
 
     assert main([*plan, "--store", str(tmp_path / "generic")]) == 2
     assert "needs --budget-a and --budget-b" in capsys.readouterr().err
@@ -362,13 +364,13 @@ def test_a_plan_of_an_arena_needs_a_certificate_or_a_reason(tmp_path, monkeypatc
     assert main([*plan, *budget, "--store", str(tmp_path / "generic")]) == 2
     assert "a plan without --arena asks for none" in capsys.readouterr().err
     generic = str(tmp_path / "generic")
-    assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--subset", "lite", "--store", generic]) == 2
-    assert "--subset names a subset of an arena" in capsys.readouterr().err
+    assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--splits", "lite", "--store", generic]) == 2
+    assert "names a split set of an arena" in capsys.readouterr().err
     assert main([*plan, "--budget-a", "1", "--budget-b", "0.5", "--study", "smoke", "--store", generic]) == 2
     assert "smoke is a study of an arena" in capsys.readouterr().err
     assert main([*plan, "--study", "smoke", "--store", generic]) == 2
     assert "smoke is a study of an arena" in capsys.readouterr().err, "the arena is what the command lacks"
-    for empty in (["--subset", ""], ["--uncertified", " "]):  # an empty text is given, and states nothing
+    for empty in (["--splits", ""], ["--uncertified", " "]):  # an empty text is given, and states nothing
         for kind in ([*plan, "--budget-a", "1", "--budget-b", "0.5"], arena):
             with pytest.raises(SystemExit):
                 main([*kind, *empty, "--store", generic])
@@ -441,14 +443,15 @@ def test_a_study_the_arena_names_is_planned_by_its_name(tmp_path, monkeypatch, c
         "a test plan",
     ]
     plan += ["--uncertified", "a smoke run"]
+    temporal = [*plan, "--splits", "full"]  # the toy tasks have no core split count
 
-    assert main([*plan, "--study", "temporal-gap", "--store", str(tmp_path / "gap")]) == 0
+    assert main([*temporal, "--study", "temporal-gap", "--store", str(tmp_path / "gap")]) == 0
     capsys.readouterr()
     planned = RunStore.open(tmp_path / "gap").batch().items
     assert {(item.task.name, item.study_name) for item in planned} == {("toy_time_gap", "temporal-gap")}
     assert {item.study["validation"]["params"]["gap"] for item in planned} == {True}
 
-    assert main([*plan, "--study", "temporal-entities-together", "--store", str(tmp_path / "none")]) == 2
+    assert main([*temporal, "--study", "temporal-entities-together", "--store", str(tmp_path / "none")]) == 2
     assert "runs on no task" in capsys.readouterr().err
     assert not (tmp_path / "none").exists()
 
@@ -705,6 +708,28 @@ def test_certify_keeps_certificates_in_the_store_and_collect_brings_them_home(tm
         main(["certify", "--store", str(store)])
 
 
+def test_the_certificate_of_a_pipeline_comes_home_apart_from_the_method_s_own(tmp_path, monkeypatch):
+    import tabflow.cli as flow_cli
+    from tabarena.certify.certificate import read_certificates
+
+    steps = {"features": {"id": "feature_steps", "version": 1}}
+
+    def certify(argv: list[str], mirror: str | None = None) -> int:
+        stated = json.loads(argv[argv.index("--pipeline") + 1])
+        gate = CheckResult(name="respects_groups", kind="gate", tier="fast", status="pass")
+        made = new_certificate(argv[0], (0,), modules={}, packages={}, results=[gate], pipeline=stated)
+        write_certificate(made, argv[-1])
+        return 0
+
+    monkeypatch.setattr(flow_cli, "_run_certify", certify)
+    store, home = str(tmp_path / "run"), str(tmp_path / "at_home")
+    made = ["certify", "--store", store, "--method", "LightGBM", "--pipeline", json.dumps(steps)]
+    assert main([*made, "--out", str(tmp_path / "machine")]) == 0
+    assert main(["certify", "--store", store, "--collect", "--out", home]) == 0
+    assert len(read_certificates("LightGBM", home, pipeline=steps)) == 1
+    assert read_certificates("LightGBM", home) == []
+
+
 def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_path, capsys):
     store = tmp_path / "run"
     args = ["certify", "--store", str(store), "--method", "TabICLv2"]
@@ -720,6 +745,15 @@ def test_certify_on_a_backend_is_one_job_that_runs_the_same_command_there(tmp_pa
     )
     printed = capsys.readouterr().out
     assert "would run: sky jobs launch" in printed and "--collect" in printed
+    # the pipeline of an entrant reaches the machine as it was given
+    stated = '{"features": {"id": "feature_steps", "version": 1}}'
+    assert main([*args, *sky[:-1], str(tmp_path / "steps"), "--only", "respects_groups", "--pipeline", stated]) == 0
+    (task_file,) = (tmp_path / "steps").glob("cert-*.yaml")
+    run = shlex.split(yaml.safe_load(task_file.read_text())["run"])
+    assert run[-4:] == ["--only", "respects_groups", "--pipeline", stated]
+    with pytest.raises(SystemExit):
+        main([*args, *sky, "--pipeline", "features"])
+    capsys.readouterr()
     assert not (store / "launches").exists()  # a dry run starts nothing and records nothing
     # the card that is named is the card of the machine, and a card without a GPU is refused
     assert main([*args, *sky[:-1], str(tmp_path / "large"), "--accelerator", "RTXPRO6000"]) == 0

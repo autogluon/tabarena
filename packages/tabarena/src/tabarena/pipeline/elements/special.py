@@ -39,6 +39,7 @@ class SmilesDescriptors(FeatureStep):
     ecfp_size: int = 1024
     scope: ClassVar[Scope] = "value"
     cached: ClassVar[bool] = True
+    acts_on: ClassVar[str | None] = "modality-molecules"
 
     def consumes(self, info: TaskInfo) -> list[str]:
         return info.columns("smiles")
@@ -103,6 +104,7 @@ class SpectrumBasic(FeatureStep):
 
     scope: ClassVar[Scope] = "row"
     cached: ClassVar[bool] = True
+    acts_on: ClassVar[str | None] = "modality-spectra"
 
     def consumes(self, info: TaskInfo) -> list[str]:
         return info.columns("spectrum")

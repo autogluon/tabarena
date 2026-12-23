@@ -20,7 +20,7 @@ from tabarena.store import (
     write_pointer,
 )
 from tabarena.store.pack import split_references
-from tabarena.store.r2 import copy_small_tiers, etag_of, put_same_or_absent, read_pointer
+from tabarena.store.r2 import copy_small_tiers, etag_of, is_data_checked, put_same_or_absent, read_pointer
 
 from .helpers import ARENA, FakeS3
 
@@ -84,7 +84,7 @@ def test_an_upload_goes_to_a_new_prefix_and_becomes_live_after_the_check(hosted,
         "arena": ARENA,
         "method": "ToySystem",
         "upload": ref.upload,
-        "verified": False,
+        "data_checked": False,
         "at": layout.stamp(NOW),
     }
     assert bucket.client.keys("results", "pointers/") == [f"pointers/{ARENA}/ToySystem/{layout.stamp(NOW)}.json"]
@@ -98,10 +98,16 @@ def test_an_upload_goes_to_a_new_prefix_and_becomes_live_after_the_check(hosted,
     assert again.upload != ref.upload and bucket.client.keys("results", ref.prefix) == held
     assert read_pointer(bucket, ARENA, "ToySystem")["upload"] == again.upload
     assert len(bucket.client.keys("results", "pointers/")) == 2, "what was live stays on record"
-    verified = write_pointer(bucket, ref, verified=True, now=NOW + 120)
-    assert verified["verified"] and read_pointer(bucket, ARENA, "ToySystem")["upload"] == ref.upload
+    checked = write_pointer(bucket, ref, data_checked=True, now=NOW + 120)
+    assert is_data_checked(checked) and read_pointer(bucket, ARENA, "ToySystem")["upload"] == ref.upload
     with pytest.raises(ValueError, match="results of ToySystem"):
         upload(hosted.packed, arena=ARENA, method="Other", bucket=bucket)
+
+
+def test_a_pointer_with_the_first_name_of_the_data_check_is_read_as_one():
+    assert is_data_checked({"verified": True}) and not is_data_checked({"verified": False})
+    assert not is_data_checked({"data_checked": False, "verified": True}), "the field itself comes first"
+    assert not is_data_checked({})
 
 
 def test_the_bucket_copy_is_held_against_the_manifest(hosted, bucket):

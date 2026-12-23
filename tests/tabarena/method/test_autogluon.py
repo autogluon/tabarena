@@ -178,6 +178,22 @@ def test_a_holdout_with_a_refit_predicts_with_a_model_on_all_rows(tmp_path):
     assert fitted.validation.kind == "holdout"
 
 
+def test_knn_is_fitted_again_on_all_rows_after_a_holdout_and_only_in_this_benchmark(tmp_path):
+    from tabarena.models.knn.model import KNNNewModel
+
+    task = toy_task(tmp_path, n=900)
+    held = fit_method(KNNNewModel, task, study={"validation": Holdout(fraction=0.25)})[-1]
+    assert held.validation.kind == "holdout" and held.report().refit
+    assert held.report().child_fit_rows == [450]
+    split, _, _, _, alone = fit_method(KNNNewModel, task, study={"validation": NoValidation()})
+    assert alone.validation is None and alone.report().refit
+    # the two final models hold the same 600 rows, so they predict the same
+    test = split.test()
+    assert np.allclose(held.predict(test).values, alone.predict(test).values, atol=1e-6)
+    # the legacy arenas read the class, which states no refit
+    assert "refit_folds" not in KNNNewModel._get_default_ag_args_ensemble()
+
+
 def test_without_validation_one_model_is_fitted_on_all_rows_with_the_seed_of_the_final_fit(tmp_path):
     task = toy_task(tmp_path, n=900)
     study = {"validation": NoValidation()}

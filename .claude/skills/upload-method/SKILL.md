@@ -35,6 +35,9 @@ by default**, and makes the small deterministic code edits along the way.
    its setup and log directories, the pinned worktrees and venv, and the SkyPilot bucket data (Step 8).
 5. **A fallback command sheet** only for steps the environment can't run.
 
+This is the flow of TabArena-v0.1 and BeyondArena. A TabArena-v0.2 run goes into the result store instead, see
+[TabArena-v0.2](#tabarena-v02) at the end.
+
 Execution requirements (check before starting; hand off the affected step if missing):
 - a venv with **`tabarena[benchmark]`** installed (look under `~/.venvs/tabarena_*`; run scripts with
   its python from the repo root),
@@ -395,3 +398,24 @@ or system submission" section (that one is for external submissions). The summar
 and what was uploaded; the collapsed Details block carries the method key, suite and date, the r2
 destinations, the `verified` state, and whether `update-leaderboard` is the next step. Do not paste
 this Report into the PR body.
+
+## TabArena-v0.2
+
+A v0.2 run has no `results.pkl`, no `info.py` upload fields and no `methods.py` entry. Its results go into a result
+store, and its place on the leaderboard is a decision of the ledger (`knowledge-tabarena` skill). Per method:
+
+```bash
+python -P -m tabarena.store pack   --items <run>/items/<Method> --out <packed> --post-hoc <place>=<element>
+python -P -m tabarena.store upload --run <packed> --arena TabArena-v0.2 --method <Method> --root <folder> --no-dry-run
+python -P -m tabarena.store verify --root <folder> --arena TabArena-v0.2 --method <Method>
+python -P -m tabarena.contexts.tabarena_v0pt2.ledger status --store <folder>
+```
+
+1. Pack with the elements `TabArenaV0pt2Alpha.post_hoc_of(<Method>)` names, so that no read fits them (R-STORE-14).
+2. Upload into a folder first and look at `ledger status`: the entrant is complete with no imputed cell, or it is not
+   ready (R-ARENA-13).
+3. Upload to the Hub (`--hub <namespace>/<name>` in place of `--root`): first the dry run, then `--no-dry-run` after the
+   maintainer agreed. An upload is never overwritten; a correction is a new one.
+4. `verify --hub <namespace>/<name> --mark-checked` compares every record and sets `data_checked`. Report it as "the
+   upload matches its records". It does not mean that somebody reproduced the results (R-STORE-15).
+5. Go on with `ledger compare` and the maintainer's decision.

@@ -235,6 +235,8 @@ def test_tiny_rule():
     assert (tiny.n_folds, tiny.repeats, len(tiny.folds)) == (5, 5, 25)
     temporal = DefaultValidation()(toy_train(300, time="numeric"), seed=1)
     assert (temporal.n_folds, temporal.repeats) == (5, 1)
+    stated = DefaultValidation(small_up_to=300, small_repeats=2)
+    assert [(s.n_folds, s.repeats) for s in (stated(toy_train(n), seed=1) for n in (300, 301))] == [(5, 2), (8, 1)]
 
 
 @pytest.mark.parametrize("regime", [{}, {"groups": 30}, {"time": "numeric"}])

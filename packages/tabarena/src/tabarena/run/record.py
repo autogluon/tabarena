@@ -147,6 +147,10 @@ class Timing(_Model):
     """``sampler``, ``features``, ``model``, ``validation``, ``post``, ``read``, ``warmup``, ``prepare_predict``, ..."""
     feature_cache: dict[str, str] = Field(default_factory=dict)
     """Per feature step: ``hit``, ``miss`` or ``off``."""
+    cached_step_s: dict[str, dict[str, float]] = Field(default_factory=dict)
+    """Per feature step read from the cache: its stored seconds on the train rows (``fit``) and on the test rows
+    (``predict``). The two sums are ``cached_fit_s`` and ``cached_predict_s``. Empty in a record written before
+    the field existed."""
 
 
 class Resources(_Model):

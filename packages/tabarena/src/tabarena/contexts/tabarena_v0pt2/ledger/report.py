@@ -6,6 +6,7 @@ machine. The status reads a result store.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +29,7 @@ ENTRANT_COLUMNS = (
     "current_version",
     "stored",
     "scope",
-    "subset",
+    "splits",
     "results",
     "planned",
     "missing",
@@ -41,7 +42,7 @@ ENTRANT_COLUMNS = (
 RUN_COLUMNS = (
     "run",
     "kind",
-    "subset",
+    "splits",
     "configs",
     "entrant",
     "results",
@@ -189,7 +190,7 @@ def roster_page(config: type[RunConfig]) -> str:
         "(`ledger.py` next to this file) and the histories of its methods (`frozen.json` in each model folder).",
         "Change those and write this file again; a test fails while it differs.",
         "",
-        f"The leaderboard is the chosen entrant of every line on the `{config.subset}` subset of `{config.release}`.",
+        f"The leaderboard is the chosen entrant of every line on the `{config.splits}` splits of `{config.release}`.",
         "An entrant is a method at one version of its history, named by the method and the day it was defined.",
         "",
         "## On the leaderboard",
@@ -208,6 +209,13 @@ def roster_page(config: type[RunConfig]) -> str:
     ]
     lines += _table(columns, rows)
 
+    if standing.second:
+        lines += [
+            "A second row is the cheaper version of a line, shown next to it and outside the rating:",
+            ", ".join(f"{entrant} next to {standing.chosen[line]}" for line, entrant in standing.second.items()) + ".",
+            "",
+        ]
+
     others = [entrant for entrant in ledger.entrants if standing.state(entrant.id) != "chosen"]
     lines += ["## Other entrants", ""]
     if others:
@@ -216,18 +224,19 @@ def roster_page(config: type[RunConfig]) -> str:
                 *_entrant_row(ledger, config, entrant, standing.configs.get(entrant.id, 1))[:3],
                 standing.state(entrant.id),
                 entrant.parent or "",
-                entrant.scope or "every dataset",
+                ", ".join(ledger.scope_of(entrant.id) or ("every dataset",)),
                 changes(ledger, entrant, config),
+                ", ".join(f"{step}: {pick}" for step, pick in entrant.picks.items()),
                 entrant.note,
             ]
             for entrant in others
         ]
         lines += [
-            "Changes are what the entrant's entry states against its parent's. An entrant with a scope has results",
-            "of its own on the datasets of the scope, and its parent's on the others.",
+            "Changes are what the entrant's entry states against its parent's. The scope is the dataset subsets the",
+            "replaced elements act on: an entrant has results of its own there, and its parent's on the others.",
             "",
         ]
-        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Scope", "Changes", "Note"], rows)
+        lines += _table(["Line", "Entrant", "Version", "State", "Parent", "Scope", "Changes", "Picks", "Note"], rows)
     else:
         lines += ["None: every entrant of the ledger is on the leaderboard.", ""]
 
@@ -251,7 +260,7 @@ def roster_page(config: type[RunConfig]) -> str:
         [
             run.name,
             run.kind,
-            run.subset if run.scope is None else f"{run.subset}, {run.scope} scope",
+            run.splits if run.subset is None else f"{run.splits}, on {run.subset}",
             run.configs,
             _named(run.entrants, standing.core_roster),
             ledger.study_of(run.entrants[0]) or "the methods' own keys",
@@ -261,11 +270,27 @@ def roster_page(config: type[RunConfig]) -> str:
         ]
         for run in ledger.runs
     ]
-    header = ["Run", "Kind", "Subset", "Configs", "Entrants", "Results under", "Question", "Answer", "Decisions"]
+    header = ["Run", "Kind", "Splits", "Configs", "Entrants", "Results under", "Question", "Answer", "Decisions"]
     lines += _table(header, rows)
 
-    lines += ["## Scopes", "", "The parts of the datasets an entrant can differ from its parent on.", ""]
-    lines += _table(["Scope", "Tasks"], [[scope.name, scope.about] for scope in ledger.scopes])
+    used = {key for entrant in ledger.entrants for key in ledger.scope_of(entrant.id) or ()}
+    used |= {run.subset for run in ledger.runs if run.subset is not None}
+    lines += [
+        "## Subsets in use",
+        "",
+        "The dataset subsets an entrant differs from its parent on, or a run is on (`dataset_subsets.py`).",
+        "",
+    ]
+    lines += _table(
+        ["Subset", "Datasets"],
+        [[subset.key, subset.about or subset.label] for subset in ledger.subsets if subset.key in used],
+    )
+
+    lines += ["## Open questions", "", "What the protocol leaves open, and what takes it up again.", ""]
+    lines += _table(
+        ["Question", "State", "What holds now", "Taken up again by", "Run"],
+        [[q.asks, q.state, q.holds, q.reopen, q.run or ""] for q in ledger.questions],
+    )
 
     lines += ["## Decisions", ""]
     rows = [
@@ -293,13 +318,13 @@ def roster_page(config: type[RunConfig]) -> str:
     return "\n".join(lines)
 
 
-def _held(context, store: ResultStore, method: str, subset) -> dict[str, Any]:
-    """The state of a method against its plan on a subset, as the columns the two status tables share."""
+def _held(context, store: ResultStore, method: str, splits) -> dict[str, Any]:
+    """The state of a method against its plan on a split set, as the columns the two status tables share."""
     try:
         store.live(method)
     except FileNotFoundError:  # no upload of the method
-        return {"results": "none", "planned": len(context.planned(method, subset)), "missing": None, "open": None}
-    state = context.state(store, method, subset=subset)
+        return {"results": "none", "planned": len(context.planned(method, splits)), "missing": None, "open": None}
+    state = context.state(store, method, splits=splits)
     return {
         "results": state.state,
         "planned": state.planned,
@@ -310,7 +335,7 @@ def _held(context, store: ResultStore, method: str, subset) -> dict[str, Any]:
 
 
 def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
-    """Every entrant of a config's ledger against the leaderboard's subset, from a result store.
+    """Every entrant of a config's ledger against the leaderboard's splits, from a result store.
 
     An entrant is ready for a decision when its ``results`` are ``complete``: every planned item has a record
     and none is excluded, so the entrant has no imputed cell. An entrant with a scope is held against the plan
@@ -342,8 +367,8 @@ def entrant_status(config: type[RunConfig], store: ResultStore) -> pd.DataFrame:
                 "version": entrant.version,
                 "current_version": current_version(entrant.method),
                 "stored": "no run" if study is None else study,
-                "scope": entrant.scope or "",
-                "subset": config.subset,
+                "scope": ", ".join(ledger.scope_of(entrant.id) or ()),
+                "splits": config.splits,
                 "results": state.state if reader.uploaded(entrant.id) else "none",
                 "planned": state.planned,
                 "missing": state.missing if reader.uploaded(entrant.id) else None,
@@ -368,10 +393,13 @@ def version_notes(config: type[RunConfig], store: ResultStore) -> list[str]:
 
 
 def entrant_pipeline(entrant: Entrant) -> dict[str, Any]:
-    """The pipeline elements an entrant replaces, as an item stores them: what its certificate is made with."""
+    """The pipeline elements an entrant's certificate is made with, as an item stores them: those it replaces, without
+    the ones :func:`~tabarena.certify.certificate.read_elements` leaves out.
+    """
+    from tabarena.certify.certificate import read_elements
     from tabarena.run.plan import stored_study
 
-    return stored_study(entrant.pipeline) or {}
+    return read_elements(stored_study(entrant.pipeline) or {})
 
 
 def certificate_notes(ledger: Ledger, folder: str | Path | None = None) -> list[str]:
@@ -381,22 +409,15 @@ def certificate_notes(ledger: Ledger, folder: str | Path | None = None) -> list[
     Feature steps decide what a model reads of a row and of its group (``GroupKey`` hands it the group), so the
     method's own certificate does not cover them. ``ledger certify <entrant>`` makes the certificate.
     """
-    from tabarena.certify import read_certificates
+    from tabarena.certify.certificate import why_not_covered
 
     notes = []
     for entrant in ledger.entrants:
         if "features" not in entrant.pipeline:
             continue
-        held = [
-            certificate
-            for certificate in read_certificates(entrant.method, folder, pipeline=entrant_pipeline(entrant))
-            if certificate.gates("fast").get("respects_groups") == "pass" and not certificate.stale()
-        ]
-        if not held:
-            notes.append(
-                f"{entrant.id} replaces feature steps and has no certificate made with its pipeline in which "
-                f"respects_groups passes: ledger certify {entrant.id} --only respects_groups."
-            )
+        why = why_not_covered(entrant.method, entrant_pipeline(entrant), folder)
+        if why:
+            notes.append(f"{entrant.id}: {why}: ledger certify {entrant.id} --only respects_groups.")
     return notes
 
 
@@ -427,10 +448,10 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
         settings = config.settings(run=run.name)
         side = store.of_study(settings.study)
         context = TabArenaV0pt2Context(config.release, n_configs=settings.configs())
-        subset = context.subset(run.subset)
+        splits = context.split_set(run.splits)
         if settings.datasets is not None or settings.on is not None:
-            subset = within(subset, settings.dataset_names(context))
-        held = {found: _held(context, side, ledger.entrant(found).method, subset) for found in run.entrants}
+            splits = within(splits, settings.dataset_names(context))
+        held = {found: _held(context, side, ledger.entrant(found).method, splits) for found in run.entrants}
         if run.answer is not None:
             answer = run.answer.text
         elif all(state["results"] == "complete" for state in held.values()):
@@ -439,7 +460,7 @@ def run_status(config: type[RunConfig], store: ResultStore, runs: list[str] | No
             answer = "open"
         for found in run.entrants:
             rows.append(
-                {"run": run.name, "kind": run.kind, "subset": run.subset, "configs": run.configs, "entrant": found}
+                {"run": run.name, "kind": run.kind, "splits": run.splits, "configs": run.configs, "entrant": found}
                 | held[found]
                 | {"answer": answer}
             )
@@ -452,7 +473,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", 
     ``results`` is the store of the methods' earlier results, from which each dataset starts at the fallback step
     its earlier run needed.
 
-    A run with a scope names the datasets of its subset the scope holds, which reads the release.
+    A run with a scope names the datasets of its splits the scope holds, which reads the release.
 
     Raises:
         ValueError: The run departs from the protocol of the arena, which one ``tabflow plan`` does not state:
@@ -466,7 +487,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", 
         )
     counts = set(settings.configs().values())
     parts = [f"tabflow plan --store {store} --release {settings.release} --arena tabarena-v0.2 --results {results}"]
-    parts.append(f"--subset {settings.subset} --configs {counts.pop()}")
+    parts.append(f"--splits {settings.splits} --configs {counts.pop()}")
     parts += [f"--method {method}" for method in settings.roster]
     if settings.on is None:
         datasets = settings.datasets or ()
@@ -475,4 +496,7 @@ def plan_command(config: type[RunConfig], run: str, store: str = "<run store>", 
 
         datasets = settings.dataset_names(TabArenaV0pt2Context(settings.release))
     parts += [f"--dataset {dataset}" for dataset in datasets]
+    parts += [f"--start-step {m}:{d}:{step}" for m, by in settings.start_steps.items() for d, step in by.items()]
+    if settings.start_steps:
+        parts.append(f"--start-reason {shlex.quote(settings.start_reason)}")
     return " ".join(parts)

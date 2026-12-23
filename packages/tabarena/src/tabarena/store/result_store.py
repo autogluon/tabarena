@@ -213,13 +213,16 @@ class ResultStore:
         pointer = json.loads(self._read(layout.current_key(self.arena, method)))
         return layout.UploadRef(self.arena, method, pointer["upload"])
 
-    def verified(self, method: str) -> bool:
-        """Whether a maintainer has verified the live upload of a method, as its pointer states.
+    def data_checked(self, method: str) -> bool:
+        """Whether every record of the live upload of a method was held against the rows of its split, as its pointer
+        states (:func:`tabarena.store.r2.is_data_checked`). It says nothing about a reproduction of the results.
 
         Raises:
             FileNotFoundError: The arena has no upload of the method.
         """
-        return bool(json.loads(self._read(layout.current_key(self.arena, method))).get("verified", False))
+        from tabarena.store.r2 import is_data_checked
+
+        return is_data_checked(json.loads(self._read(layout.current_key(self.arena, method))))
 
     def _ref(self, method: str, upload: str | None) -> layout.UploadRef:
         return self.live(method) if upload is None else layout.UploadRef(self.arena, method, upload)

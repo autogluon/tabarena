@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
@@ -32,6 +32,7 @@ class Threshold:
     min_rows: int = 500
     grid: int = 99
     """Thresholds tried on a binary task, evenly spaced inside (0, 1)."""
+    acts_on: ClassVar[str | None] = "can-threshold"
 
     def triggered(self, info: TaskInfo, pred: Predictions, scorer: Scorer) -> bool:
         return info.problem_type != "regression" and info.metric.prediction == "label" and pred.kind == "proba"

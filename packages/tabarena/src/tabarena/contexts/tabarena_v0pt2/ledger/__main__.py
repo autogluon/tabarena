@@ -1,12 +1,14 @@
-"""The commands of the ledger: ``status``, ``leaderboard``, ``compare``, ``line``, ``write``, ``plan`` and
-``certify`` (:mod:`tabarena.contexts.tabarena_v0pt2.ledger`).
+"""The commands of the ledger: ``status``, ``leaderboard``, ``compare``, ``line``, ``write``, ``plan``, ``certify``,
+``questions`` and ``report`` (:mod:`tabarena.contexts.tabarena_v0pt2.ledger`).
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import sys
+from datetime import UTC
 from pathlib import Path
 
 CONFIG = "tabarena.contexts.tabarena_v0pt2.arena.config:TabArenaV0pt2Alpha"
@@ -54,7 +56,7 @@ def _reader(args: argparse.Namespace):
     from tabarena.store.result_store import ResultStore
 
     store = ResultStore(Path(args.store), args.arena)
-    return Reader(_config(args.config), store, subset=args.subset, workers=args.workers)
+    return Reader(_config(args.config), store, splits=args.splits, workers=args.workers)
 
 
 def _leaderboard(args: argparse.Namespace) -> int:
@@ -69,11 +71,16 @@ def _leaderboard(args: argparse.Namespace) -> int:
     tables = {"leaderboard.csv": board}
     with pd.option_context("display.max_rows", None, "display.width", 220, "display.float_format", "{:.2f}".format):
         datasets, anchor = evaluation.results.dataset.nunique(), board.attrs.get("elo_anchor")
-        print(f"{reader.subset_name} subset, {datasets} datasets, anchored at {anchor}:")
+        print(f"{reader.splits_name} splits, {datasets} datasets, anchored at {anchor}:")
         print(board[[column for column in wanted if column in board]].to_string())
         left_out = sorted(name for name, state in evaluation.states.items() if state.state == "incomplete")
         if left_out:
-            print(f"incomplete on the subset and in no view: {', '.join(left_out)}")
+            print(f"incomplete on the splits and in no view: {', '.join(left_out)}")
+        second = reader.second_rows()
+        if len(second):
+            print("\nsecond rows, the cheaper version of a line, outside the rating:")
+            print(second.to_string(index=False))
+            tables["second_rows.csv"] = second.set_index("entry")
         if args.subsets is not None:
             try:
                 facts = dataset_facts(args.facts, release=reader.config.release) if args.facts else None
@@ -166,6 +173,11 @@ def _certify(args: argparse.Namespace) -> int:
         print(error.args[0], file=sys.stderr)
         return 2
     pipeline = entrant_pipeline(entrant)
+    if args.show:
+        from tabarena.run.plan import stored_study
+
+        print(json.dumps(stored_study(pipeline)))
+        return 0
     print(f"certify {entrant.id}: {entrant.method} with the pipeline {sorted(pipeline) or 'of the method'}")
     certificate = certify(
         entrant.method,
@@ -180,6 +192,39 @@ def _certify(args: argparse.Namespace) -> int:
     return 0 if certificate.passed(args.tier) else 1
 
 
+def _questions(args: argparse.Namespace) -> int:
+    from tabarena.contexts.tabarena_v0pt2.dataset_subsets import dataset_facts
+
+    config = _config(args.config)
+    facts = dataset_facts(release=config.release)
+    for question in config.ledger.questions:
+        print(f"{question.name} ({question.state}): {question.asks}")
+        print(f"  now: {question.holds}")
+        if question.reopen:
+            print(f"  taken up again by: {question.reopen}")
+        if question.datasets is not None:
+            key, needed = question.datasets
+            held = int(config.ledger.subset(key).keeps(facts).sum())
+            met = "MET, take it up" if config.ledger.met(question, facts) else "not met"
+            print(f"  {key} holds {held} of the {needed} datasets it needs: {met}")
+        if question.run is not None:
+            print(f"  answered by the run: {question.run}")
+    return 0
+
+
+def _report(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    from tabarena.contexts.tabarena_v0pt2.ledger.disclosure import REPORT_PAGE, report_page
+
+    day = datetime.now(UTC).date().isoformat()
+    page = report_page(_reader(args), on=day, certificates=args.certificates)
+    path = Path(args.path or REPORT_PAGE)
+    path.write_text(page)
+    print(f"wrote {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run a command of the ledger."""
     parser = argparse.ArgumentParser(prog="ledger", description=__doc__)
@@ -191,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         sub.set_defaults(run_command=run)
         return sub
 
-    sub = command("status", _status, "Every entrant against the leaderboard's subset, and every run against its plan.")
+    sub = command("status", _status, "Every entrant against the leaderboard's splits, and every run against its plan.")
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
     sub.add_argument("--arena", default="TabArena-v0.2")
     sub.add_argument("--run", action="append", help="a run of the ledger; repeat for more. Leaves the entrants out")
@@ -200,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = command("leaderboard", _leaderboard, "The leaderboard of the chosen entrants, and its dataset subsets.")
     sub.add_argument("--store", required=True, help="a result store folder (a packed bucket, or what `pull` wrote)")
     sub.add_argument("--arena", default="TabArena-v0.2")
-    sub.add_argument("--subset", help="a subset of the arena; the config's when left out")
+    sub.add_argument("--splits", help="a split set of the arena; the config's when left out")
     sub.add_argument("--workers", type=int, default=1, help="the processes that compute entries and leaderboards")
     sub.add_argument(
         "--subsets",
@@ -224,12 +269,22 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument(what, help=f"the {what}, as the ledger names it")
         sub.add_argument("--store", required=True, help="a result store folder (a packed bucket)")
         sub.add_argument("--arena", default="TabArena-v0.2")
-        sub.add_argument("--subset", help="a subset of the arena; the config's when left out")
+        sub.add_argument("--splits", help="a split set of the arena; the config's when left out")
         sub.add_argument("--workers", type=int, default=1, help="the datasets whose entries are computed at one time")
 
     sub = command("write", _write, "Write ROSTER.md, the summary of the ledger and of its methods' histories.")
     sub.add_argument("--check", action="store_true", help="write nothing; fail when the file is not up to date")
     sub.add_argument("--path", help="another file than ROSTER.md next to the config")
+
+    command("questions", _questions, "What the protocol leaves open, and which of it has to be taken up again.")
+
+    sub = command("report", _report, "Write REPORT.md: what to know before quoting a result of the leaderboard.")
+    sub.add_argument("--store", required=True, help="a result store folder (a packed bucket, or what `pull` wrote)")
+    sub.add_argument("--arena", default="TabArena-v0.2")
+    sub.add_argument("--splits", help="a split set of the arena; the config's when left out")
+    sub.add_argument("--workers", type=int, default=1, help="the entrants that are read at one time, each in a process")
+    sub.add_argument("--certificates", help="the folder certificates are kept in; certify's default when left out")
+    sub.add_argument("--path", help="another file than REPORT.md next to the config")
 
     sub = command("plan", _plan, "Print the tabflow plan command of a run of the ledger.")
     sub.add_argument("run", help="a run of the ledger")
@@ -250,6 +305,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_argument("--only", nargs="+", help="names of the checks to run, such as respects_groups")
     sub.add_argument("--certificates", help="the folder certificates are kept in; certify's default when left out")
     sub.add_argument("--work", help="a folder for tasks, results and logs; a temporary one when left out")
+    sub.add_argument(
+        "--show",
+        action="store_true",
+        help="print the entrant's pipeline for `tabflow certify --pipeline`, which runs the checks on a GPU machine",
+    )
 
     args = parser.parse_args(argv)
     return args.run_command(args)

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import shutil
 
+import pandas as pd
 import pytest
 
 from tabarena.pipeline import Pipeline, Temperature, Threshold, ref_of
 from tabarena.run.plan import stored_study
 from tabarena.store import ResultStore, layout, write_references
 from tabarena.store.post_hoc import post_key
-from tabarena.store.source import RecordSource
+from tabarena.store.source import RecordSource, record_times
 
 from .conftest import host
 from .helpers import ARENA, RELEASE, register_toys, release, run
@@ -98,6 +99,34 @@ def test_a_read_with_a_decision_rule_scores_as_a_run_with_it_and_a_second_read_f
         "decision" not in record.pipeline or record.pipeline["decision"] != ref_of(THRESHOLD)
         for record in plain.values()
     )
+
+
+def test_the_seconds_of_the_fit_are_stored_and_are_on_the_clocks_of_the_record_that_is_read(stored, monkeypatch):
+    tmp_path, _ = stored
+    store, hosted = _store(tmp_path), host(tmp_path, "ToyCalibrated")
+    plain = _by_item(RecordSource(store, "ToyCalibrated"))
+    read = _by_item(RecordSource(store, "ToyCalibrated", post=POST))
+    again = _by_item(RecordSource(store, "ToyCalibrated", post=POST))
+    fit_key = plain["toy_f1", 0].item.fit_key
+    file = store.cache / hosted.ref.key(layout.post_hoc_file(post_key(POST), "toy_f1", fit_key))
+    frame = pd.read_parquet(file)
+    seconds = dict(zip(frame.config, frame.fit_s, strict=True))
+    assert all(value > 0 for value in seconds.values())
+    for config in (0, 1):
+        before, after = plain["toy_f1", config], read["toy_f1", config]
+        assert after.timing.fit_s == pytest.approx(before.timing.fit_s + seconds[config])
+        assert after.timing.parts["post"] == pytest.approx(before.timing.parts["post"] + seconds[config])
+        assert record_times(after)["time_post_s"] == pytest.approx(after.timing.parts["post"]), "counted once"
+        assert again["toy_f1", config].timing == after.timing, "a stored time does not change from read to read"
+        multi = read["toy_multi", config]
+        assert multi.timing == plain["toy_multi", config].timing, "nothing is fitted where nothing can change"
+
+    frame.drop(columns="fit_s").to_parquet(file)  # a file written without the column
+    calls = _counted(monkeypatch)
+    old = _by_item(RecordSource(_store(tmp_path), "ToyCalibrated", post=POST))
+    assert not calls, "the missing time is no reason to fit again"
+    assert old["toy_f1", 0].timing == plain["toy_f1", 0].timing
+    assert old["toy_f1", 0].scores == read["toy_f1", 0].scores
 
 
 def test_a_pack_with_the_elements_stores_them_with_the_upload_and_a_read_fits_nothing(stored, monkeypatch):

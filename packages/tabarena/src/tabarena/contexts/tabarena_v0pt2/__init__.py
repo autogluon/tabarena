@@ -34,6 +34,7 @@ from tabarena.contexts.tabarena_v0pt2.run_config import (
     minutes,
 )
 from tabarena.contexts.tabarena_v0pt2.runs import LEADERBOARD, MACHINES, POLICY, RunSettings
+from tabarena.contexts.tabarena_v0pt2.splits import SPLIT_SETS, SplitSet, core_splits
 from tabarena.contexts.tabarena_v0pt2.studies import (
     STUDY_PLANS,
     StudyPlan,
@@ -41,7 +42,6 @@ from tabarena.contexts.tabarena_v0pt2.studies import (
     post_effect,
     seed_spread,
 )
-from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset, core_subset
 from tabarena.contexts.tabarena_v0pt2.website.leaderboard import (
     GRID_AXES,
     TUNING_VIEWS,
@@ -65,8 +65,8 @@ __all__ = [
     "POLICY",
     "RTX_PRO_6000",
     "SAME_AS_FIT",
+    "SPLIT_SETS",
     "STUDY_PLANS",
-    "SUBSETS",
     "T2D_STANDARD_16",
     "T2D_STANDARD_32",
     "TUNING_VIEWS",
@@ -86,8 +86,8 @@ __all__ = [
     "RunConfig",
     "RunSettings",
     "ScaledLimit",
+    "SplitSet",
     "StudyPlan",
-    "Subset",
     "SubsetCatalog",
     "TabArenaV0pt2Alpha",
     "TabArenaV0pt2Context",
@@ -96,7 +96,7 @@ __all__ = [
     "against_leaderboard",
     "bridge_agreement",
     "bridge_panel",
-    "core_subset",
+    "core_splits",
     "dataset_facts",
     "hours",
     "method_facts",

@@ -11,6 +11,7 @@ leaderboard of TabArena-v0.2 applies its calibration and decision rule when it r
 from __future__ import annotations
 
 import dataclasses
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -96,18 +97,35 @@ def rescore(record: RunRecord, held: CoreArrays, split: ScoredSplit, train: Trai
 
 def _scored(
     pipeline: Pipeline, record: RunRecord, held: CoreArrays, split: ScoredSplit, train: TrainData
-) -> tuple[Scores, FittedPost]:
+) -> tuple[Scores, FittedPost, float]:
     """The scores of a record's stored predictions with the calibration and the decision rule of ``pipeline``
-    fitted again on its validation predictions, as its run fitted them, and those fitted elements.
+    fitted again on its validation predictions, as its run fitted them, those fitted elements, and the seconds the
+    fit of them took.
     """
+    start = time.perf_counter()
     post = pipeline.fit_post(held.validation, train, seed=record.seeds.data)
+    seconds = time.perf_counter() - start
     # the item of a study that samples its test side predicted those rows; any other record is of the whole side
     sampled = record.data is not None and record.data.test_sample is not None
     rows = positions_in(split.positions("test"), held.pred_test.index) if sampled else None
     scores = split.score(post.transform(held.pred_test), raw=as_scored(held.pred_test, train.info), rows=rows)
     if held.validation is None:
-        return scores, post
-    return dataclasses.replace(scores, val_error=validation_error(post, pooled_oof(held.validation), train)), post
+        return scores, post, seconds
+    val_error = validation_error(post, pooled_oof(held.validation), train)
+    return dataclasses.replace(scores, val_error=val_error), post, seconds
+
+
+def with_post_seconds(record: RunRecord, seconds: float) -> RunRecord:
+    """A record with ``seconds`` more of post-processing on its clocks, where a run counts them: in the ``post``
+    phase, and with it on the fit clock. A record without clocks stays as it is.
+    """
+    timing = record.timing
+    if timing is None or not seconds:
+        return record
+    parts = {**timing.parts, "post": timing.parts.get("post", 0.0) + seconds}
+    return record.model_copy(
+        update={"timing": timing.model_copy(update={"fit_s": timing.fit_s + seconds, "parts": parts})}
+    )
 
 
 def added_post(record: RunRecord, elements: Mapping[str, Any]) -> dict[str, Any]:
@@ -121,6 +139,12 @@ def added_post(record: RunRecord, elements: Mapping[str, Any]) -> dict[str, Any]
         for slot, element in elements.items()
         if element is not None and record.pipeline.get(slot, NONE_REF) == NONE_REF
     }
+
+
+def with_added_refs(record: RunRecord, elements: Mapping[str, Any]) -> RunRecord:
+    """A record whose pipeline states the elements of :func:`added_post`, with nothing else changed."""
+    added = {slot: ref_of(element) for slot, element in added_post(record, elements).items()}
+    return record.model_copy(update={"pipeline": {**record.pipeline, **added}}) if added else record
 
 
 def with_post(
@@ -137,7 +161,8 @@ def with_post(
     the decision rule of that pipeline are then fitted on the stored validation predictions with the record's data
     seed, each kept only where it lowers the error on validated rows it was not fitted on, as in the run
     (:func:`tabarena.pipeline.post.fit_post`), and the stored test prediction is scored with what was kept. The
-    copy states the elements, their fitted states and its new scores; the raw test error stays the record's.
+    copy states the elements, their fitted states and its new scores; the raw test error stays the record's. The
+    seconds the fit of the elements took are on its fit clock (:func:`with_post_seconds`), as in a run.
 
     Args:
         record: A finished record.
@@ -161,9 +186,10 @@ def with_post(
         return record.model_copy(update={"pipeline": pipeline})
     if split is None or train is None:
         raise ValueError("post-processing stored predictions again needs their split and their fit rows.")
-    scores, post = _scored(Pipeline.post_from_refs(pipeline), record, held, split, train)
+    scores, post, seconds = _scored(Pipeline.post_from_refs(pipeline), record, held, split, train)
     predictions = record.predictions.model_copy(update={"post_params": post.params, "post_report": post.report})
-    return record.model_copy(update={"pipeline": pipeline, "scores": scores, "predictions": predictions})
+    found = record.model_copy(update={"pipeline": pipeline, "scores": scores, "predictions": predictions})
+    return with_post_seconds(found, seconds)
 
 
 @dataclasses.dataclass(frozen=True)

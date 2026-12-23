@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 
 _ELEMENTS: dict[tuple[str, int], type] = {}
+RECORDED_WHEN_SET = {"recorded_when_set": True}
+"""Metadata of a dataclass field that a reference holds only under another value than its default. A parameter that
+states a constant of the element takes it, so that references without the parameter name the same element."""
 
 
 @dataclass(frozen=True)
@@ -47,10 +50,17 @@ def is_element(obj: Any) -> bool:
 
 
 def ref_of(obj: Any) -> ElementRef:
-    """The reference of an element: its id, its version and its parameters as JSON-able data."""
+    """The reference of an element: its id, its version and its parameters as JSON-able data.
+
+    A parameter whose field carries :data:`RECORDED_WHEN_SET` is left out at its default.
+    """
     if not is_element(obj):
         raise TypeError(f"{obj!r} is not a pipeline element (its class lacks the @element decorator).")
-    params = {f.name: _plain(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
+    params = {
+        f.name: _plain(getattr(obj, f.name))
+        for f in dataclasses.fields(obj)
+        if not (f.metadata.get("recorded_when_set") and getattr(obj, f.name) == f.default)
+    }
     return ElementRef(type(obj).element_id, type(obj).element_version, params)
 
 
@@ -78,6 +88,19 @@ def from_ref(ref: ElementRef | dict) -> Any:
             "plan the batch again."
         )
     return cls(**{name: _rebuild(value) for name, value in ref.params.items()})
+
+
+def class_of(id: str) -> type | None:
+    """The class of the element ``id`` at the newest version this code registers; ``None`` for an unknown id."""
+    versions = [version for found, version in _ELEMENTS if found == id]
+    return _ELEMENTS[(id, max(versions))] if versions else None
+
+
+def acts_on(obj: Any) -> str | None:
+    """The dataset subset outside which an element changes nothing (``acts_on`` of its class), as a key of the
+    arena's subset catalog; ``None`` for an element that can change any task.
+    """
+    return getattr(type(obj), "acts_on", None)
 
 
 def newest(id: str) -> Any:

@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from tabarena.pipeline.element import element, ref_of
+from tabarena.utils.training_data import UNSTATED, TrainingData
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -73,6 +74,10 @@ class RowEncoder:
         """
         return ()
 
+    def training_data(self) -> TrainingData:
+        """What the weights of the encoder were trained on; yes, on real data, for one that does not state it."""
+        return UNSTATED
+
 
 @dataclass(frozen=True)
 class Cells:
@@ -113,6 +118,18 @@ class FeatureStep:
     state_growth: ClassVar[Literal["none", "vocabulary", "rows"]] = "none"
     cached: ClassVar[bool] = False
     """Whether computing the step costs more than reading it, so that its output is worth a cache entry."""
+    computed_on: ClassVar[Literal["cpu", "gpu"]] = "cpu"
+    """The kind of machine that computes the cache entries of the step, whose price its stored seconds have."""
+    acts_on: ClassVar[str | None] = None
+    """The dataset subset outside which the step changes nothing, as a key of the arena's subset catalog; ``None``
+    for a step that can change any task (:func:`tabarena.pipeline.element.acts_on`)."""
+
+    def training_data(self) -> TrainingData | None:
+        """What the pretrained weights the step reads with were trained on; ``None`` for a step without any.
+
+        A step with an :meth:`encoder` that does not state it counts as trained on real data.
+        """
+        return None if self.encoder() is None else self.encoder().training_data()
 
     def consumes(self, info: TaskInfo) -> list[str]:
         """The feature columns the step reads and replaces."""
@@ -551,6 +568,7 @@ class TfidfText(FeatureStep):
     scope: ClassVar[Scope] = "split"
     state_growth: ClassVar = "vocabulary"
     cached: ClassVar[bool] = True
+    acts_on: ClassVar[str | None] = "modality-text"
 
     def consumes(self, info: TaskInfo) -> list[str]:
         return info.columns("text")
@@ -611,6 +629,7 @@ class DatetimeParts(FeatureStep):
     """
 
     scope: ClassVar[Scope] = "split"
+    acts_on: ClassVar[str | None] = "features-datetime"
 
     def consumes(self, info: TaskInfo) -> list[str]:
         return info.columns("datetime")
@@ -733,6 +752,7 @@ class GroupKey(FeatureStep):
 
     scope: ClassVar[Scope] = "row"
     reads_unit_rows: ClassVar[bool] = True
+    acts_on: ClassVar[str | None] = "grouped-label-per-row"
 
     def consumes(self, info: TaskInfo) -> list[str]:
         return []

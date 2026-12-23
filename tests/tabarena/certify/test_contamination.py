@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 from data_foundry.release import get_release
 from data_foundry.task import Task
 
-from tabarena.certify import CHECKS, Probe, Session, certify, run_check, valid_certificate
-from tabarena.certify.certificate import why_no_certificate
+from tabarena.certify import (
+    CHECKS,
+    CheckResult as CertificateResult,
+    Probe,
+    Session,
+    certify,
+    leak_faults,
+    new_certificate,
+    run_check,
+    valid_certificate,
+    why_no_certificate,
+    write_certificate,
+)
 from tabarena.certify.contamination import plain_tasks, probe_data, probe_release
 from tabarena.tools import audit_contamination as audit
 from tabarena.tools.audit_system import CheckResult
@@ -131,6 +144,53 @@ def test_a_certificate_counts_for_the_release_its_gate_probed(tmp_path, released
     assert valid_certificate("CertifyToy", out, tiers=tiers).key == certificate.key, "no release to hold it against"
     assert valid_certificate("CertifyToy", out, tiers=tiers, release="Other@1") is None
     assert "another release" in why_no_certificate("CertifyToy", out, tiers=tiers, release="Other@1")
+
+
+def _probed(status: str, release: str = "Toy@1", created: str = "2026-12-01T00:00:00Z", **options):
+    """A certificate of the toy system with a verdict of the contamination tier."""
+    found = CertificateResult(
+        name="contamination",
+        kind="gate",
+        tier="contamination",
+        status=status,
+        detail={"release": release},
+        note="known tables: a." if status == "fail" else "",
+    )
+    made = new_certificate("CertifyToy", (0,), results=[found], **options)
+    return made.model_copy(update={"created": created})
+
+
+def test_a_pretrained_method_needs_a_passed_contamination_tier(tmp_path):
+    assert leak_faults("CertifyToy", tmp_path, pretrained=False) == []
+    (missing,) = leak_faults("CertifyToy", tmp_path)
+    assert "has no certificate of the contamination tier" in missing and "--tier contamination" in missing
+
+    write_certificate(_probed("pass"), tmp_path)
+    assert leak_faults("CertifyToy", tmp_path) == [] == leak_faults("CertifyToy", tmp_path, release="Toy@1")
+    (other,) = leak_faults("CertifyToy", tmp_path, release="Toy@2")
+    assert "another release than Toy@2" in other
+
+    for status in ("fail", "skip", "error", "recorded"):
+        write_certificate(_probed(status), tmp_path / status)
+        (fault,) = leak_faults("CertifyToy", tmp_path / status)
+        assert f"did not pass: {status}" in fault
+    assert "known tables: a" in leak_faults("CertifyToy", tmp_path / "fail")[0]
+
+
+def test_a_passed_probe_stands_until_the_model_itself_can_have_changed(tmp_path):
+    def changed(folder, path: str) -> list[str]:
+        beside = "tests.tabarena.certify"
+        made = _probed("pass", modules={"tabarena.run.item": "", f"{beside}.systems": "", f"{beside}.info": ""})
+        inputs = json.loads(json.dumps(made.inputs))
+        section, name = path.split("/")
+        inputs["code"][section][name] = "other"
+        write_certificate(made.model_copy(update={"inputs": inputs}), folder)
+        return leak_faults("CertifyToy", folder)
+
+    assert changed(tmp_path / "a", "modules/tabarena.run.item") == [], "TabArena's runner holds no weights"
+    assert changed(tmp_path / "d", "modules/tests.tabarena.certify.info") == [], "an info.py holds metadata"
+    assert "may load another model" in changed(tmp_path / "b", "modules/tests.tabarena.certify.systems")[0]
+    assert "code.packages.numpy" in changed(tmp_path / "c", "packages/numpy")[0]
 
 
 @pytest.mark.models

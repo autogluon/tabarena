@@ -30,6 +30,7 @@ import pandas as pd
 
 from tabarena.pipeline.element import element
 from tabarena.pipeline.elements.features import Cells, FeatureStep, RowEncoder, Scope
+from tabarena.utils.training_data import UNSTATED, TrainingData
 
 if TYPE_CHECKING:
     from data_foundry.task import TaskInfo
@@ -43,17 +44,24 @@ character of each span give an array ``(spans, texts, width)`` in single precisi
 
 @dataclass(frozen=True)
 class LLM:
-    """A language model on the Hub, read up to one of its blocks."""
+    """A language model on the Hub, read up to one of its blocks.
+
+    ``source`` is where its authors say what it was trained on. Every language model here read text from the web,
+    which is real data, and a benchmark's tables may be in it.
+    """
 
     repo: str
     revision: str
     layers: int
     """The blocks that are kept: the output of the last one is read, without the model's final norm."""
+    source: str = ""
 
+
+_LLAMA_DATA = "https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/MODEL_CARD.md, 'Training Data'"
 
 LLMS = {
     # TILE's default. The repository is gated: its terms are accepted on the Hub with the account that builds.
-    "llama-3.1-8b": LLM("meta-llama/Llama-3.1-8B", "d04e592bb4f6aa9cfee91e2e20afa771667e1d4b", 14),
+    "llama-3.1-8b": LLM("meta-llama/Llama-3.1-8B", "d04e592bb4f6aa9cfee91e2e20afa771667e1d4b", 14, _LLAMA_DATA),
     # Apache-2.0 and open, the largest such model TILE names a layer for.
     "qwen3-8b-base": LLM("Qwen/Qwen3-8B-Base", "49e3418fbbbca6ecbdf9608b4d22e5a407081db4", 19),
     "qwen3-0.6b-base": LLM("Qwen/Qwen3-0.6B-Base", "da87bfb608c14b7cf20ba1ce41287e8de496c0cd", 16),
@@ -194,6 +202,10 @@ class TileCells(RowEncoder):
         llm = LLMS.get(self.llm)  # a reader that was set under another name reads no repository
         return () if llm is None else (HubWeights(llm.repo, llm.revision, files=WEIGHT_FILES, refs=()),)
 
+    def training_data(self) -> TrainingData:
+        llm = LLMS.get(self.llm)
+        return UNSTATED if llm is None or not llm.source else TrainingData(True, llm.source)
+
     def encode(self, X: pd.DataFrame, columns: list[str]) -> dict[str, np.ndarray]:
         texts, spans = serialize(X)
         at = [X.columns.get_loc(c) for c in columns]
@@ -231,6 +243,8 @@ class TileText(FeatureStep):
     window: tuple[int, int] | None = (200, 800)
     scope: ClassVar[Scope] = "split"
     cached: ClassVar[bool] = True
+    computed_on: ClassVar[str] = "gpu"
+    acts_on: ClassVar[str | None] = "modality-text"
 
     def encoder(self) -> TileCells:
         return self.cells

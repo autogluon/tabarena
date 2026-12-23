@@ -8,6 +8,7 @@ python -m tabarena.store references  --release NAME@VERSION --out bucket-mirror/
 python -m tabarena.store upload      --run packed/ --arena TabArena-v0.2 --method LightGBM --bucket NAME
 python -m tabarena.store upload      --run packed/ --arena TabArena-v0.2 --method LightGBM --root bucket-mirror/
 python -m tabarena.store verify      --root bucket-mirror/ --arena TabArena-v0.2 --method LightGBM
+python -m tabarena.store verify      --hub NAMESPACE/NAME --arena TabArena-v0.2 --method LightGBM --mark-checked
 python -m tabarena.store upload-references --references refs/reference --root bucket-mirror/
 python -m tabarena.store rescore     --root bucket-mirror/ --arena TabArena-v0.2 --method LightGBM
                                      --release NAME@VERSION --out rescored-out/
@@ -19,12 +20,16 @@ python -m tabarena.store pull        --hub NAMESPACE/NAME --arena TabArena-v0.2 
 ``upload`` prints what it would write and stops; ``--no-dry-run`` writes. A key of an upload is written once
 and cannot be changed afterwards, so the dry run is the default. ``--references`` uploads the reference files
 of a release next to the results; a reference that the bucket holds with the same bytes is kept. ``--root``
-uploads into a folder that stands for the bucket, under the same rules: it is how a run is verified and
+uploads into a folder that stands for the bucket, under the same rules: it is how a run is checked and
 evaluated before anything is written to R2. ``--hub`` names a storage bucket on the Hugging Face Hub in place of
 the R2 bucket, under the same rules (:mod:`tabarena.store.hub`); it is reached with the saved token of the Hub.
 ``pull`` copies the live uploads of an arena from such a bucket into a folder, which every command and a
 :class:`~tabarena.store.ResultStore` then read with ``--root``: by default the tiers the state of a method and
 its default entry need, with ``--tier core --references`` what the tuned and ensembled entries read too.
+
+An upload starts as not data checked. ``verify --mark-checked`` records in the method's pointer that every record of
+it held against the rows of its split, only for the live upload; the leaderboard reads the flag from there. It says
+that the upload is what the run gave, not that somebody reproduced the results.
 
 ``--post-hoc`` fits the calibration and the decision rule a leaderboard applies when it reads the results on every
 finished record and stores their scores with the upload (:mod:`tabarena.store.post_hoc`), so no read fits them.
@@ -48,7 +53,7 @@ from tabarena.store import layout
 from tabarena.store.folder import folder_bucket
 from tabarena.store.hub import PULL_TIERS, HubBucket, hub_bucket
 from tabarena.store.pack import pack, read_manifest, write_references
-from tabarena.store.r2 import Bucket, upload, upload_references, upload_rescored
+from tabarena.store.r2 import Bucket, upload, upload_references, upload_rescored, write_pointer
 from tabarena.store.rescore import rescore_upload
 from tabarena.store.result_store import ResultStore, VerificationError
 
@@ -151,13 +156,16 @@ def _upload(args: argparse.Namespace, buckets: Buckets) -> int:
         count = upload_references(bucket, args.references, backup=backup)
         print(f"{count:,} reference files are in {target}.")
     ref = upload(args.run, arena=args.arena, method=args.method, bucket=bucket, backup=backup, resume=resume)
-    print(f"uploaded and checked: {target}/{ref.prefix}/ is the live upload of {whose} (not verified).")
+    print(f"uploaded and checked: {target}/{ref.prefix}/ is the live upload of {whose} (data not checked yet).")
     return 0
 
 
 def _verify(args: argparse.Namespace, buckets: Buckets) -> int:
     store = ResultStore(_root(args, buckets), args.arena, cache=args.cache, study=args.study)
     upload = args.upload or store.live(args.method).upload  # the pointer is read once, not once per record
+    if args.mark_checked and args.upload and upload != (live := store.live(args.method).upload):
+        print(f"{upload} is not the live upload of {args.method} ({live}); nothing to mark.", file=sys.stderr)
+        return 1
     where = {"governs": True, "status": "ok"}
     store.prefetch(args.method, upload=upload, references=args.against == "reference", **where)
     rows = store.records(args.method, upload=upload, **where)
@@ -178,7 +186,25 @@ def _verify(args: argparse.Namespace, buckets: Buckets) -> int:
             failed += 1
             print(error, file=sys.stderr)
     print(f"{len(rows) - failed:,} of {len(rows):,} records of {args.method} hold against the {args.against}.")
-    return 1 if failed else 0
+    if failed:
+        return 1
+    if args.mark_checked:
+        return _mark_checked(args, buckets, store, upload)
+    return 0
+
+
+def _mark_checked(args: argparse.Namespace, buckets: Buckets, store: ResultStore, upload: str) -> int:
+    """Record in the pointer that the data of the live upload was checked, after every record held."""
+    if args.root and "://" in args.root:
+        print("--mark-checked writes the pointer: name a folder, --bucket or --hub, not a URL.", file=sys.stderr)
+        return 2
+    live = store.live(args.method)
+    if live.upload != upload:  # another upload went live while the records were held
+        print(f"{upload} is not the live upload of {args.method} ({live.upload}); nothing marked.", file=sys.stderr)
+        return 1
+    pointer = write_pointer(_bucket(args, buckets), live, data_checked=True)
+    print(f"{_target(args)}: the live upload {upload} of {args.method} is marked data checked at {pointer['at']}.")
+    return 0
 
 
 def _rescore(args: argparse.Namespace, buckets: Buckets) -> int:
@@ -295,6 +321,12 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("--upload", help="An upload id; the live upload by default.")
     cmd.add_argument("--against", choices=("reference", "container"), default="reference")
     cmd.add_argument("--cache", help="Where files of a remote store are kept.")
+    cmd.add_argument(
+        "--mark-checked",
+        action="store_true",
+        help="When every record holds and the upload is the live one, record in its pointer that its data was checked.",
+    )
+    cmd.add_argument("--mark-verified", dest="mark_checked", action="store_true", help=argparse.SUPPRESS)
 
     cmd = commands.add_parser("rescore", help="Score a method's stored predictions again under a release's scorer.")
     where = cmd.add_mutually_exclusive_group(required=True)

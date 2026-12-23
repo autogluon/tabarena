@@ -27,8 +27,17 @@ from tabarena.contexts.tabarena_v0pt2 import (
 from tabarena.contexts.tabarena_v0pt2.arena import config
 from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
+from tabarena.contexts.tabarena_v0pt2.run_config import SeedPolicy
 from tabarena.method import MethodEntry, register_method
-from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, DefaultValidation, NoValidation, TfidfText
+from tabarena.pipeline import (
+    DEFAULT_FEATURES,
+    DEFAULT_PIPELINE,
+    DefaultValidation,
+    NoValidation,
+    Refit,
+    StratifiedSubsample,
+    TfidfText,
+)
 from tabarena.run import BudgetPolicy
 from tabarena.run.seeds import Seeds
 from tests.tabarena.run.helpers import ToySystem
@@ -68,12 +77,12 @@ def test_every_shipped_run_sets_every_required_field(run):
 
 def test_a_run_that_leaves_a_required_field_unset_names_it():
     class Unfinished(TabArenaV0pt2Alpha):
-        reference = RunConfig.reference
+        rating = RunConfig.rating
         fit_limit = RunConfig.fit_limit
 
-    assert Unfinished.missing() == ["fit_limit", "reference"]
+    assert Unfinished.missing() == ["fit_limit", "rating"]
     for use in (Unfinished.policy, Unfinished.context, Unfinished.configs, Unfinished.evaluation):
-        with pytest.raises(TypeError, match="leaves required fields unset: fit_limit, reference"):
+        with pytest.raises(TypeError, match="leaves required fields unset: fit_limit, rating"):
             use()
 
     class UnfinishedArena(TabArenaV0pt2Context):
@@ -97,13 +106,14 @@ def test_the_leaderboard_fits_under_beyondarenas_limits():
     assert TabArenaV0pt2Alpha.policy() == beyondarena
     assert TabArenaV0pt2Alpha.pipeline() == {"calibration": None, "decision": None}
     assert TabArenaV0pt2Alpha.evaluation().reference == ("XGBoost (default)",)
-    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.subset) == ("tabarena-v0pt2-alpha", "core")
+    assert (TabArenaV0pt2Alpha.name, TabArenaV0pt2Alpha.splits) == ("tabarena-v0pt2-alpha", "core")
 
 
 def test_the_leaderboard_states_the_default_pipeline_of_a_model_and_cannot_change_it():
-    assert {name: getattr(TabArenaV0pt2Alpha, name) for name in ("sampler", "features", "weighting", "final")} == {
-        name: getattr(DEFAULT_PIPELINE, name) for name in ("sampler", "features", "weighting", "final")
+    assert {name: getattr(TabArenaV0pt2Alpha, name) for name in ("sampler", "features", "weighting")} == {
+        name: getattr(DEFAULT_PIPELINE, name) for name in ("sampler", "features", "weighting")
     }
+    assert TabArenaV0pt2Alpha.refit == DEFAULT_PIPELINE.final
     assert TabArenaV0pt2Alpha.features.names == ["types", "text", "datetime", "smiles", "spectrum", "group_context"]
 
     class OtherText(TabArenaV0pt2Alpha):
@@ -111,6 +121,11 @@ def test_the_leaderboard_states_the_default_pipeline_of_a_model_and_cannot_chang
 
     with pytest.raises(ValueError, match="another features than the default pipeline"):
         OtherText.check()
+    for name, element in (("sampler", StratifiedSubsample(max_rows=100)), ("refit", Refit())):
+        with pytest.raises(ValueError, match=f"another {name} than the default pipeline"):
+            type("Other", (TabArenaV0pt2Alpha,), {name: element}).check()
+    with pytest.raises(ValueError, match="names elements of"):
+        Method(configs=1, pipeline={"sampler": StratifiedSubsample(max_rows=100)})
 
 
 def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
@@ -132,12 +147,12 @@ def test_the_leaderboard_states_the_configs_and_validation_of_every_method():
 
 def test_the_leaderboard_states_what_the_code_runs_with_and_cannot_change_it():
     alpha = TabArenaV0pt2Alpha
-    assert (alpha.run_until_pass, alpha.per_model_pipeline, alpha.seeds) == (True, True, Seeds.derive)
+    assert (alpha.run_until_pass, alpha.per_model_pipeline, alpha.seeds.derive) == (True, True, Seeds.derive)
     assert alpha.prices["g4-standard-48"].usd_per_hour == PRICES["g4-standard-48"].usd_per_hour
     changes = {
         "run_until_pass": False,
         "per_model_pipeline": False,
-        "seeds": staticmethod(lambda *args: None),
+        "seeds": SeedPolicy(derive=lambda *args: None),
         "prices": {**PRICES, "t2d-standard-16": dataclasses.replace(PRICES["t2d-standard-16"], usd_per_hour=0.1)},
     }
     for name, value in changes.items():
@@ -215,7 +230,7 @@ def test_run_settings_refuse_what_would_make_them_no_run(changes, match):
 
 def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
     run = TabArenaV0pt2Alpha
-    assert (LEADERBOARD.name, LEADERBOARD.subset, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "core", "")
+    assert (LEADERBOARD.name, LEADERBOARD.splits, LEADERBOARD.study) == ("tabarena-v0pt2-alpha", "core", "")
     assert (LEADERBOARD.policy, LEADERBOARD.hardware, LEADERBOARD.configs()) == (
         run.policy(),
         run.hardware(),
@@ -225,7 +240,9 @@ def test_the_settings_of_the_leaderboard_are_its_config_and_plan_no_study():
     assert LEADERBOARD.overrides("XGBoost") == run.method_pipeline("XGBoost")
     assert LEADERBOARD.overrides("TabPFN-3.5")["validation"] == NoValidation()
     assert LEADERBOARD.hardware == MACHINES
-    assert LEADERBOARD.replace(subset="full").study == "", "every split of the same config is still the leaderboard"
+    assert LEADERBOARD.replace(splits="full").study == "", "every split of the same config is still the leaderboard"
+    assert "features" in run.roster["Causilo-1.5"].pipeline, "chosen with another text encoder, so"
+    assert "features" not in LEADERBOARD.roster["Causilo-1.5"].pipeline, "it is planned with its run, not here"
 
 
 def test_a_run_that_departs_from_the_leaderboard_plans_as_a_study_named_after_it(tmp_path, monkeypatch):

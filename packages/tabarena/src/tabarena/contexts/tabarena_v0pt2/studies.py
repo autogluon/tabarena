@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from data_foundry.task import TaskSpec
 
     from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
-    from tabarena.contexts.tabarena_v0pt2.subsets import Subset
+    from tabarena.contexts.tabarena_v0pt2.splits import SplitSet
     from tabarena.store import ResultStore
 
 SMOKE_ROWS = 10_000
@@ -70,8 +70,8 @@ class StudyPlan:
     """Whether the study runs on a task. A task on which the change changes nothing is left out."""
     budget: BudgetPolicy | None = None
     """The budget policy of the study; the arena's when ``None``."""
-    subset: str | None = None
-    """The subset of the arena the study runs on when a plan names none; ``full`` when ``None``."""
+    splits: str | None = None
+    """The splits of the arena the study runs on when a plan names none; the config's when ``None``."""
     configs: int | None = None
     """The configs per method when a plan names no count; the arena's count when ``None``."""
     test_sample: SampledTest | None = None
@@ -118,7 +118,7 @@ STUDY_PLANS: dict[str, StudyPlan] = {
                 system_multiple=1.0,
                 large_above_cells=None,
             ),
-            subset="lite",
+            splits="lite",
             configs=1,
             test_sample=SampledTest(max_rows=SMOKE_ROWS, max_cells=SMOKE_CELLS, min_rows=SMOKE_MIN_ROWS),
         ),
@@ -149,7 +149,7 @@ def study_entries(
     name: str,
     methods: Sequence[str],
     *,
-    subset: str | Subset = "full",
+    splits: str | SplitSet | None = None,
     seed_replicates: Sequence[int] = (0,),
     workers: int = 1,
 ) -> pd.DataFrame:
@@ -162,7 +162,7 @@ def study_entries(
     """
     from tabarena.contexts.tabarena_v0pt2.evaluation import first_apart, scored_other_rows
 
-    datasets = set(context.cells(subset).dataset)
+    datasets = set(context.cells(splits).dataset)
     apart = scored_other_rows(store.of_study(name), methods, datasets=datasets, leaderboard=store.of_study(""))
     if apart:
         raise ValueError(
@@ -175,7 +175,7 @@ def study_entries(
         for side, study, replicates in sides:
             for replicate in replicates:
                 try:
-                    found = context.entries(side, method, subset=subset, workers=workers, seed_replicate=replicate)
+                    found = context.entries(side, method, splits=splits, workers=workers, seed_replicate=replicate)
                 except FileNotFoundError:  # this side has no upload of the method
                     break
                 frames.append(found.assign(study=study, seed_replicate=replicate))

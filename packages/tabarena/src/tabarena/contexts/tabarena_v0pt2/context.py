@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from tabarena.contexts.tabarena_v0pt2.arena.config import TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.run_config import FEATURE_CACHE
-from tabarena.contexts.tabarena_v0pt2.subsets import SUBSETS, Subset
+from tabarena.contexts.tabarena_v0pt2.splits import SPLIT_SETS, SplitSet
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -29,6 +30,24 @@ class CertificateError(RuntimeError):
     """A method is planned without a certificate that holds for the installed code."""
 
 
+def _earlier_records(results: ResultStore, method: str) -> pd.DataFrame | None:
+    """The records of a method's earlier results; ``None``, with a warning, when the store has no upload of it.
+
+    Raises:
+        FileNotFoundError: The store is a folder without any upload of the arena, so it is not the store of the
+            earlier results: a plan from it would start every dataset without the fallback step it is known to need.
+    """
+    try:
+        return results.records(method)
+    except KeyError:
+        return None
+    except FileNotFoundError:
+        if results.local and not results.fs.exists(f"{results.root}/current/{results.arena}"):
+            raise FileNotFoundError(f"{results.root} holds no results of {results.arena}.") from None
+        warnings.warn(f"No earlier results of {method} in the store: its datasets start at step 0.", stacklevel=2)
+        return None
+
+
 class TabArenaV0pt2Context:
     """TabArena-v0.2 on one Data Foundry release.
 
@@ -46,7 +65,7 @@ class TabArenaV0pt2Context:
         n_configs: The configs of a method that every split runs, counted from the default: one number for all
             methods, or one per method. A method that a mapping does not name runs its default config. The
             config's roster when ``None``.
-        subsets: The subsets of the arena by name.
+        split_sets: The split sets of the arena by name.
         certificates: The folder certificates are read from; certify's default when ``None``.
         certify_tiers: The tiers whose gates a method has to have passed to be planned; the config's when ``None``.
     """
@@ -62,7 +81,7 @@ class TabArenaV0pt2Context:
         store: str | Path | None = None,
         policy: BudgetPolicy | None = None,
         n_configs: int | Mapping[str, int] | None = None,
-        subsets: Mapping[str, Subset] = SUBSETS,
+        split_sets: Mapping[str, SplitSet] = SPLIT_SETS,
         certificates: str | Path | None = None,
         certify_tiers: Sequence[str] | None = None,
     ):
@@ -71,9 +90,9 @@ class TabArenaV0pt2Context:
         self.release, self.store = release or config.release, store
         self.policy = config.policy() if policy is None else policy
         self.n_configs = config.configs() if n_configs is None else n_configs
-        self.subsets = dict(subsets)
+        self.split_sets = dict(split_sets)
         self.certificates = certificates
-        self.certify_tiers = tuple(config.certify_tiers if certify_tiers is None else certify_tiers)
+        self.certify_tiers = tuple(config.certify.tiers if certify_tiers is None else certify_tiers)
         self._specs: dict[str, TaskSpec] | None = None
         self._builds: dict[str, dict[str, str]] = {}
 
@@ -107,31 +126,32 @@ class TabArenaV0pt2Context:
 
         return datasets_table(get_release(self.release, store=self.store), count_categories=count_categories)
 
-    def subset(self, subset: str | Subset = "full") -> Subset:
-        """A subset by name.
+    def split_set(self, splits: str | SplitSet | None = None) -> SplitSet:
+        """A split set by name; the config's (:attr:`RunConfig.splits`) when ``None``.
 
         Raises:
-            KeyError: The arena has no such subset.
+            KeyError: The arena has no such split set.
         """
-        if isinstance(subset, Subset):
-            return subset
-        if subset not in self.subsets:
-            raise KeyError(f"{self.name} has no subset {subset!r}; it has {sorted(self.subsets)}.")
-        return self.subsets[subset]
+        if isinstance(splits, SplitSet):
+            return splits
+        splits = splits or self.config.splits
+        if splits not in self.split_sets:
+            raise KeyError(f"{self.name} has no split set {splits!r}; it has {sorted(self.split_sets)}.")
+        return self.split_sets[splits]
 
-    def tasks(self, subset: str | Subset = "full", datasets: Sequence[str] | None = None) -> list[TaskSpec]:
-        """The task specs of a subset, by name; ``datasets`` keeps only the named ones.
+    def tasks(self, splits: str | SplitSet | None = None, datasets: Sequence[str] | None = None) -> list[TaskSpec]:
+        """The task specs of a split set, by name; ``datasets`` keeps only the named ones.
 
         Raises:
-            KeyError: A named dataset is not in the subset.
+            KeyError: A named dataset is not in the splits.
         """
-        chosen = self.subset(subset)
+        chosen = self.split_set(splits)
         specs = {name: spec for name, spec in sorted(self.specs().items()) if chosen.tasks(spec)}
         if datasets is None:
             return list(specs.values())
         unknown = sorted(set(datasets) - set(specs))
         if unknown:
-            raise KeyError(f"the subset {chosen.name!r} of {self.release} has no task {unknown}.")
+            raise KeyError(f"the splits {chosen.name!r} of {self.release} has no task {unknown}.")
         return [specs[name] for name in datasets]
 
     def configs_of(self, method: str, count: int | None = None) -> int:
@@ -150,7 +170,7 @@ class TabArenaV0pt2Context:
 
         The results of a study are in no leaderboard of the arena. This context reads them as a leaderboard of
         their own, which is how the ``smoke`` study ends: ``context.of_study("smoke").evaluate(
-        store.of_study("smoke"), methods, subset="lite")``. The seconds per 1,000 rows of such a leaderboard
+        store.of_study("smoke"), methods, splits="lite")``. The seconds per 1,000 rows of such a leaderboard
         are stated against the rows of the arena's splits (:meth:`cells`), so those of a study that samples
         rows are too low by the share it leaves out.
 
@@ -169,7 +189,7 @@ class TabArenaV0pt2Context:
             store=self.store,
             policy=found.budget or self.policy,
             n_configs=self.n_configs if counts is None else counts,
-            subsets=self.subsets,
+            split_sets=self.split_sets,
             certificates=self.certificates,
             certify_tiers=self.certify_tiers,
         )
@@ -179,7 +199,7 @@ class TabArenaV0pt2Context:
         store: ResultStore,
         method: str,
         *,
-        subset: str | Subset = "full",
+        splits: str | SplitSet | None = None,
         datasets: Sequence[str] | None = None,
         upload: str | None = None,
         workers: int = 1,
@@ -200,13 +220,13 @@ class TabArenaV0pt2Context:
         Args:
             store: The result store of the arena.
             method: The method.
-            subset: A subset of the arena.
-            datasets: Datasets of the subset; all of them when ``None``.
+            splits: A split set of the arena; the config's when ``None``.
+            datasets: Datasets of the splits; all of them when ``None``.
             upload: An upload id; the live upload when ``None``.
             workers: The datasets whose entries are computed at one time, in threads. An ensembled entry calls
                 the scorer of its task a thousand times on the validated rows of a split, which takes minutes
                 on a split with a million rows, and that time is spent in numpy and scikit-learn, where threads
-                run side by side. The entries do not depend on the number.
+                run side by side. The errors of the entries do not depend on the number.
             seed_replicate: The seed replicate whose records make the entries: 0 on the leaderboard, another one in
                 the store of a seed study.
             ks: The entries of a tuning trajectory in place of those of the leaderboard: the default, and tuned@k
@@ -225,14 +245,15 @@ class TabArenaV0pt2Context:
         """
         import pandas as pd
 
-        from tabarena.contexts.tabarena_v0pt2.tuning import COLUMNS, Tuner, trajectory_ks
+        from tabarena.contexts.tabarena_v0pt2.tuning import COLUMNS, Tuner, arena_pipeline, trajectory_ks
         from tabarena.method import method_entry
         from tabarena.store import RecordSource
 
         planned, specs, entry = self.configs_of(method), self.specs(), method_entry(method)
         post = self.config.post_hoc_of(method) if post is None else post
         counts = [planned] if ks is None else trajectory_ks(planned, ks) or [planned]
-        how = {"kind": entry.leaderboard_kind, "default": entry.default_pipeline}
+        usual = entry.default_pipeline if entry.kind == "system" else arena_pipeline(self.config)
+        how = {"kind": entry.leaderboard_kind, "default": usual}
         ran = set(store.records(method, upload=upload, governs=True, seed_replicate=seed_replicate).dataset)
 
         def of(spec: TaskSpec) -> list[pd.DataFrame]:
@@ -249,7 +270,7 @@ class TabArenaV0pt2Context:
                 found.append(by_time[by_time.variant != "default"])
             return found
 
-        tasks = [spec for spec in self.tasks(subset, datasets) if spec.name in ran]
+        tasks = [spec for spec in self.tasks(splits, datasets) if spec.name in ran]
         if workers > 1 and len(tasks) > 1:
             from concurrent.futures import ThreadPoolExecutor
 
@@ -261,11 +282,11 @@ class TabArenaV0pt2Context:
         frames = [frame for found in per_task for frame in found if len(frame)]
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=list(COLUMNS))
 
-    def planned(self, method: str, subset: str | Subset = "full") -> pd.DataFrame:
-        """The items a method runs on a subset: ``dataset``, ``repeat``, ``fold`` and ``config``."""
+    def planned(self, method: str, splits: str | SplitSet | None = None) -> pd.DataFrame:
+        """The items a method runs on a split set: ``dataset``, ``repeat``, ``fold`` and ``config``."""
         import pandas as pd
 
-        chosen, configs = self.subset(subset), range(self.configs_of(method))
+        chosen, configs = self.split_set(splits), range(self.configs_of(method))
         rows = [
             {"dataset": spec.name, "repeat": repeat, "fold": fold, "config": config}
             for spec in self.tasks(chosen)
@@ -274,8 +295,8 @@ class TabArenaV0pt2Context:
         ]
         return pd.DataFrame(rows, columns=["dataset", "repeat", "fold", "config"])
 
-    def cells(self, subset: str | Subset = "full") -> pd.DataFrame:
-        """The outer splits of a subset: ``dataset``, ``repeat``, ``outer_fold``, and ``fold``, the position of
+    def cells(self, splits: str | SplitSet | None = None) -> pd.DataFrame:
+        """The outer splits of a split set: ``dataset``, ``repeat``, ``outer_fold``, and ``fold``, the position of
         the split among the splits of its task, which is the seed column of a leaderboard. ``n_train`` and
         ``n_test`` are the rows of the split that a fit gets by default and that are predicted: an evaluation
         states the seconds of an entry per 1,000 of them.
@@ -284,7 +305,7 @@ class TabArenaV0pt2Context:
 
         from tabarena.contexts.tabarena_v0pt2.tuning import split_position
 
-        chosen = self.subset(subset)
+        chosen = self.split_set(splits)
         rows = []
         for spec in self.tasks(chosen):
             for repeat, fold in chosen.pairs(spec):
@@ -299,11 +320,11 @@ class TabArenaV0pt2Context:
         store: ResultStore,
         method: str,
         *,
-        subset: str | Subset = "full",
+        splits: str | SplitSet | None = None,
         upload: str | None = None,
         seed_replicate: int = 0,
     ) -> MethodState:
-        """Where a method stands against its plan on a subset: complete, complete with exclusions, or incomplete.
+        """Where a method stands against its plan on a split set: complete, complete with exclusions, or incomplete.
 
         A method that ran on another release is partial when the plan holds datasets that its release does not:
         :attr:`MethodState.lacks` names them, and they do not make it incomplete. The records of seed replicate
@@ -316,9 +337,9 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.evaluation import method_state
         from tabarena.method import method_entry
 
-        planned = self.planned(method, subset)
+        planned = self.planned(method, splits)
         system = method_entry(method).kind == "system"  # as a plan decides the budget of its items
-        limits = {spec.name: self.policy.budget(spec, system=system) for spec in self.tasks(subset)}
+        limits = {spec.name: self.policy.budget(spec, system=system) for spec in self.tasks(splits)}
         return method_state(
             store,
             method,
@@ -336,7 +357,7 @@ class TabArenaV0pt2Context:
         name: str,
         methods: Sequence[str],
         *,
-        subset: str | Subset = "full",
+        splits: str | SplitSet | None = None,
         seed_replicates: Sequence[int] = (0,),
         workers: int = 1,
     ) -> pd.DataFrame:
@@ -350,7 +371,7 @@ class TabArenaV0pt2Context:
             store: The result store of the arena.
             name: The name of the study.
             methods: The methods.
-            subset: A subset of the arena, by name or as an object.
+            splits: A split set of the arena, by name or as an object; the config's when ``None``.
             seed_replicates: The seed replicates of the study to read.
             workers: The datasets of a method whose entries are computed at one time (:meth:`entries`).
 
@@ -362,7 +383,7 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.studies import study_entries
 
         return study_entries(
-            self, store, name, methods, subset=subset, seed_replicates=seed_replicates, workers=workers
+            self, store, name, methods, splits=splits, seed_replicates=seed_replicates, workers=workers
         )
 
     def evaluate(
@@ -370,12 +391,12 @@ class TabArenaV0pt2Context:
         store: ResultStore,
         methods: Sequence[str],
         *,
-        subset: str | Subset = "full",
+        splits: str | SplitSet | None = None,
         settings: EvaluationSettings | None = None,
         workers: int = 1,
         ks: Sequence[int] | None = None,
     ) -> Evaluation:
-        """The evaluation of some methods on a subset, from their stored records.
+        """The evaluation of some methods on a split set, from their stored records.
 
         A method with an untriaged failure, a fix that was not run again, or a planned item without a record is
         incomplete: it is in :attr:`Evaluation.states` and in no view. The entries of the other methods are
@@ -386,8 +407,8 @@ class TabArenaV0pt2Context:
         Args:
             store: The result store of the arena.
             methods: The methods.
-            subset: A subset of the arena.
-            settings: The reference entries and the thresholds; the working values when ``None``.
+            splits: A split set of the arena; the config's when ``None``.
+            settings: The reference entries and the thresholds; the config's (:meth:`RunConfig.evaluation`) when ``None``.
             workers: The datasets of a method whose entries are computed at one time (:meth:`entries`).
             ks: Evaluate the tuning trajectories in place of the leaderboard: the entries of every method over these
                 config counts (:meth:`entries`), such as
@@ -400,22 +421,22 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.evaluation import evaluate, first_apart, scored_other_rows
         from tabarena.contexts.tabarena_v0pt2.tuning import COLUMNS
 
-        states = {method: self.state(store, method, subset=subset) for method in methods}
-        cells = self.cells(subset)
+        states = {method: self.state(store, method, splits=splits) for method in methods}
+        cells = self.cells(splits)
         evaluated = [method for method, state in states.items() if state.state != "incomplete"]
         apart = scored_other_rows(store, evaluated, datasets=set(cells.dataset))
         if apart:
             raise ValueError("The methods of an evaluation are scored on the same test rows:\n  " + first_apart(apart))
         self._check_references(store, evaluated, set(cells.dataset), tuning=ks is not None)
         frames = [
-            self.entries(store, method, subset=subset, workers=workers, ks=ks)
+            self.entries(store, method, splits=splits, workers=workers, ks=ks)
             for method, state in states.items()
             if state.state != "incomplete"
         ]
         entries = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=list(COLUMNS))
         at = pd.MultiIndex.from_frame(entries[["dataset", "fold"]])
         entries = entries[at.isin(pd.MultiIndex.from_frame(cells[["dataset", "fold"]]))]
-        return evaluate(entries, states, cells, settings)
+        return evaluate(entries, states, cells, settings or self.config.evaluation())
 
     def _check_references(
         self, store: ResultStore, methods: Sequence[str], datasets: set[str], *, tuning: bool
@@ -461,7 +482,7 @@ class TabArenaV0pt2Context:
     ) -> pd.DataFrame:
         """The leaderboard of a view as the table the leaderboard Space reads.
 
-        The descriptor facts of a method come from its registry entry, and whether its results are verified
+        The descriptor facts of a method come from its registry entry, and whether its data was checked
         from the pointer of its upload in ``store``. The table is of one tuning view, the one over the configs
         of a method unless ``tuning`` names the other: the default, the tuned and the ensembled entry of every
         method.
@@ -475,9 +496,9 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.website.leaderboard import website_leaderboard
 
         evaluated = [name for name, state in evaluation.states.items() if state.state != "incomplete"]
-        verified = {name: store.verified(name) for name in evaluated}
+        data_checked = {name: store.data_checked(name) for name in evaluated}
         options.setdefault("tuning", "configs")
-        return website_leaderboard(evaluation, view, verified=verified, **options)
+        return website_leaderboard(evaluation, view, data_checked=data_checked, **options)
 
     def dataset_facts(self) -> pd.DataFrame:
         """The facts of the release's datasets that the dataset subsets of the config read: one row per dataset
@@ -532,7 +553,7 @@ class TabArenaV0pt2Context:
     ) -> dict[Path, int]:
         """Write the leaderboard of every entrant pool and every dataset filter of the website into ``folder``.
 
-        The datasets of a filter come from the catalog of the release, and whether results are verified from
+        The datasets of a filter come from the catalog of the release, and whether the data was checked from
         the pointers in ``store``, as for :meth:`website_leaderboard`. The tables are of the tuning view over
         the configs of a method unless ``tuning`` names the other, and the pages the Space embeds are written
         next to them into ``pages.sqlite``. The trajectory pages are written with ``trajectories``, the
@@ -552,10 +573,10 @@ class TabArenaV0pt2Context:
         from tabarena.contexts.tabarena_v0pt2.website.leaderboard import write_website_grid
 
         evaluated = [name for name, state in evaluation.states.items() if state.state != "incomplete"]
-        verified = {name: store.verified(name) for name in evaluated}
+        data_checked = {name: store.data_checked(name) for name in evaluated}
         options.setdefault("tuning", "configs")
         catalog = self.catalog(count_categories=count_categories)
-        return write_website_grid(evaluation, catalog, folder, view, verified=verified, **options)
+        return write_website_grid(evaluation, catalog, folder, view, data_checked=data_checked, **options)
 
     def certificate(self, method: str) -> Certificate | None:
         """The certificate a plan schedules ``method`` under: the newest one that holds for the installed code
@@ -565,12 +586,26 @@ class TabArenaV0pt2Context:
 
         return valid_certificate(method, self.certificates, tiers=self.certify_tiers, release=self.release)
 
+    def _uncovered_features(self, method: str, study: Mapping[str, Any] | None) -> str:
+        """Why the certificates of ``method`` do not cover the feature steps ``study`` replaces, as one clause;
+        empty when they do, or when it replaces none.
+
+        Feature steps decide what a model reads of a row and of its group, so the method's own certificate says
+        nothing about others. One made with these steps does, when its ``respects_groups`` passed.
+        """
+        from tabarena.certify.certificate import why_not_covered
+        from tabarena.run.plan import stored_study
+
+        if (study or {}).get("features") is None:
+            return ""
+        return why_not_covered(method, stored_study(study), self.certificates)
+
     def plan_study(
         self,
         name: str,
         methods: Sequence[str],
         *,
-        subset: str | Subset | None = None,
+        splits: str | SplitSet | None = None,
         datasets: Sequence[str] | None = None,
         **options,
     ) -> WorkBatch:
@@ -579,8 +614,8 @@ class TabArenaV0pt2Context:
         Args:
             name: A name of :data:`~tabarena.contexts.tabarena_v0pt2.studies.STUDY_PLANS`.
             methods: Registry names.
-            subset: A subset of the arena, by name or as an object; the study's own, or ``full``, when ``None``.
-            datasets: The tasks of the subset to consider; all of them when ``None``.
+            splits: A split set of the arena, by name or as an object; the study's own, or the config's, when ``None``.
+            datasets: The tasks of the splits to consider; all of them when ``None``.
             **options: Passed on to :meth:`plan`, which names them. Without ``budget``, ``configs`` and
                 ``test_sample`` the plan has the study's own.
 
@@ -597,8 +632,8 @@ class TabArenaV0pt2Context:
         if name not in STUDY_PLANS:
             raise KeyError(f"{self.name} names no study {name!r}; it names {sorted(STUDY_PLANS)}.")
         found = STUDY_PLANS[name]
-        subset = subset if subset is not None else found.subset or "full"
-        names = [spec.name for spec in self.tasks(subset, datasets) if found.on(spec)]
+        splits = splits if splits is not None else found.splits
+        names = [spec.name for spec in self.tasks(splits, datasets) if found.on(spec)]
         if not names:
             raise ValueError(f"The study {name!r} runs on no task of {self.release}: its change changes nothing there.")
         if options.get("budget") is None:
@@ -607,13 +642,13 @@ class TabArenaV0pt2Context:
             options["configs"] = found.configs
         if options.get("test_sample") is None:
             options["test_sample"] = found.test_sample
-        return self.plan(methods, subset=subset, datasets=names, study=found.study, study_name=name, **options)
+        return self.plan(methods, splits=splits, datasets=names, study=found.study, study_name=name, **options)
 
     def plan(
         self,
         methods: Sequence[str],
         *,
-        subset: str | Subset = "full",
+        splits: str | SplitSet | None = None,
         datasets: Sequence[str] | None = None,
         budget: BudgetPolicy | None = None,
         configs: int | Mapping[str, int] | None = None,
@@ -628,12 +663,12 @@ class TabArenaV0pt2Context:
         start_steps: Mapping[str, Mapping[str, int]] | None = None,
         start_reason: str | None = None,
     ) -> WorkBatch:
-        """The work items of ``methods`` on a subset of the release.
+        """The work items of ``methods`` on a split set of the release.
 
         Args:
             methods: Registry names.
-            subset: A subset of the arena, by name or as an object.
-            datasets: The tasks of the subset to plan; all of them when ``None``.
+            splits: A split set of the arena, by name or as an object; the config's when ``None``.
+            datasets: The tasks of the splits to plan; all of them when ``None``.
             budget: Another budget policy than the arena's. Such a plan is a study.
             configs: Configs per method, counted from the default: one number for all, or one per method. The
                 arena's count when ``None``. A method with a shorter list of configs runs its whole list.
@@ -660,25 +695,29 @@ class TabArenaV0pt2Context:
             start_reason: Why a person picked ``start_steps``; the batch keeps it with each such step.
 
         Raises:
-            CertificateError: A method has no certificate that holds, and no reason was given.
+            CertificateError: A method has no certificate that holds, or none made with the feature steps the
+                study replaces, and no reason was given.
             UnmappedFallbackError: An earlier run needed a step the method no longer holds, and no start was picked.
             ValueError: The plan is a study and has no name, or ``start_steps`` come without a reason.
         """
         from tabarena.certify import why_no_certificate
         from tabarena.run import plan
 
+        self.config.check_values()
         if budget is not None and budget != self.policy and not study_name:
             raise ValueError(
                 "A plan under another budget policy than the arena's is a study: give it a study_name. Its "
                 "results are stored under that name, beside the leaderboard's results of the method."
             )
-        chosen = self.subset(subset)
+        chosen = self.split_set(splits)
         names = [spec.name for spec in self.tasks(chosen, datasets)]
         keys, without = {}, {}
         for method in methods:
-            certificate = self.certificate(method)
-            if certificate is not None:
+            certificate, uncovered = self.certificate(method), self._uncovered_features(method, study)
+            if certificate is not None and not uncovered:
                 keys[method] = certificate.key
+            elif uncovered:
+                without[method] = uncovered
             else:
                 without[method] = why_no_certificate(
                     method, self.certificates, tiers=self.certify_tiers, release=self.release
@@ -687,7 +726,9 @@ class TabArenaV0pt2Context:
             lines = "\n".join(f"  {method}: {why}." for method, why in without.items())
             raise CertificateError(
                 f"{len(without)} of {len(methods)} methods cannot be planned:\n{lines}\n"
-                "Run `python -P -m tabarena.certify <method>`, or pass uncertified=<reason> to plan them anyway."
+                "Run `python -P -m tabarena.certify <method>`, or for an entrant with other feature steps `python -P "
+                "-m tabarena.contexts.tabarena_v0pt2.ledger certify <entrant>`, or pass uncertified=<reason> to plan "
+                "them anyway."
             )
         steps, why = self._start_steps(methods, names, results, start_steps, start_reason)
         asked = configs if isinstance(configs, Mapping) else dict.fromkeys(methods, configs)
@@ -744,10 +785,7 @@ class TabArenaV0pt2Context:
             own = dict((picked or {}).get(method, {}))
             carried = {}
             if results is not None:
-                try:
-                    records = results.records(method)
-                except KeyError:  # no earlier results of the method
-                    records = None
+                records = _earlier_records(results, method)
                 if records is not None:
                     records = records[records["dataset"].isin(wanted)]
                     carried = carried_steps(records, method, decided=own)

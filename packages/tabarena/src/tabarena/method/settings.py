@@ -152,6 +152,9 @@ AUTOGLUON_MODELS: dict[str, dict[str, Any]] = {
         "state_growth": "rows",
     },
     "KNN": {"warmup_modules": ("sklearn.neighbors",), "state_growth": "rows"},
+    # After a holdout, as on the tasks with a decision threshold, the final model holds the rows of both sides. The
+    # class states no refit of its own, because the legacy arenas read it and score KNN on its leave-one-out bag.
+    "TA-KNN": {"refit_folds": True},
     "LR": {"uses_sample_weight": True, "warmup_modules": ("sklearn.linear_model",)},
     "NN_TORCH": {"warmup_modules": ("torch",), "cheap_hyperparameters": {"num_epochs": 2}},
     "FASTAI": {"warmup_modules": ("fastai.tabular.all",), "cheap_hyperparameters": {"epochs": 2}},
@@ -178,7 +181,8 @@ AUTOGLUON_MODELS: dict[str, dict[str, Any]] = {
         ),
     },
 }
-"""The benchmark-only settings of the model classes AutoGluon owns, by ``ag_key``. A TabArena wrapper states its own."""
+"""The benchmark-only settings of the model classes AutoGluon owns, by ``ag_key``. A TabArena wrapper states its own,
+except for a setting the legacy arenas would read from the class too."""
 
 
 UNREAD_AUTOGLUON_LIMITS = ("max_features",)

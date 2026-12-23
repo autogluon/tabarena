@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from tabarena.contexts.tabarena_v0pt2.arena.prices import PRICES, MachinePrice
 from tabarena.contexts.tabarena_v0pt2.core import CoreRule
 from tabarena.contexts.tabarena_v0pt2.dataset_subsets import SubsetCatalog
 from tabarena.contexts.tabarena_v0pt2.evaluation import EvaluationSettings
-from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, Holdout, NoValidation
+from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, Holdout, NoValidation, ref_of
 from tabarena.run import DEFAULT_MACHINE, LARGE_MACHINE, BudgetPolicy
 from tabarena.run.seeds import Seeds
 
@@ -50,6 +51,10 @@ DECISION_VALIDATION: Any = _Marker("DECISION_VALIDATION")
 is the config's own (:attr:`RunConfig.decision_validation`)."""
 SAME_AS_FIT = "fit"
 """A prediction limit equal to the item's fit limit."""
+
+PICKS = ("text", "validation", "threshold", "temperature", "ensemble")
+"""The steps with more than one accepted option, which every submission picks: the text encoder, the inner
+validation, the decision threshold, the temperature, and the ensemble of the tuned configs."""
 
 FEATURE_CACHE = "LennartPurucker/TabArena-v0.2-features"
 """The feature cache of the arena: a Hub dataset repository of its own, apart from every release.
@@ -189,9 +194,153 @@ GCP serves one card only on this host, and the launch pins it by name, so the GP
 first runs used."""
 
 
+# --------------------------------------------------------------------------------------------- stated protocol values
+@dataclass(frozen=True)
+class SeedPolicy:
+    """The seeds of a run."""
+
+    replicates: tuple[int, ...] = (0,)
+    """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
+    derive: Any = Seeds.derive
+    """How the seeds of an item are derived from the root seed of its task, which Data Foundry ships
+    (``TaskSpec.seed``), each the top 30 bits of numpy's ``SeedSequence`` of: ``[root, replicate, repeat, fold]``
+    for the data seed (inner folds and seeded samplers, the same for every method and config on a split),
+    ``[root, replicate, repeat, fold, config]`` for the model seed, and ``[model seed, REFIT_KEY]`` for the refit.
+    A bag child gets the model seed plus its number where the method varies it, else the model seed. The rule is
+    frozen with a table of its values (``tests/tabarena/run/test_seeds_budget_work.py``), so a config states it and
+    chooses only :attr:`replicates`."""
+
+
+@dataclass(frozen=True)
+class PostHocRules:
+    """The limits of calibration and of the decision rule."""
+
+    min_rows: int = 500
+    """Validated rows needed before an element is tried."""
+    thresholds: int = 99
+    """The thresholds tried, evenly spaced inside (0, 1)."""
+    temperatures: tuple[float, float] = (0.05, 20.0)
+    """The range the temperature is searched in."""
+    check_folds: int = 5
+    """The folds of the kept-or-not check on a validation with a single fold."""
+
+
+@dataclass(frozen=True)
+class TuningPolicy:
+    """How a method is tuned."""
+
+    configs: int = 20
+    """The configs of a tuned model, its default included. A decision of the ledger puts them on the leaderboard."""
+    ensemble_size: int = 40
+    """The greedy selection steps of an ensembled entry."""
+    trajectory: tuple[int, ...] = (2, 5, 10, 20)
+    """The config counts a tuning trajectory is drawn over, none above :attr:`configs`. The count a method runs
+    ends its trajectory."""
+
+    def __post_init__(self) -> None:
+        if any(count > self.configs for count in self.trajectory):
+            raise ValueError(
+                f"A trajectory over {self.trajectory} configs goes past the {self.configs} of a tuned model."
+            )
+
+
+@dataclass(frozen=True)
+class FailurePolicy:
+    """What happens to an item that does not finish."""
+
+    attempts: int = 3
+    """The attempts of an item that ended for a reason outside the method, the first one included."""
+    retried: tuple[str, ...] = ("infra", "preempted")
+    """The exit causes that run again without anyone looking."""
+    kill_factor: float = 1.1
+    """An item is ended at its limit times this, plus :attr:`kill_grace_s`."""
+    kill_grace_s: float = 120.0
+    method_memory: float = 0.85
+    """The share of an item's memory a method is told it has."""
+    host_nearly_full: float = 0.9
+    """The share of its memory from which a host counts as nearly out of it."""
+    memory_headroom: float = 0.02
+    """An item is ended for memory when less than this share of the limit is free."""
+
+
+@dataclass(frozen=True)
+class CertifyRules:
+    """What a method has to hold before it is planned."""
+
+    tiers: tuple[str, ...] = ("fast",)
+    """The certify tiers whose gates the method has passed."""
+    joint_prediction: float = 0.01
+    """The largest shift of a prediction by the other test rows, as a share of the spread of the predictions, except
+    where a task lets predictions use the whole group."""
+
+
+@dataclass(frozen=True)
+class CachedFeatures:
+    """Where the cached feature steps of a run come from."""
+
+    repository: str = FEATURE_CACHE
+    """The Hub repository they are read from."""
+    required: bool = True
+    """Whether an item fails on a cached feature step without an entry, in place of computing it, so that every
+    method gets the same columns."""
+
+
+@dataclass(frozen=True)
+class Rating:
+    """How the leaderboard rates the entries of a split set: its anchor, its Elo, and what a missing result does."""
+
+    reference: tuple[str, ...]
+    """The entries that stand in for a missing result; the first one is the Elo anchor."""
+    anchor_elo: int = 1000
+    """The Elo of the first reference entry."""
+    bootstrap_rounds: int = 100
+    """The resamples of the datasets behind the interval of an Elo."""
+    interval: float = 0.95
+    """The interval is between the 2.5% and the 97.5% quantile of the resamples."""
+    seed: int = 0
+    """The seed of the resampling."""
+    scale: int = 400
+    """The Elo difference that is odds of 10 to 1."""
+    datasets_count: Literal["equally"] = "equally"
+    """Every dataset has the same weight, whatever its splits: the errors of its splits are averaged first."""
+    max_imputed_share: float | None = None
+    """The largest share of imputed cells a method may have and stay on the leaderboard; ``None`` for no bound."""
+    max_failed_share_of_dataset: float | None = None
+    """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
+    bound."""
+
+
+@dataclass(frozen=True)
+class UpdatePolicy:
+    """How the leaderboard takes up a pipeline step that helps any model, such as a better text encoder.
+
+    The rules are the group R-UPDATE of the knowledge-tabarena skill. The costs are recommendations: a maintainer
+    decides on each round.
+    """
+
+    pilots: int = 1
+    """The strong models a step is tried on first, on the subset it acts on."""
+    round_one_front: bool = True
+    """Round one reruns the models on the Pareto front."""
+    round_one_top: int = 3
+    """Round one also reruns this many models with the highest Elo."""
+    round_one_on: tuple[str, ...] = ("subset", "all")
+    """The datasets the front and the top are read on: those the step acts on, and all of them. Round one is the
+    union, and runs on the subset alone."""
+    recommended_usd_per_model: float = 100.0
+    recommended_usd_per_round: float = 500.0
+    second_rows: int = 1
+    """The cheaper versions a line can show next to its row, marked and outside the rating."""
+    refresh: tuple[str, ...] = ("a new dataset release", "a maintainer's call")
+    """When every other model gets the steps accepted since the last refresh."""
+    picks: tuple[str, ...] = PICKS
+    """The steps a submission picks."""
+
+
 # ------------------------------------------------------------------------------------------------------- the run
-OTHER_ELEMENTS = ("sampler", "features", "weighting", "final", "calibration", "decision")
-"""The pipeline elements next to the validation (``tabarena.pipeline.Pipeline``)."""
+OTHER_ELEMENTS = ("features", "weighting", "final", "calibration", "decision")
+"""The pipeline elements next to the validation that a run can replace for a method (``tabarena.pipeline.Pipeline``).
+The sampler is not among them: it is frozen (:attr:`RunConfig.sampler`)."""
 
 
 @dataclass(frozen=True)
@@ -249,8 +398,8 @@ class RunConfig(TimeLimits):
     """A run of TabArena-v0.2. Subclass and set every field that is :data:`NOTSET`."""
 
     # what runs
-    subset: ClassVar[str] = NOTSET
-    """A subset of the arena (``tabarena.contexts.tabarena_v0pt2.subsets.SUBSETS``): ``lite``, ``full``, ..."""
+    splits: ClassVar[str] = NOTSET
+    """A split set of the arena (``tabarena.contexts.tabarena_v0pt2.splits.SPLIT_SETS``): ``lite``, ``full``, ..."""
     roster: ClassVar[Mapping[str, Method]] = NOTSET
     """Every method of the run, by name. The leaderboard's is the chosen entrant of every line of its ledger
     (:meth:`~tabarena.contexts.tabarena_v0pt2.ledger.model.Ledger.roster`)."""
@@ -271,21 +420,14 @@ class RunConfig(TimeLimits):
     """The validation of a model that runs without one (``validation=None``) on a task where a decision threshold
     can change the error, a binary task whose metric takes labels (:func:`~tabarena.pipeline.threshold_can_change`),
     so that a decision rule has validated rows to be fitted on. After a holdout the final model is fitted again on
-    all rows (``final = Auto()``). ``None`` keeps such a model without validation on every task; a method states
+    all rows (``refit = Auto()``). ``None`` keeps such a model without validation on every task; a method states
     its own as :attr:`Method.decision_validation`."""
-    seed_replicates: ClassVar[tuple[int, ...]] = (0,)
-    """The seed replicates: 0 is the leaderboard's, the others are seed studies."""
-    seeds: ClassVar[Any] = Seeds.derive
-    """How the seeds of an item are derived from the root seed of its task, which Data Foundry ships
-    (``TaskSpec.seed``), each the top 30 bits of numpy's ``SeedSequence`` of: ``[root, replicate, repeat, fold]``
-    for the data seed (inner folds and seeded samplers, the same for every method and config on a split),
-    ``[root, replicate, repeat, fold, config]`` for the model seed, and ``[model seed, REFIT_KEY]`` for the refit.
-    A bag child gets the model seed plus its number where the method varies it, else the model seed. The rule is
-    frozen with a table of its values (``tests/tabarena/run/test_seeds_budget_work.py``), so a config states it and
-    chooses only :attr:`seed_replicates`."""
+    seeds: ClassVar[SeedPolicy] = SeedPolicy()
+    """The seed replicates of the run, and how a seed is derived."""
     validation: ClassVar[Any] = NOTSET
     """The inner validation of a roster method that states :data:`VALIDATION`, such as
-    ``DefaultValidation(folds=5)``: the folds follow the task's regime (``DefaultValidation.split``)."""
+    ``DefaultValidation(folds=5)``: the folds follow the task's regime (``DefaultValidation.split``), and the
+    element also says what happens on a small, temporal or rare-class train side."""
     run_until_pass: ClassVar[bool] = True
     """Every item runs until it passes: an attempt that runs out of memory or time runs again at the next fallback
     step its model declares (``fallbacks``), and an item that still fails is fixed and run again, so the results
@@ -298,13 +440,17 @@ class RunConfig(TimeLimits):
 
     # the default pipeline of a model, which every method's version freezes (a system has its own)
     sampler: ClassVar[Any] = DEFAULT_PIPELINE.sampler
-    """The rows of a train side a model is fitted on (``tabarena.pipeline.RowSampler``)."""
+    """The rows of a train side a model is fitted on (``tabarena.pipeline.RowSampler``): Data Foundry's draw for the
+    row budget. It is frozen: neither a config nor an entrant of the ledger can state another one. The one change to
+    it is a model's own fallback step (``row_cap``)."""
     features: ClassVar[FeatureSteps] = DEFAULT_PIPELINE.features
     """The feature steps a model's rows pass before its fit: types, text, dates, SMILES, spectra, group context."""
     weighting: ClassVar[Any] = DEFAULT_PIPELINE.weighting
     """How the row weights of a task reach a model."""
-    final: ClassVar[Any] = DEFAULT_PIPELINE.final
-    """Which models predict the test rows: the fold models, or a refit on all rows."""
+    refit: ClassVar[Any] = DEFAULT_PIPELINE.final
+    """Whether the fold models predict the test rows or one refit on all rows does: ``Auto()`` (the fold models,
+    unless the method states a refit or the newest rows are in no fold), ``FoldModels()`` or ``Refit()``. The
+    pipeline and the records call this element ``final``."""
 
     # machines
     cpu_machine: ClassVar[Hardware] = NOTSET
@@ -323,33 +469,36 @@ class RunConfig(TimeLimits):
     goes there."""
 
     # evaluation
-    reference: ClassVar[tuple[str, ...]] = NOTSET
-    """The entries that stand in for a missing result; the first one is the Elo anchor."""
-    anchor_elo: ClassVar[int] = 1000
-    """The Elo of the first reference entry."""
-    max_imputed_share: ClassVar[float | None] = None
-    """The largest share of imputed cells a method may have and stay on the leaderboard; ``None`` for no bound."""
-    max_failed_share_of_dataset: ClassVar[float | None] = None
-    """The largest share of a dataset's splits a method may fail and stay on the leaderboard; ``None`` for no
-    bound."""
+    rating: ClassVar[Rating] = NOTSET
+    """The entry that anchors the Elo and stands in for a missing result, how an Elo and its interval are computed,
+    and how many missing results an entry may have."""
     core: ClassVar[CoreRule] = CoreRule()
-    """How many outer splits each dataset keeps in the ``core`` subset. The protocol: every method of the core
+    """How many outer splits each dataset keeps in the ``core`` splits. The protocol: every method of the core
     roster (:meth:`core_methods`) runs at this config's settings (its default config, the default pipeline) on
     every split of a dataset, the results have no imputed cell, and the rule turns the dataset's rank noise and
     compute per split into its count (:mod:`tabarena.contexts.tabarena_v0pt2.core`, which also holds the command
     that computes and stores them)."""
     dataset_subsets: ClassVar[SubsetCatalog] = SubsetCatalog(())
     """The parts of the datasets a leaderboard is also read on, each a rule over the facts of a dataset
-    (:mod:`tabarena.contexts.tabarena_v0pt2.dataset_subsets`). These are another thing than :attr:`subset`, which
+    (:mod:`tabarena.contexts.tabarena_v0pt2.dataset_subsets`). These are another thing than :attr:`splits`, which
     says which outer splits run."""
 
+    # values the code holds, stated here so that the config is the whole protocol (:meth:`check_values`)
+    post_hoc_rules: ClassVar[PostHocRules] = PostHocRules()
+    """The limits of calibration and of the decision rule."""
+    tuning: ClassVar[TuningPolicy] = TuningPolicy()
+    """How a method is tuned and ensembled."""
+    failures: ClassVar[FailurePolicy] = FailurePolicy()
+    """Attempts, kill margins and memory guards. Every item runs until it passes (:attr:`run_until_pass`), so these are
+    working values of the workers and no choice of a config."""
+    updates: ClassVar[UpdatePolicy] = UpdatePolicy()
+    """How the leaderboard takes up a better pipeline step. No code reads the costs; an agent and a maintainer do."""
+
     # what a method needs to be planned
-    certify_tiers: ClassVar[tuple[str, ...]] = ("fast",)
-    """The certify tiers whose gates a method has passed to be planned."""
-    feature_cache: ClassVar[str] = FEATURE_CACHE
-    """The Hub repository the cached feature steps are read from."""
-    require_features: ClassVar[bool] = True
-    """Whether an item fails on a cached feature step without an entry, in place of computing it."""
+    certify: ClassVar[CertifyRules] = CertifyRules()
+    """The certify tiers a method has passed to be planned, and the tolerance of their gates."""
+    feature_cache: ClassVar[CachedFeatures] = CachedFeatures()
+    """Where the cached feature steps are read from, and what a missing entry does."""
 
     # bookkeeping
     name: ClassVar[str] = NOTSET
@@ -369,7 +518,7 @@ class RunConfig(TimeLimits):
         fixed = {
             "run_until_pass": (cls.run_until_pass, True),
             "per_model_pipeline": (cls.per_model_pipeline, True),
-            "seeds": (cls.seeds, Seeds.derive),
+            "seeds": (cls.seeds.derive, Seeds.derive),
             "prices": (dict(cls.prices), PRICES),
         }
         places = sorted(set(cls.post_hoc) - {"calibration", "decision"})
@@ -383,17 +532,67 @@ class RunConfig(TimeLimits):
                 f"{cls.__name__} states another {', '.join(unlike)} than the code runs with; these are stated, not "
                 "chosen (see each field)."
             )
-        stated = DEFAULT_PIPELINE.replace(
-            sampler=cls.sampler, features=cls.features, weighting=cls.weighting, final=cls.final
-        ).refs()
-        usual = DEFAULT_PIPELINE.refs()
-        other = sorted(name for name in ("sampler", "features", "weighting", "final") if stated[name] != usual[name])
+        stated = {"sampler": cls.sampler, "features": cls.features, "weighting": cls.weighting, "refit": cls.refit}
+        usual = {"refit" if name == "final" else name: ref for name, ref in DEFAULT_PIPELINE.refs().items()}
+        other = sorted(name for name, element in stated.items() if ref_of(element) != usual[name])
         if other:
             raise ValueError(
                 f"{cls.__name__} states another {', '.join(other)} than the default pipeline of a model; that "
                 "pipeline is frozen into the methods' versions, so change it in tabarena.pipeline.DEFAULT_PIPELINE "
                 "with new versions of the methods."
             )
+
+    @classmethod
+    def check_values(cls) -> None:
+        """Raise when the config states another value than the code runs with, for the values the code holds
+        (:attr:`post_hoc_rules` to :attr:`updates`, :attr:`rating` and :attr:`certify`). Every plan calls it.
+
+        The values that live in ``tabflow`` are compared by a test (``tests/tabflow/test_config_values.py``), and
+        those no code reads (the costs and the rounds of :attr:`updates`, the configs of :attr:`tuning`) are the
+        config's alone.
+        """
+        unlike = [f"{name}: {stated} for {held}" for name, (stated, held) in cls._held().items() if stated != held]
+        if unlike:
+            raise ValueError(
+                f"{cls.__name__} states other values than the code runs with: {'; '.join(unlike)}. Change the "
+                "constant in the code and the config together."
+            )
+
+    @classmethod
+    def _held(cls) -> dict[str, tuple[Any, Any]]:
+        """Per field that states values of the code: what the config states, and what the code holds."""
+        import inspect
+
+        from bencheval.evaluator import BenchmarkEvaluator
+        from tabarena.certify.checks import GROUP_FLOOR
+        from tabarena.contexts.tabarena_v0pt2.tuning import ENSEMBLE_SIZE, TRAJECTORY_KS
+        from tabarena.pipeline import Temperature, Threshold
+        from tabarena.pipeline.elements.calibration import TEMPERATURES
+        from tabarena.pipeline.post import CHECK_FOLDS
+        from tabarena.run.budget import GRACE_S, HARD_FACTOR
+        from tabarena.run.machine import METHOD_MEMORY
+
+        elo = {
+            name: value.default for name, value in inspect.signature(BenchmarkEvaluator.compute_elo).parameters.items()
+        }
+        rules, failures, rating = cls.post_hoc_rules, cls.failures, cls.rating
+        return {
+            "post_hoc_rules": (
+                (rules.min_rows, rules.min_rows, rules.thresholds, rules.temperatures, rules.check_folds),
+                (Temperature().min_rows, Threshold().min_rows, Threshold().grid, TEMPERATURES, CHECK_FOLDS),
+            ),
+            "tuning": ((cls.tuning.ensemble_size, cls.tuning.trajectory), (ENSEMBLE_SIZE, TRAJECTORY_KS)),
+            "failures": (
+                (failures.kill_factor, failures.kill_grace_s, failures.method_memory),
+                (HARD_FACTOR, GRACE_S, METHOD_MEMORY),
+            ),
+            "rating": (
+                (rating.bootstrap_rounds, rating.seed, rating.scale),
+                (elo["BOOTSTRAP_ROUNDS"], elo["bootstrap_seed"], elo["SCALE"]),
+            ),
+            "certify": (cls.certify.joint_prediction, GROUP_FLOOR),
+            "updates.picks": (cls.updates.picks, PICKS),
+        }
 
     @classmethod
     def methods(cls) -> dict[str, Method]:
@@ -512,10 +711,10 @@ class RunConfig(TimeLimits):
         """The settings of the run's evaluation; the thresholds are :class:`EvaluationSettings`' own."""
         cls.check()
         return EvaluationSettings(
-            reference=tuple(cls.reference),
-            anchor_elo=cls.anchor_elo,
-            max_imputed_share=cls.max_imputed_share,
-            max_failed_share_of_dataset=cls.max_failed_share_of_dataset,
+            reference=tuple(cls.rating.reference),
+            anchor_elo=cls.rating.anchor_elo,
+            max_imputed_share=cls.rating.max_imputed_share,
+            max_failed_share_of_dataset=cls.rating.max_failed_share_of_dataset,
         )
 
     @classmethod
@@ -524,10 +723,11 @@ class RunConfig(TimeLimits):
 
         Args:
             run: A run of the config's ledger. The settings are then those of that run: its name, its entrants
-                with its configs, its subset, its datasets, its scope or that of its entrants, under this config's
+                with its configs, its splits, its datasets, its subset or the scope of its entrants, under this config's
                 limits and machines. A run of entrants that do not hold their method's own keys is
-                stored under its name. ``None`` plans the config's roster on its subset, which is the
-                leaderboard as long as every chosen entrant holds its method's own keys.
+                stored under its name. ``None`` plans the methods of the leaderboard on its splits, each as the
+                results under its own keys were run. A chosen entrant that stores its results apart, such as one
+                with another text encoder, has them from its run and is planned with it.
 
         Raises:
             ValueError: ``run`` is named and the config has no ledger.
@@ -536,20 +736,27 @@ class RunConfig(TimeLimits):
         from tabarena.contexts.tabarena_v0pt2.runs import RunSettings
 
         cls.check()
+        roster = cls.methods()
+        if cls.ledger is not None:
+            kept = {name: cls.ledger.protocol_method(name) for name in roster}
+            roster = {
+                name: cls.resolve(replace(kept[name], configs=method.configs)) if kept[name] is not None else method
+                for name, method in roster.items()
+            }
         settings = RunSettings(
             name=cls.name,
             release=cls.release,
-            roster=cls.methods(),
-            subset=cls.subset,
+            roster=roster,
+            splits=cls.splits,
             policy=cls.policy(),
             pipeline=cls.pipeline(),
-            seed_replicates=tuple(cls.seed_replicates),
+            seed_replicates=tuple(cls.seeds.replicates),
             hardware=cls.hardware(),
             on_demand_above_s=cls.on_demand_above_s,
             worker_hours=cls.worker_hours,
-            certify_tiers=tuple(cls.certify_tiers),
-            feature_cache=cls.feature_cache,
-            require_features=cls.require_features,
+            certify_tiers=tuple(cls.certify.tiers),
+            feature_cache=cls.feature_cache.repository,
+            require_features=cls.feature_cache.required,
             evaluation=cls.evaluation(),
         )
         if run is None:
@@ -559,14 +766,16 @@ class RunConfig(TimeLimits):
         ledger = cls.ledger
         found = ledger.run(run)
         roster = {name: cls.resolve(method) for name, method in ledger.run_methods(run).items()}
-        scope = found.scope or ledger.entrant(found.entrants[0]).scope
+        keys = ledger.scope_of(found.entrants[0]) if found.subset is None else (found.subset,)
         return settings.replace(
             name=found.name,
             roster=roster,
-            subset=found.subset,
+            splits=found.splits,
             datasets=found.datasets,
-            on=None if scope is None else ledger.scope(scope).on,
+            on=None if keys is None else partial(ledger.holds, keys),
             apart=ledger.apart(found.entrants[0]),
+            start_steps=found.picked_starts(),
+            start_reason=found.start_reason,
         )
 
     @classmethod

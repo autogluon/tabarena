@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import os
 import shlex
 import subprocess
@@ -72,7 +73,7 @@ def _arena_studies() -> tuple[str, ...]:
 
 
 def _arena_plan(args: argparse.Namespace) -> WorkBatch | None:
-    """The plan of an arena: its budget policy, config count and subset, and a certificate per method."""
+    """The plan of an arena: its budget policy, config count and splits, and a certificate per method."""
     from tabarena.contexts.tabarena_v0pt2 import STUDY_PLANS, CertificateError, TabArenaV0pt2Context
     from tabarena.run.fallback_carry import UnmappedFallbackError
     from tabarena.store import ResultStore
@@ -90,8 +91,8 @@ def _arena_plan(args: argparse.Namespace) -> WorkBatch | None:
     }
     try:
         if args.study in STUDY_PLANS:  # a study the arena names brings its change, its tasks and its budget
-            return context.plan_study(args.study, args.method, subset=args.subset, **options)
-        return context.plan(args.method, subset=args.subset or "full", study_name=args.study, **options)
+            return context.plan_study(args.study, args.method, splits=args.splits, **options)
+        return context.plan(args.method, splits=args.splits, study_name=args.study, **options)
     except (CertificateError, UnmappedFallbackError, ValueError) as error:  # no certificate, a study without a
         print(error, file=sys.stderr)  # name or without a task, a fallback step no longer held
         return None
@@ -117,20 +118,21 @@ def _plan_refusal(args: argparse.Namespace) -> str | None:
         return "--results, --no-results and --start-step plan an arena's run: give --arena."
     if args.arena is not None:
         numbers = ("budget_a", "budget_b", "fit_min_s", "fit_max_s")
-        own = {"--splits first": args.splits != "all"}
+        own = {f"--splits {args.splits}": args.splits in ("all", "first")}
         own |= {f"--{name.replace('_', '-')}": getattr(args, name) is not None for name in numbers}
         if not any(own.values()):
             return None
         named = ", ".join(flag for flag, given in own.items() if given)
         return (
-            f"{named}: a plan with --arena takes its budgets from the arena and its splits from --subset "
-            "(lite is the first split of every task)."
+            f"{named}: a plan with --arena takes its budgets from the arena and names a split set of it "
+            "(--splits full, core or lite, the first split of every task)."
         )
     reasons = {  # what only an arena reads comes first: the arena is then what the command lacks, not a budget
         "--uncertified is the reason to plan a method of an arena without its certificate: a plan without "
         "--arena asks for none.": args.uncertified is not None,
-        "--subset names a subset of an arena: a plan without --arena takes --dataset and --splits.": args.subset
-        is not None,
+        f"--splits {args.splits} names a split set of an arena: a plan without --arena takes all or first.": (
+            args.splits not in (None, "all", "first")
+        ),
         f"{args.study} is a study of an arena, which brings its change, its tasks and its budget: plan it with "
         "--arena. A plan without --arena would only carry the name.": args.study in _arena_studies(),
         "a plan without --arena needs --budget-a and --budget-b.": args.budget_a is None or args.budget_b is None,
@@ -161,7 +163,7 @@ def _plan(args: argparse.Namespace) -> int:
                 policy=BudgetPolicy(a=args.budget_a, b=args.budget_b, features=DEFAULT_FEATURES, **limits),
                 configs=args.configs,
                 datasets=args.dataset or None,
-                splits=None if args.splits == "all" else first,
+                splits=None if args.splits in (None, "all") else first,
                 seed_replicates=args.seed_replicate or (0,),
                 study_name=args.study,
                 on_demand_above_s=args.on_demand_above_s,
@@ -540,7 +542,16 @@ def _certify_arguments(args: argparse.Namespace) -> list[str]:
         out += ["--only", *args.only]
     if args.fit_budget is not None:
         out += ["--fit-budget", str(args.fit_budget)]
+    if args.pipeline:
+        out += ["--pipeline", args.pipeline]
     return out
+
+
+def _json_object(text: str) -> str:
+    """``text`` as it is, once it reads as a JSON object."""
+    if not isinstance(json.loads(text), dict):
+        raise ValueError(text)
+    return text
 
 
 def _run_certify(argv: list[str], mirror: str | None = None) -> int:
@@ -602,8 +613,9 @@ def _certify(args: argparse.Namespace) -> int:
         for method in args.method:
             out = ["--out", str(args.out)] if args.out else []
             code = max(code, _run_certify([method, *_certify_arguments(args), *out], args.mirror))
-            for path in sorted((certificates_folder(args.out) / method).glob("*.json")):
-                store.storage.put(path, f"{CERTIFICATES}/{method}/{path.name}")
+            home = certificates_folder(args.out) / method
+            for path in sorted(home.rglob("*.json")):  # one made with a pipeline is in a folder of the pipeline
+                store.storage.put(path, f"{CERTIFICATES}/{method}/{path.relative_to(home).as_posix()}")
         return code
 
     name = time.strftime("cert-%m%d-%H%M%S")
@@ -887,17 +899,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--dataset", action="append", help="a task of the release; every task when absent")
     sub.add_argument(
         "--splits",
-        choices=("all", "first"),
-        default="all",
-        help="without --arena: every outer split, or the first of each task",
+        type=_text,
+        help="with --arena: a split set of the arena (full, core, lite); when absent, the one of a named study, else "
+        "the config's. Without --arena: all, every outer split and the default, or first, the first of each task",
     )
     sub.add_argument(
         "--arena", choices=ARENAS, help="plan as this arena does: its budgets, config count and certificate gate"
-    )
-    sub.add_argument(
-        "--subset",
-        type=_text,
-        help="with --arena: a subset of the arena; when absent, the subset of a named study, else full",
     )
     sub.add_argument(
         "--seed-replicate",
@@ -1079,6 +1086,16 @@ def parser() -> argparse.ArgumentParser:
         "--fit-budget",
         type=float,
         help="seconds of fit budget of a run; an hour for a model and two minutes for a system when absent",
+    )
+    sub.add_argument(
+        "--pipeline",
+        type=_json_object,
+        help=(
+            "pipeline elements every run replaces, as JSON of element name to its stored reference; for an entrant of "
+            "a ledger, `ledger certify <entrant> --show` prints it. The certificate is kept apart from the method's own. "
+            "The weights a feature step loads are not sent along: check it with --only respects_groups, whose tasks "
+            "have no text"
+        ),
     )
     sub.add_argument("--release", help="the release the contamination tier probes")
     sub.add_argument("--datasets", nargs="+", help="contamination tier: the tasks of --release to probe")

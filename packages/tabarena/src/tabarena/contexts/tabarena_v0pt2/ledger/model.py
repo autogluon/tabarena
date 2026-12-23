@@ -7,15 +7,21 @@ no entry of it.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
-from tabarena.contexts.tabarena_v0pt2.run_config import DECISION_VALIDATION, VALIDATION, Method
+from tabarena.contexts.tabarena_v0pt2.dataset_subsets import SubsetCatalog
+from tabarena.contexts.tabarena_v0pt2.run_config import DECISION_VALIDATION, PICKS, VALIDATION, Method
+from tabarena.pipeline import DEFAULT_FEATURES, DEFAULT_PIPELINE, FeatureSteps, Holdout, Threshold
+from tabarena.pipeline.element import acts_on
 
 if TYPE_CHECKING:
+    import pandas as pd
     from data_foundry.task import TaskSpec
+
+    from tabarena.contexts.tabarena_v0pt2.dataset_subsets import DatasetSubset
 
 ENTRANT_ID = re.compile(r"(?P<method>[^@\s]+)@(?P<date>\d{4}-\d{2}-\d{2})(?P<letter>[a-z]?)")
 """An entrant id: the method, the day the entrant was defined, and a letter for a second one of that day."""
@@ -23,30 +29,19 @@ RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 """What can name a run: the name is in the keys of its results and in its launches."""
 RunKind = Literal["datasets", "model", "study"]
 RUN_KINDS: tuple[str, ...] = ("datasets", "model", "study")
-Action = Literal["admit", "choose", "retire", "configs", "core-roster", "post-hoc"]
-ACTIONS: tuple[str, ...] = ("admit", "choose", "retire", "configs", "core-roster", "post-hoc")
+Action = Literal["admit", "choose", "second-row", "retire", "configs", "core-roster", "post-hoc"]
+ACTIONS: tuple[str, ...] = ("admit", "choose", "second-row", "retire", "configs", "core-roster", "post-hoc")
 POST_PLACES = ("calibration", "decision")
 """The places of the pipeline whose elements a leaderboard applies when it reads results (``post-hoc``)."""
-State = Literal["candidate", "admitted", "chosen", "retired"]
+State = Literal["candidate", "admitted", "second row", "chosen", "retired"]
+PICKS_SINCE = "2026-12-23"
+"""The first day on which a decision that puts an entrant into the view of its line needs the entrant's picks."""
+QuestionState = Literal["next", "later", "parked"]
+QUESTION_STATES: tuple[str, ...] = ("next", "later", "parked")
 
 
 class LedgerError(ValueError):
     """The entries of a ledger do not fit together."""
-
-
-@dataclass(frozen=True)
-class Scope:
-    """A part of the datasets, by a rule over tasks: where an entrant differs from its parent.
-
-    Args:
-        name: The name an entrant states.
-        about: Which tasks the scope holds, in a few words.
-        on: Whether a task is in the scope; it reads the task spec only.
-    """
-
-    name: str
-    about: str
-    on: Callable[[TaskSpec], bool] = field(compare=False)
 
 
 @dataclass(frozen=True)
@@ -66,14 +61,14 @@ class Entrant:
         note: What the entrant changes against its parent.
         pipeline: Other pipeline elements the entrant replaces, by element name
             (:data:`~tabarena.contexts.tabarena_v0pt2.run_config.OTHER_ELEMENTS`); ``None`` switches a stage off.
-        scope: The scope of the ledger the entrant runs on, for an entrant that differs from its parent on a part
-            of the datasets only. Outside its scope its results are its parent's, which holds when the checks of
-            :func:`~tabarena.contexts.tabarena_v0pt2.ledger.read.scope_faults` pass. ``None`` for an entrant that
-            runs on every dataset.
         decision_validation: For an entrant whose ``validation`` is ``None``: its validation on a task where a
             decision threshold can change the error.
             :data:`~tabarena.contexts.tabarena_v0pt2.run_config.DECISION_VALIDATION` for the config's own, an
             element, or ``None`` for one fit on all sampled rows there too.
+        picks: What was picked for every step with more than one accepted option, by step
+            (:data:`~tabarena.contexts.tabarena_v0pt2.run_config.PICKS`), such as ``{"text": "TILE"}``; ``own``
+            for a step the method does itself, as a system does. The submitter or a maintainer picks. The entrants
+            of the first full run state none: they ran the default of that run.
     """
 
     id: str
@@ -82,10 +77,13 @@ class Entrant:
     parent: str | None = None
     note: str = ""
     pipeline: Mapping[str, Any] = field(default_factory=dict)
-    scope: str | None = None
     decision_validation: Any = DECISION_VALIDATION
+    picks: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        unknown = sorted(set(self.picks) - set(PICKS))
+        if unknown:
+            raise LedgerError(f"{self.id} picks {unknown}; the steps with more than one accepted option are {PICKS}.")
         if ENTRANT_ID.fullmatch(self.id) is None:
             raise LedgerError(
                 f"An entrant is named <method>@<YYYY-MM-DD>, with a letter for a second one; not {self.id!r}."
@@ -146,14 +144,17 @@ class Run:
             question.
         question: What the run answers, in one sentence.
         entrants: The entrants, at most one per method.
-        subset: A subset of the arena. ``full`` is for a ``datasets`` run; every other run is on ``core``, or on
+        splits: A split set of the arena. ``full`` is for a ``datasets`` run; every other run is on ``core``, or on
             ``lite`` as a pilot.
         configs: The configs of every entrant, counted from its default.
-        datasets: The datasets of the subset the run is on; all of them when ``None``. Entrants with a scope run
-            on those of them inside it.
-        scope: A scope of the ledger whose datasets alone the run is on, for entrants without a scope of their
+        datasets: The datasets of the splits the run is on; all of them when ``None``. Entrants with a scope
+            (:meth:`Ledger.scope_of`) run on those of them inside it.
+        subset: The dataset subset the run is on, by its key in the catalog, for entrants without a scope of their
             own: the run of the items that a change of the protocol changes, such as the validation a model
             without one gets where a decision threshold can change the error. Its results are the entrants' own.
+        start_steps: The fallback step a maintainer picked for a method on a dataset, as ``(method, dataset, step)``:
+            the start the planner cannot carry over from earlier results, or a lower one than it carries.
+        start_reason: Why the maintainers picked ``start_steps``.
         answer: What the run found, once the maintainers have read its results; ``None`` while the run is open.
     """
 
@@ -161,23 +162,72 @@ class Run:
     kind: RunKind
     question: str
     entrants: tuple[str, ...]
-    subset: str = "core"
+    splits: str = "core"
     configs: int = 1
     datasets: tuple[str, ...] | None = None
-    scope: str | None = None
+    subset: str | None = None
+    start_steps: tuple[tuple[str, str, int], ...] = ()
+    start_reason: str = ""
     answer: Answer | None = None
 
     def __post_init__(self) -> None:
+        if bool(self.start_steps) != bool(self.start_reason.strip()):
+            raise LedgerError(f"The run {self.name} states start steps and why they were picked together, or neither.")
         if RUN_NAME.fullmatch(self.name) is None:
             raise LedgerError(f"A run is named with letters, digits, '.', '_' and '-'; not {self.name!r}.")
         if self.kind not in RUN_KINDS:
             raise LedgerError(f"The run {self.name} is of no kind {self.kind!r}; a run is one of {RUN_KINDS}.")
         if self.configs < 1 or not self.entrants or not self.question.strip():
             raise LedgerError(f"The run {self.name} needs a question, an entrant and at least the default config.")
-        if self.kind == "datasets" and (self.subset, self.configs) != ("full", 1):
+        if self.kind == "datasets" and (self.splits, self.configs) != ("full", 1):
             raise LedgerError(
-                f"The run {self.name} gives datasets their core counts: the default config on the full subset."
+                f"The run {self.name} gives datasets their core counts: the default config on the full splits."
             )
+
+    def picked_starts(self) -> dict[str, dict[str, int]]:
+        """``start_steps`` per method and dataset."""
+        out: dict[str, dict[str, int]] = {}
+        for method, dataset, step in self.start_steps:
+            out.setdefault(method, {})[dataset] = step
+        return out
+
+
+@dataclass(frozen=True)
+class Question:
+    """What the protocol leaves open: what holds now, how urgent it is, and what opens it again.
+
+    A run answers a question and holds the answer, so an answered question leaves the ledger's list.
+
+    Args:
+        name: A short name, as a run has one.
+        asks: The question, in one sentence.
+        holds: What the arena does until it is answered.
+        state: ``next`` for work that comes first, ``later``, or ``parked`` until :attr:`reopen` happens.
+        reopen: What takes a parked question up again.
+        datasets: The trigger as a count, where it is one: a dataset subset and the datasets it needs. ``ledger
+            questions`` says when it is met.
+        run: The run of the ledger that will answer it, once there is one.
+        decided_by: Who set the state. A person, never a rule or a program.
+    """
+
+    name: str
+    asks: str
+    holds: str
+    state: QuestionState
+    reopen: str = ""
+    datasets: tuple[str, int] | None = None
+    run: str | None = None
+    decided_by: str = "maintainers"
+
+    def __post_init__(self) -> None:
+        if RUN_NAME.fullmatch(self.name) is None:
+            raise LedgerError(f"A question is named with letters, digits, '.', '_' and '-'; not {self.name!r}.")
+        if self.state not in QUESTION_STATES:
+            raise LedgerError(f"The question {self.name} is {QUESTION_STATES}, not {self.state!r}.")
+        if not self.asks.strip() or not self.holds.strip() or not self.decided_by.strip():
+            raise LedgerError(f"The question {self.name} says what it asks, what holds now and who set its state.")
+        if self.state == "parked" and not self.reopen.strip():
+            raise LedgerError(f"The question {self.name} is parked, so it says what would open it again.")
 
 
 @dataclass(frozen=True)
@@ -187,7 +237,9 @@ class Decision:
     Args:
         date: The day of the decision.
         action: ``admit`` puts entrants into the view of their line. ``choose`` makes each the row of its line on
-            the leaderboard, in place of the entrant that was. ``retire`` takes entrants off both. ``configs`` sets
+            the leaderboard, in place of the entrant that was. ``second-row`` shows an admitted entrant next to the
+            chosen one of its line, as the cheaper version of it: marked and outside the rating, with the Elo it
+            has in place of the chosen one, one per line. ``retire`` takes entrants off all of these. ``configs`` sets
             the configs an admitted entrant has on the leaderboard. ``core-roster`` names the entrants the core
             split counts are computed from. ``post-hoc`` sets the calibration and the decision rule applied to
             the stored predictions of every entrant of the lines of admitted entrants when they are read, in place
@@ -251,6 +303,7 @@ class Standing:
         chosen: The entrant on the leaderboard of every line that has one, by line.
         admitted: The entrants in the view of their line, the chosen ones included, in the order they came in.
         retired: The entrants a decision took off.
+        second: The entrant shown next to the chosen one as its cheaper version, by line.
         configs: The configs an admitted entrant has on the leaderboard, where a decision set them.
         core_roster: The entrants the core split counts are computed from.
         post_hoc: The calibration and the decision rule a decision set for a line, by line and place.
@@ -262,11 +315,14 @@ class Standing:
     configs: dict[str, int] = field(default_factory=dict)
     core_roster: tuple[str, ...] = ()
     post_hoc: dict[str, dict[str, Any]] = field(default_factory=dict)
+    second: dict[str, str] = field(default_factory=dict)
 
     def state(self, entrant: str) -> State:
-        """``chosen``, ``admitted``, ``retired``, or ``candidate`` for an entrant no decision is on."""
+        """``chosen``, ``second row``, ``admitted``, ``retired``, or ``candidate`` for an entrant no decision is on."""
         if entrant in self.chosen.values():
             return "chosen"
+        if entrant in self.second.values():
+            return "second row"
         if entrant in self.admitted:
             return "admitted"
         return "retired" if entrant in self.retired else "candidate"
@@ -274,7 +330,7 @@ class Standing:
 
 @dataclass(frozen=True)
 class Ledger:
-    """The entrants of an arena, the runs under its protocol, and the decisions on its leaderboard.
+    """The entrants of an arena, the runs under its protocol, the decisions on its leaderboard, and what is open.
 
     Only what someone decided is written into a ledger. What was measured (which splits an entrant has results
     on, its errors, its Elo) is read from the result store.
@@ -284,19 +340,20 @@ class Ledger:
     candidate never overwrites what the leaderboard shows, and a decision moves no result.
 
     Raises:
-        LedgerError: The entries do not fit together: an id is used twice, a parent, a scope, an entrant of a run
-            or of a decision is unknown, the parents run in a circle, an entrant with a scope has no parent of its
-            method, a run holds two entrants of one method, entrants of two scopes, or entrants stored apart next
+        LedgerError: The entries do not fit together: an id is used twice, a parent, a subset, an entrant of a run
+            or of a decision is unknown, the parents run in a circle, an element acts on a subset the catalog
+            lacks, a run holds two entrants of one method, entrants of two scopes, or entrants stored apart next
             to others, an entrant stored apart is in two runs, two runs ask one question of the same entrants,
             two decisions of one day are on the same entrants, the decisions are out of order, a decision states
-            no evidence and follows from no answered run, or a decision is on an entrant in a state it does not
-            apply to.
+            no evidence and follows from no answered run, a decision is on an entrant in a state it does not
+            apply to, an entrant is admitted without its picks, or a question is answered already.
     """
 
     entrants: tuple[Entrant, ...]
     runs: tuple[Run, ...] = ()
     decisions: tuple[Decision, ...] = ()
-    scopes: tuple[Scope, ...] = ()
+    questions: tuple[Question, ...] = ()
+    subsets: SubsetCatalog = field(default_factory=lambda: SubsetCatalog(()))
 
     def __post_init__(self) -> None:
         ids = [entrant.id for entrant in self.entrants]
@@ -308,15 +365,8 @@ class Ledger:
             if entrant.parent is not None and entrant.parent not in known:
                 raise LedgerError(f"The parent of {entrant.id} is no entrant of the ledger: {entrant.parent!r}.")
             self.line(entrant.id)  # raises on a circle
-            if entrant.scope is None:
-                continue
-            if entrant.scope not in {scope.name for scope in self.scopes}:
-                raise LedgerError(f"The scope of {entrant.id} is no scope of the ledger: {entrant.scope!r}.")
-            if entrant.parent is None or self.entrant(entrant.parent).method != entrant.method:
-                raise LedgerError(
-                    f"{entrant.id} has a scope, so outside it its results are its parent's: it needs a parent of "
-                    "its own method."
-                )
+            for key in self.scope_of(entrant.id) or ():
+                self._subset(key, f"an element of {entrant.id} acts on")
         names = [run.name for run in self.runs]
         twice = sorted({found for found in names if names.count(found) > 1})
         if twice:
@@ -326,17 +376,16 @@ class Ledger:
             methods = [self.entrant(found).method for found in run.entrants]
             if len(set(methods)) < len(methods):
                 raise LedgerError(f"The run {run.name} holds two entrants of one method; a run has one per method.")
-            if len({self.entrant(found).scope for found in run.entrants}) > 1:
+            if len({self.scope_of(found) for found in run.entrants}) > 1:
                 raise LedgerError(f"The entrants of the run {run.name} differ in their scope; a run has one.")
             if len({self.apart(found) for found in run.entrants}) > 1:
                 raise LedgerError(
                     f"The run {run.name} holds entrants whose results are stored under its name next to entrants "
                     "that hold their method's own keys; a run stores its results in one place."
                 )
-            if run.scope is not None:
-                if run.scope not in {scope.name for scope in self.scopes}:
-                    raise LedgerError(f"The scope of the run {run.name} is no scope of the ledger: {run.scope!r}.")
-                if self.entrant(run.entrants[0]).scope is not None:
+            if run.subset is not None:
+                self._subset(run.subset, f"the run {run.name} is on")
+                if self.scope_of(run.entrants[0]) is not None:
                     raise LedgerError(f"The entrants of the run {run.name} have a scope of their own; it states none.")
         for entrant in self.entrants:
             held = [run.name for run in self.runs if entrant.id in run.entrants]
@@ -353,7 +402,7 @@ class Ledger:
         if len(set(asked)) < len(asked):
             raise LedgerError(
                 "Two runs ask the same question of the same entrants; a run that grows keeps its entry, with "
-                "another subset, datasets or configs."
+                "other splits, datasets or configs."
             )
         called = [(decision.date, decision.entrants) for decision in self.decisions]
         if len(set(called)) < len(called):
@@ -370,7 +419,35 @@ class Ledger:
                     f"The decision of {decision.date} states no evidence and follows from the run {decision.run}, "
                     "which has no answer yet: answer the run, or state the evidence."
                 )
+        for decision in self.decisions:
+            if decision.date < PICKS_SINCE or not {"admit", "choose"} & set(decision.actions):
+                continue
+            for found in decision.entrants:
+                lacked = [step for step in PICKS if not self.entrant(found).picks.get(step, "").strip()]
+                if lacked and self.standing(before=decision).state(found) in ("candidate", "retired"):
+                    raise LedgerError(
+                        f"The decision of {decision.date} puts {found} into its line without a pick for {lacked}: "
+                        "its submitter or a maintainer picks every step with more than one accepted option."
+                    )
         self.standing()  # raises on a decision that does not apply
+        asked = [question.name for question in self.questions]
+        twice = sorted({found for found in asked if asked.count(found) > 1})
+        if twice:
+            raise LedgerError(f"Question names are used once; twice: {twice}.")
+        for question in self.questions:
+            if question.datasets is not None:
+                self._subset(question.datasets[0], f"the question {question.name} counts")
+            if question.run is not None:
+                if question.run not in names:
+                    raise LedgerError(f"The question {question.name} names no run of the ledger: {question.run!r}.")
+                if self.run(question.run).answer is not None:
+                    raise LedgerError(
+                        f"The run {question.run} answered the question {question.name}, so the question leaves the list."
+                    )
+
+    def _subset(self, key: str, what: str) -> None:
+        if key not in {subset.key for subset in self.subsets}:
+            raise LedgerError(f"The subset {what} is not in the catalog: {key!r}.")
 
     def _known(self, entrants: tuple[str, ...], where: str) -> None:
         known = {entrant.id for entrant in self.entrants}
@@ -411,16 +488,61 @@ class Ledger:
         """The decisions that name the run ``run``, in the order they were made."""
         return tuple(decision for decision in self.decisions if decision.run == run)
 
-    def scope(self, name: str) -> Scope:
-        """The scope named ``name``.
+    def scope_of(self, entrant: str) -> tuple[str, ...] | None:
+        """The dataset subsets an entrant can differ from its parent on, by their keys: those the pipeline elements
+        it replaces act on (:func:`tabarena.pipeline.element.acts_on`), and those of the elements they stand for.
+
+        The entrant runs on the datasets of these subsets alone, and on every other dataset its results are its
+        parent's. A holdout in place of a fit without validation adds nothing of its own: the model is fitted
+        again on all rows after it, so only the elements fitted on the held-out rows can change a prediction.
+
+        Returns:
+            The keys, sorted. ``None`` for an entrant that runs on every dataset: one without a parent, of another
+            method or method version than its parent, with an element that can change any task, or without any
+            stated difference.
+        """
+        found = self.entrant(entrant)
+        if found.parent is None:
+            return None
+        parent = self.entrant(found.parent)
+        if (found.method, found.version) != (parent.method, parent.version):
+            return None
+        keys: set[str | None] = set()
+        if found.validation != parent.validation and not (
+            parent.validation is None and isinstance(found.validation, Holdout)
+        ):
+            return None
+        if found.decision_validation != parent.decision_validation:
+            keys.add(acts_on(Threshold()))
+        for place in set(found.pipeline) | set(parent.pipeline):
+            if place == "features":
+                keys |= _steps_act_on(*(held.pipeline.get(place) or DEFAULT_FEATURES for held in (found, parent)))
+                continue
+            stated = [held.pipeline[place] for held in (found, parent) if place in held.pipeline]
+            if len(stated) == 2 and stated[0] == stated[1]:
+                continue
+            held = [element for element in (*stated, getattr(DEFAULT_PIPELINE, place)) if element is not None]
+            keys |= {acts_on(element) for element in held}
+        return None if None in keys or not keys else tuple(sorted(keys))
+
+    def subset(self, key: str) -> DatasetSubset:
+        """The dataset subset of the catalog with the key ``key``.
 
         Raises:
-            KeyError: The ledger has no such scope.
+            KeyError: The catalog has no such subset.
         """
-        for scope in self.scopes:
-            if scope.name == name:
-                return scope
-        raise KeyError(f"The ledger has no scope {name!r}; it has {[scope.name for scope in self.scopes]}.")
+        return self.subsets[key]
+
+    def holds(self, keys: tuple[str, ...], spec: TaskSpec) -> bool:
+        """Whether a task is in one of the dataset subsets ``keys``."""
+        return any(self.subset(key).holds(spec) for key in keys)
+
+    def met(self, question: Question, facts: pd.DataFrame) -> bool:
+        """Whether the count that opens a question again (:attr:`Question.datasets`) is reached on some datasets."""
+        if question.datasets is None:
+            return False
+        key, needed = question.datasets
+        return int(self.subset(key).keeps(facts).sum()) >= needed
 
     def apart(self, entrant: str) -> bool:
         """Whether an entrant stores its results apart from its method's own keys: every entrant but the first
@@ -456,16 +578,17 @@ class Ledger:
             found.setdefault(self.line(entrant.id), []).append(entrant.id)
         return {line: tuple(held) for line, held in found.items()}
 
-    def standing(self, on: str | None = None) -> Standing:
-        """Where the entrants stand after the decisions, or after those up to the day ``on``."""
+    def standing(self, on: str | None = None, *, before: Decision | None = None) -> Standing:
+        """Where the entrants stand after the decisions, after those up to the day ``on``, or ``before`` one."""
         chosen: dict[str, str] = {}
+        second: dict[str, str] = {}
         admitted: list[str] = []
         retired: list[str] = []
         configs: dict[str, int] = {}
         core_roster: tuple[str, ...] = ()
         post_hoc: dict[str, dict[str, Any]] = {}
         for decision in self.decisions:
-            if on is not None and decision.date > on:
+            if (on is not None and decision.date > on) or decision is before:
                 break
             for action in decision.actions:
                 if action == "core-roster":
@@ -479,12 +602,22 @@ class Ledger:
                             admitted.append(entrant)
                         if action == "choose":
                             chosen[self.line(entrant)] = entrant
+                            second = {line: held for line, held in second.items() if held != entrant}
                     elif entrant not in admitted:
                         raise LedgerError(
                             f"The decision of {decision.date} ({action}) is on {entrant}, which is not admitted."
                         )
                     elif action == "configs":
                         configs[entrant] = decision.configs
+                    elif action == "second-row":
+                        line = self.line(entrant)
+                        if chosen.get(line) in (None, entrant):
+                            raise LedgerError(
+                                f"The decision of {decision.date} shows {entrant} as a second row, which stands "
+                                f"next to another chosen entrant of its line; the line {line} has "
+                                f"{chosen.get(line) or 'none'}."
+                            )
+                        second[line] = entrant
                     elif action == "post-hoc":
                         line = self.line(entrant)
                         post_hoc[line] = {**post_hoc.get(line, {}), **decision.post_hoc}
@@ -493,7 +626,8 @@ class Ledger:
                         retired.append(entrant)
                         configs.pop(entrant, None)
                         chosen = {line: held for line, held in chosen.items() if held != entrant}
-        return Standing(chosen, tuple(admitted), tuple(retired), configs, core_roster, post_hoc)
+                        second = {line: held for line, held in second.items() if held != entrant}
+        return Standing(chosen, tuple(admitted), tuple(retired), configs, core_roster, post_hoc, second)
 
     def roster(self) -> dict[str, Method]:
         """The leaderboard as the roster of a run: the chosen entrant of every line, by method, with its configs."""
@@ -553,7 +687,7 @@ class Ledger:
         entrants: tuple[Entrant, ...] = (),
         runs: tuple[Run, ...] = (),
         decisions: tuple[Decision, ...] = (),
-        scopes: tuple[Scope, ...] = (),
+        questions: tuple[Question, ...] = (),
     ) -> Ledger:
         """The ledger with more entries after its own, such as those of a repository that keeps its own.
 
@@ -565,5 +699,12 @@ class Ledger:
             entrants=(*self.entrants, *entrants),
             runs=(*self.runs, *runs),
             decisions=tuple(merged),
-            scopes=(*self.scopes, *scopes),
+            questions=(*self.questions, *questions),
         )
+
+
+def _steps_act_on(mine: FeatureSteps, theirs: FeatureSteps) -> set[str | None]:
+    """What the feature steps that differ between two pipelines act on."""
+    mine_by, theirs_by = dict(mine.steps), dict(theirs.steps)
+    apart = [name for name in {**mine_by, **theirs_by} if mine_by.get(name) != theirs_by.get(name)]
+    return {acts_on(held[name]) for name in apart for held in (mine_by, theirs_by) if name in held}

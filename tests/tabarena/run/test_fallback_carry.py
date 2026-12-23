@@ -95,3 +95,19 @@ def test_the_arena_carries_steps_from_earlier_results_and_keeps_a_persons_pick_w
         "carried": 1,
     }
     assert start(["M"], ["big"], None, None, None) == ({}, {}), "no earlier results: every dataset starts at 0"
+
+
+def test_a_method_without_earlier_results_starts_at_step_0_and_a_wrong_store_is_an_error(
+    ladders, monkeypatch, tmp_path
+):
+    from tabarena import method
+    from tabarena.contexts.tabarena_v0pt2.context import TabArenaV0pt2Context
+    from tabarena.store import ResultStore
+
+    monkeypatch.setattr(method, "method_entry", lambda name: type("Entry", (), {"kind": "model"})())
+    start, store = TabArenaV0pt2Context._start_steps, ResultStore(tmp_path, "Toy-Arena")
+    with pytest.raises(FileNotFoundError, match="holds no results of Toy-Arena"):
+        start(["M"], ["big"], store, None, None)
+    (tmp_path / "current" / "Toy-Arena").mkdir(parents=True)
+    with pytest.warns(UserWarning, match="No earlier results of M"):
+        assert start(["M"], ["big"], store, None, None) == ({}, {})

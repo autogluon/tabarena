@@ -25,7 +25,7 @@ from tabarena.store import layout
 from tabarena.store.pack import read_manifest
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 PART_BYTES = 64 * 1024 * 1024
 """A file above this size is uploaded in parts of this size."""
@@ -295,13 +295,23 @@ def copy_small_tiers(backup: Bucket, ref: layout.UploadRef, run_dir: Path) -> in
     return len(files) + 1
 
 
-def write_pointer(bucket: Bucket, ref: layout.UploadRef, *, verified: bool = False, now: float | None = None) -> dict:
+def is_data_checked(pointer: Mapping[str, Any]) -> bool:
+    """Whether a pointer states that every record of its upload held against the rows of its split. A pointer written
+    before the field was ``data_checked`` states it as ``verified``.
+    """
+    return bool(pointer.get("data_checked", pointer.get("verified", False)))
+
+
+def write_pointer(
+    bucket: Bucket, ref: layout.UploadRef, *, data_checked: bool = False, now: float | None = None
+) -> dict:
     """Make an upload the live one of its method: one more entry of the history, then the pointer itself.
 
     Args:
         bucket: The results bucket.
         ref: The upload.
-        verified: Whether a maintainer has verified the results; a later call with ``True`` records it.
+        data_checked: Whether every record of the upload held against the rows of its split; a later call with
+            ``True`` records it.
         now: The time of the entry, in seconds; the clock when ``None``.
 
     Returns:
@@ -312,7 +322,7 @@ def write_pointer(bucket: Bucket, ref: layout.UploadRef, *, verified: bool = Fal
         "arena": ref.arena,
         "method": ref.method,
         "upload": ref.upload,
-        "verified": verified,
+        "data_checked": data_checked,
         "at": layout.stamp(now),
     }
     body = (json.dumps(pointer, sort_keys=True) + "\n").encode()
@@ -341,7 +351,7 @@ def upload(
     """Upload the packed results in ``run_dir`` under a new prefix and make them the live upload of the method.
 
     The manifest goes last, so a prefix with a manifest is complete. The pointer is written after the bucket's
-    copy was held against the manifest, and it starts as not verified. Before the pointer, the bucket gets the
+    copy was held against the manifest, and it starts as not data checked. Before the pointer, the bucket gets the
     reference file of every split of the results that it does not hold yet (:func:`upload_split_references`):
     the tuned and ensembled entries of an evaluation score against them.
 
@@ -379,7 +389,7 @@ def upload(
         copy_small_tiers(backup, ref, run_dir)
     if references:
         upload_split_references(bucket, run_dir, backup=backup)
-    write_pointer(bucket, ref, verified=False, now=now)
+    write_pointer(bucket, ref, data_checked=False, now=now)
     return ref
 
 

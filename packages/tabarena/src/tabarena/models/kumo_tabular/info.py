@@ -4,6 +4,7 @@ from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.kumo_tabular.hpo import gen_kumo_tabular, gen_kumo_tabular_medium, gen_kumo_tabular_small
 from tabarena.models.kumo_tabular.model import KumoTabularMediumModel, KumoTabularModel, KumoTabularSmallModel
+from tabarena.utils.training_data import TrainingData
 
 #: Not on PyPI yet (only a placeholder release); pinned to a commit so the benchmarked code is fixed.
 #: Keep in sync with the `kumo_tabular` extra in pyproject.toml.
@@ -62,12 +63,22 @@ kumo_tabular_small_method_metadata = kumo_tabular_small_descriptor.method_metada
 )
 
 
+_TRAINING_DATA = TrainingData(
+    trained_on_real_data=False,
+    source=(
+        "https://docs.api.nvidia.com/nim/reference/nvidia-kumo-tabular, 'Training Dataset', and "
+        "https://arxiv.org/abs/2611.23001, p. 16: synthetic tables alone"
+    ),
+    note="Developed with subsets of TabArena, BeyondArena and TALENT as validation data (paper, p. 15).",
+)
+
 kumo_tabular_info = ModelInfo(
     model_cls=KumoTabularModel,
     search_space=gen_kumo_tabular,
     method_metadata=kumo_tabular_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=KumoTabularModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )
 
 kumo_tabular_medium_info = ModelInfo(
@@ -76,6 +87,7 @@ kumo_tabular_medium_info = ModelInfo(
     method_metadata=kumo_tabular_medium_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=KumoTabularMediumModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )
 
 kumo_tabular_small_info = ModelInfo(
@@ -84,4 +96,5 @@ kumo_tabular_small_info = ModelInfo(
     method_metadata=kumo_tabular_small_method_metadata,
     pip_extra=_PIP_EXTRA,
     prefetch_weights=KumoTabularSmallModel.prefetch_weights,
+    training_data=_TRAINING_DATA,
 )

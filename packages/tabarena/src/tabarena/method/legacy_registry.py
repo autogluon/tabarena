@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from tabarena.method.registry import MethodEntry
+
+if TYPE_CHECKING:
+    from tabarena.models._model_info import ModelInfo
+    from tabarena.systems._system_info import SystemInfo
 
 
 def entry_from_model_registry(name: str) -> MethodEntry | None:
@@ -31,6 +36,17 @@ def entry_from_registries(name: str) -> MethodEntry | None:
 
         entry = entry_from_system_registry(name)
     return entry
+
+
+def info_from_registries(name: str) -> ModelInfo | SystemInfo | None:
+    """What TabArena's registries state about the model or the system ``name``; ``None`` when neither holds it."""
+    from tabarena.models.utils import get_model_info_from_name
+    from tabarena.systems import get_system_registry
+
+    try:
+        return get_model_info_from_name(name)
+    except (KeyError, ValueError):
+        return get_system_registry().get(name)
 
 
 class _Configs:

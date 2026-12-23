@@ -4,6 +4,7 @@ from tabarena.models._method_metadata import ModelDescriptor
 from tabarena.models._model_info import ModelInfo
 from tabarena.models.lightpfn_2.hpo import gen_lightpfn_2
 from tabarena.models.lightpfn_2.model import LightPFN2Model, prefetch_weights
+from tabarena.utils.training_data import TrainingData
 
 lightpfn_2_descriptor = ModelDescriptor(
     display_name="LightPFN-2",
@@ -31,10 +32,17 @@ lightpfn_2_method_metadata = lightpfn_2_descriptor.method_metadata(
     cache_kwargs={"bucket": "tabarena", "prefix": "cache"},
 )
 
+_TRAINING_DATA = TrainingData(
+    trained_on_real_data=False,
+    source="https://huggingface.co/ueuegio/LightPFN, 'Models': synthetic tables alone",
+    note="Checkpoints were chosen on real data without TabArena, and the ensemble on TabArena-Lite.",
+)
+
 lightpfn_2_info = ModelInfo(
     model_cls=LightPFN2Model,
     search_space=gen_lightpfn_2,
     method_metadata=lightpfn_2_method_metadata,
     pip_extra=("lightpfn==2.0.1",),
     prefetch_weights=prefetch_weights,
+    training_data=_TRAINING_DATA,
 )

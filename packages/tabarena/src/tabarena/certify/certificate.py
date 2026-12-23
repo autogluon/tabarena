@@ -20,17 +20,25 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from tabarena.method import method_entry, settings_of
 
 CERTIFY_VERSION = 3
-"""Changes when the checks change what they accept, so every certificate is made again."""
+"""Changes when what the checks run or store changes, so every certificate is made again.
+
+A rule that only reads the stored numbers of a check in another way does not change it: the certificates that hold
+the numbers are judged by the rule when they are read (:data:`JOINT_GATES`).
+"""
+JOINT_GATES = ("predicts_rows_jointly", "predicts_rows_jointly_at_size")
+"""The gates a certificate can hold as properties, recorded with their shifts and without a verdict."""
 ENV_CERTIFICATES = "TABARENA_CERTIFICATES"
 """The folder certificates are kept in; ``<TabArena cache>/certificates`` when not set."""
 TIERS = ("fast", "contamination")
 PASSING = ("pass", "skip")
 """The statuses of a gate that let a method be scheduled."""
+_BESIDE_THE_MODEL = ("validation", "calibration", "decision")
+"""The pipeline elements that change nothing of what a model reads of a row (:func:`read_elements`)."""
 
 
 def _sha256(path: str | Path) -> str:
@@ -134,6 +142,21 @@ class CheckResult(BaseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
     note: str = ""
     seconds: float = 0.0
+
+    @model_validator(mode="after")
+    def _judged(self) -> CheckResult:
+        """A joint-prediction result that was recorded as a property, as the gate it is: judged by the shifts it
+        stores (:func:`~tabarena.certify.checks.joint_status`). One without a shift counts as not checked.
+        """
+        if self.kind == "property" and self.name in JOINT_GATES:
+            from tabarena.certify.checks import joint_status
+
+            status, value, why = joint_status(self.detail)
+            if status == "error":
+                why = "not checked: the certificate stores no shift to judge, run the check again"
+            self.kind, self.status, self.value = "gate", status, value
+            self.note = "; ".join(part for part in (why, self.note) if part)
+        return self
 
 
 class Certificate(BaseModel):
@@ -388,3 +411,76 @@ def why_no_certificate(
     shown = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
     other = f"the contamination gate of its newest certificate {newest.key} probed another release than {release}"
     return f"its newest certificate {newest.key} is stale ({shown} changed)" if _probed(newest, release) else other
+
+
+def read_elements(pipeline: dict[str, Any]) -> dict[str, Any]:
+    """The elements of ``pipeline`` a certificate of other feature steps is made and looked up with.
+
+    ``validation``, ``calibration`` and ``decision`` are left out: they choose the rows a fit holds out or act on each
+    row's prediction alone, so what the model reads of a row and of its group does not depend on them.
+    """
+    return {name: element for name, element in pipeline.items() if name not in _BESIDE_THE_MODEL}
+
+
+def why_not_covered(method: str, pipeline: dict[str, Any], folder: str | Path | None = None) -> str:
+    """Why no certificate made with ``pipeline`` says how ``method`` treats groups with it, as one clause; empty when
+    one does: its ``respects_groups`` passed and it holds for the installed code.
+
+    The feature steps of a pipeline decide what a model reads of a row and of its group, which the method's own
+    certificate does not cover. Only the elements of :func:`read_elements` count.
+    """
+    for certificate in read_certificates(method, folder, pipeline=read_elements(pipeline)):
+        if certificate.gates("fast").get("respects_groups") == "pass" and not certificate.stale():
+            return ""
+    return "it replaces feature steps and has no certificate made with them in which respects_groups passes"
+
+
+def _other_model(certificate: Certificate) -> list[str]:
+    """What has changed since a certificate was made that can make the method load another model: its class, configs
+    and settings, a module next to its class, or an installed package. The rest of TabArena cannot, and neither can
+    the ``info.py`` next to the class: it holds metadata, and its ``prefetch_weights`` fills the download cache
+    without a say in what the class loads.
+    """
+    package = "code.modules." + certificate.inputs.get("method", {}).get("class", "").rsplit(".", 2)[0]
+    return [
+        path
+        for path in certificate.stale()
+        if path not in ("certify", f"{package}.info")
+        and (not path.startswith("code.modules.") or path.startswith(f"{package}."))
+    ]
+
+
+def leak_faults(
+    method: str, folder: str | Path | None = None, *, pretrained: bool = True, release: str | None = None
+) -> list[str]:
+    """Why the leak check of a pretrained method does not stand, one sentence each; empty when it does.
+
+    A model pretrained on tables may know the test rows of a release, which the contamination tier probes. The
+    newest certificate with a result of that tier decides, also when code outside the model changed since: such a
+    change trains no other weights.
+
+    Args:
+        method: The registered method.
+        folder: The folder certificates are kept in.
+        pretrained: Whether the method starts from pretrained weights. One that does not has nothing to probe.
+        release: The release the tier has to have probed, as ``name@version``; any when ``None``.
+    """
+    if not pretrained:
+        return []
+    run = f"python -P -m tabarena.certify {method} --tier contamination --release {release or '<name@version>'}"
+    held = [found for found in read_certificates(method, folder) if "contamination" in found.gates("contamination")]
+    probed = [found for found in held if _probed(found, release)]
+    if not held:
+        return [f"{method} is pretrained and has no certificate of the contamination tier: {run}."]
+    if not probed:
+        return [f"{method} is pretrained and its contamination tier probed another release than {release}: {run}."]
+    newest = probed[0]
+    result = next(result for result in newest.results if result.name == "contamination")
+    if result.status != "pass":
+        why = f" ({result.note.rstrip('.')})" if result.note else ""
+        return [f"{method} is pretrained and its contamination tier did not pass: {result.status}{why}."]
+    changed = _other_model(newest)
+    if changed:
+        shown = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
+        return [f"{method} may load another model since its contamination tier passed ({shown} changed): {run}."]
+    return []

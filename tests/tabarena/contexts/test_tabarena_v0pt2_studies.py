@@ -8,7 +8,8 @@ import pandas as pd
 import pytest
 
 from tabarena.contexts.tabarena_v0pt2 import (
-    Subset,
+    SplitSet,
+    TabArenaV0pt2Alpha,
     TabArenaV0pt2Context,
     against_leaderboard,
     evaluation,
@@ -21,6 +22,13 @@ from tabarena.store import RecordSource, ResultStore, pack, upload, write_refere
 from tabarena.store.folder import folder_bucket
 from tests.tabarena.store.conftest import TUNED_DATASETS, tuned_run
 from tests.tabarena.store.helpers import ARENA, RELEASE, TUNED_CONFIGS, register_toys, release, run
+
+
+@pytest.fixture(autouse=True)
+def _every_split(monkeypatch):
+    """The toy tasks have no core split count, so a call that names no splits is on all of them."""
+    monkeypatch.setattr(TabArenaV0pt2Alpha, "splits", "full")
+
 
 HASH = "test_labels_hash"
 
@@ -42,7 +50,9 @@ def hosted(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def entries(hosted) -> pd.DataFrame:
-    return TabArenaV0pt2Context(RELEASE).study(hosted.store(), "seeds", ["ToyTuned"], seed_replicates=(1, 2))
+    return TabArenaV0pt2Context(RELEASE).study(
+        hosted.store(), "seeds", ["ToyTuned"], seed_replicates=(1, 2), splits="full"
+    )
 
 
 def test_a_study_is_read_next_to_the_leaderboard_and_changes_nothing_of_it(hosted, entries):
@@ -180,8 +190,8 @@ def test_methods_that_scored_other_test_rows_of_a_split_are_not_evaluated_togeth
     upload(tmp_path / "packed-leaderboard", arena=ARENA, method="ToySystem", bucket=bucket)
     with pytest.raises(ValueError, match="The study small is not read next to the leaderboard"):
         context.study(store.of_study(""), "small", ["ToySystem"])
-    # a subset without the dataset is read: the rows of a dataset outside it are not looked at
-    binary = Subset("binary", tasks=lambda spec: spec.name == "toy_binary", splits=lambda spec: [(0, 0)])
+    # a split set without the dataset is read: the rows of a dataset outside it are not looked at
+    binary = SplitSet("binary", tasks=lambda spec: spec.name == "toy_binary", splits=lambda spec: [(0, 0)])
     assert (
         scored_other_rows(
             store, ["ToySystem"], datasets=set(context.cells(binary).dataset), leaderboard=store.of_study("")
@@ -194,9 +204,9 @@ def test_methods_that_scored_other_test_rows_of_a_split_are_not_evaluated_togeth
         with pytest.raises(ValueError, match="s9\\.\n  and 2 more\\.$"):
             context.evaluate(store, ["ToySystem", "ToyTuned"])
         with pytest.raises(ValueError, match="s9\\.\n  and 2 more\\.$"):
-            study_entries(context, store.of_study(""), "small", ["ToySystem"], subset=binary)
+            study_entries(context, store.of_study(""), "small", ["ToySystem"], splits=binary)
     held = []
     with monkeypatch.context() as patch:
         patch.setattr(evaluation, "scored_other_rows", lambda *_, **given: held.append(given) or [])
-        study_entries(context, store.of_study(""), "small", ["ToySystem"], subset=binary)
+        study_entries(context, store.of_study(""), "small", ["ToySystem"], splits=binary)
     assert held[0]["datasets"] == {"toy_binary"} and held[0]["leaderboard"] is not None

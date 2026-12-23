@@ -10,13 +10,19 @@ import pytest
 from tabarena.certify import CheckResult, new_certificate, write_certificate
 from tabarena.certify.certificate import gate_names
 from tabarena.contexts import TabArenaV0pt2Context
-from tabarena.contexts.tabarena_v0pt2 import POLICY, STUDY_PLANS, CertificateError, Subset
+from tabarena.contexts.tabarena_v0pt2 import POLICY, STUDY_PLANS, CertificateError, SplitSet, TabArenaV0pt2Alpha
 from tabarena.contexts.tabarena_v0pt2.studies import SMOKE_CELLS, SMOKE_MIN_ROWS, SMOKE_ROWS
 from tabarena.method import MethodEntry, register_method, settings_of
 from tabarena.pipeline import DefaultValidation, StratifiedSubsample
 from tabarena.run import BudgetPolicy, RunEnv, WorkBatch, run_item
 from tests.tabarena.run.helpers import ToySystem
 from tests.tabarena.store.helpers import RELEASE, register_toys, release
+
+
+@pytest.fixture(autouse=True)
+def _every_split(monkeypatch):
+    """The toy tasks have no core split count, so a call that names no splits is on all of them."""
+    monkeypatch.setattr(TabArenaV0pt2Alpha, "splits", "full")
 
 
 def _certify(folder, method: str, *, status: str = "pass", tier: str = "fast") -> str:
@@ -40,11 +46,11 @@ def context(tmp_path, monkeypatch) -> TabArenaV0pt2Context:
 def test_the_context_reads_the_tasks_and_subsets_of_its_release(context):
     assert sorted(context.specs()) == ["toy_binary", "toy_multi", "toy_reg"]
     assert [spec.name for spec in context.tasks(datasets=["toy_reg"])] == ["toy_reg"]
-    assert context.subset("lite").pairs(context.specs()["toy_reg"]) == [(0, 0)]
-    assert len(context.subset("full").pairs(context.specs()["toy_reg"])) == 3
-    assert not context.subset("lite").published
-    with pytest.raises(KeyError, match="has no subset"):
-        context.subset("pilot")
+    assert context.split_set("lite").pairs(context.specs()["toy_reg"]) == [(0, 0)]
+    assert len(context.split_set("full").pairs(context.specs()["toy_reg"])) == 3
+    assert not context.split_set("lite").published
+    with pytest.raises(KeyError, match="has no split set"):
+        context.split_set("pilot")
     with pytest.raises(KeyError, match="has no task"):
         context.tasks(datasets=["other"])
 
@@ -62,12 +68,12 @@ def test_a_plan_has_the_budgets_and_the_config_counts_of_the_arena(context):
 
     register_method(MethodEntry("Generated", ToySystem, lambda position: {"folds": 3 + position}), replace=True)
     assert context.configs_of("Generated") == 25
-    lite = context.plan(["Generated"], subset="lite", datasets=["toy_reg"], uncertified="a test")
+    lite = context.plan(["Generated"], splits="lite", datasets=["toy_reg"], uncertified="a test")
     assert sorted(item.config for item in lite.items) == list(range(25))
     assert {(item.repeat, item.fold) for item in lite.items} == {(0, 0)}
 
     short = {
-        "subset": Subset("one", tasks=lambda spec: spec.name == "toy_multi"),
+        "splits": SplitSet("one", tasks=lambda spec: spec.name == "toy_multi"),
         "budget": BudgetPolicy(a=1.0, b=1.0, fit_min_s=60.0, fit_max_s=60.0),
         "configs": 1,
         "uncertified": "a test",
@@ -96,7 +102,7 @@ def test_a_method_without_a_certificate_is_planned_only_with_a_reason_that_the_b
 def test_items_and_records_state_the_certificate_their_method_was_planned_under(context, tmp_path):
     key = _certify(context.certificates, "ToySystem")
 
-    batch = context.plan(["ToySystem"], subset="lite", datasets=["toy_binary"], configs=1)
+    batch = context.plan(["ToySystem"], splits="lite", datasets=["toy_binary"], configs=1)
     (item,) = batch.items
     assert (item.certificate, batch.uncertified) == (key, {})
     assert context.certificate("ToySystem").key == key
@@ -162,7 +168,7 @@ def test_the_smoke_study_plans_the_first_split_of_every_task_under_its_own_short
     assert {(item.repeat, item.fold, item.config, item.study_name) for item in batch.items} == {(0, 0, 0, "smoke")}
     assert smoke.budget.system_multiple == 1.0, "a system gets the limit of a fit"
     assert {item.budget.fit_s for item in batch.items} == {1_800.0}
-    on_leaderboard = context.plan(["ToySystem"], subset="lite", uncertified="a test")
+    on_leaderboard = context.plan(["ToySystem"], splits="lite", uncertified="a test")
     assert {item.test_sample for item in on_leaderboard.items} == {None}, "the leaderboard predicts every test row"
     sampled = {"max_rows": SMOKE_ROWS, "max_cells": SMOKE_CELLS, "min_rows": SMOKE_MIN_ROWS}
     assert all(item.test_sample == sampled for item in batch.items), "the test side under the bounds of the train side"
@@ -190,10 +196,10 @@ def test_the_smoke_study_plans_the_first_split_of_every_task_under_its_own_short
     assert pipeline.sampler == small, "every method fits the same small sample"
 
     counts = {"ToySystem": 9, "Generated": 2}
-    more = context.plan_study("smoke", ["ToySystem", "Generated"], configs=counts, subset="full", uncertified="a test")
+    more = context.plan_study("smoke", ["ToySystem", "Generated"], configs=counts, splits="full", uncertified="a test")
     per_method = {name: {item.config for item in more.items if item.method == name} for name in counts}
     assert per_method == {"ToySystem": set(range(5)), "Generated": {0, 1}}, "a shorter list runs whole"
-    assert len(more.items) == (5 + 2) * 3 * 3, "every split when the plan names the full subset"
+    assert len(more.items) == (5 + 2) * 3 * 3, "every split when the plan names the full splits"
 
     of_smoke = context.of_study("smoke", n_configs={"Generated": 2})
     assert of_smoke.policy == smoke.budget

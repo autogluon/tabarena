@@ -10,7 +10,7 @@ states. ``ROSTER.md`` next to this file is written from it and the methods' hist
 Keep this file short. It states what holds now, and git keeps how it got there:
 
 - One run per question. A run that grows keeps its entry: more splits, datasets or configs are an edit of its
-  ``subset``, ``datasets`` or ``configs``, never a second run for the rest. A run is named after its question, so
+  ``splits``, ``datasets`` or ``configs``, never a second run for the rest. A run is named after its question, so
   the name survives the edit (the name of a run whose results are stored under it never changes).
 - One decision per call. What a maintainer decided at one time on the same entrants and evidence is one entry
   with several actions.
@@ -25,8 +25,8 @@ rows, the other models with the config's validation.
 
 from __future__ import annotations
 
-from tabarena.contexts.tabarena_v0pt2.arena.scopes import SCOPES
-from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Run
+from tabarena.contexts.tabarena_v0pt2.arena.dataset_subsets import DATASET_SUBSETS
+from tabarena.contexts.tabarena_v0pt2.ledger.model import Answer, Decision, Entrant, Ledger, Question, Run
 from tabarena.pipeline import DEFAULT_FEATURES, GroupKey, Holdout, Temperature, Threshold, TileText
 
 CALIBRATED = {"calibration": Temperature(), "decision": Threshold()}
@@ -46,7 +46,13 @@ FIRST_RUN = (
     Entrant("TabPFN-3.5-Fast@2026-12-17", version="1", validation=None),
     Entrant("Seldon-Mini@2026-12-17", version="1", validation=None),
     Entrant("LightPFN-2@2026-12-17", version="1", validation=None),
-    Entrant("KNN@2026-12-17", version="1", validation=None),
+    Entrant(
+        "KNN@2026-12-17",
+        version="2",
+        validation=None,
+        note="Version 2 fits KNN again on all rows after a holdout. Its results of version 1 hold on every task that "
+        "runs without one, so all but those with a decision threshold.",
+    ),
     # the config's validation
     Entrant("XGBoost@2026-12-18", version="3"),
     Entrant("Linear@2026-12-18", version="3"),
@@ -61,6 +67,15 @@ FIRST_RUN = (
 )
 """The entrants of the first full run: the core roster."""
 
+TILE_PICKS = {
+    "text": "TILE",
+    "validation": "none",
+    "threshold": "on a holdout of a fifth of the rows, then a fit on all rows",
+    "temperature": "none",
+    "ensemble": "none, one config",
+}
+"""The picks of the foundation models and KNN with TILE as the text step."""
+
 ENTRANTS = (
     *FIRST_RUN,
     # calibration and the decision threshold, on the tasks whose metric they can change
@@ -70,7 +85,6 @@ ENTRANTS = (
             version,
             parent=parent,
             pipeline=CALIBRATED,
-            scope="calibration",
             note=CALIBRATED_NOTE,
         )
         for method, version, parent in (
@@ -94,15 +108,7 @@ ENTRANTS = (
         validation=Holdout(fraction=0.2),
         parent="Causilo-1.5@2026-12-17",
         pipeline=CALIBRATED,
-        scope="calibration",
         note="A holdout of a fifth of the rows before the fit on all rows, for a temperature and a decision threshold.",
-    ),
-    # TabM with the search space of the agentic modules: a line of its own, because its default config is another
-    # pipeline than TabM's (the package's preprocessing and bf16), and the line to tune in place of TabM
-    Entrant(
-        "TabM-A@2026-12-21",
-        version="2",
-        note="TabM split into stages with agent-written candidate modules per stage; the line that is tuned.",
     ),
     # TILE as the text step, on the tasks with a text column: one foundation model first, with the window of
     # widths TILE states for one, to see whether the step helps at all before other methods run with it
@@ -112,12 +118,34 @@ ENTRANTS = (
         validation=None,
         parent="Causilo-1.5@2026-12-17",
         pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
-        scope="text",
         note=(
             "TILE in place of TF-IDF as the text step: each text cell embedded by the first 14 blocks of "
             "Llama-3.1-8B, which read the whole row, then a PCA per column on the train rows, with as many "
             "components as bring the input to 200 to 800 columns."
         ),
+        picks=TILE_PICKS,
+    ),
+    # round one of TILE (R-UPDATE-3): the Pareto front and the three strongest models, on the text datasets and on
+    # all data, next to the pilot above
+    *(
+        Entrant(
+            f"{method}@2026-12-23",
+            version,
+            validation=None,
+            parent=parent,
+            pipeline={"features": DEFAULT_FEATURES.swap("text", TileText())},
+            note="TILE in place of TF-IDF as the text step, as Causilo-1.5@2026-12-21b.",
+            picks=TILE_PICKS,
+        )
+        for method, version, parent in (
+            ("KNN", "2", "KNN@2026-12-17"),
+            ("LightPFN-2", "1", "LightPFN-2@2026-12-17"),
+            ("Seldon-Mini", "1", "Seldon-Mini@2026-12-17"),
+            ("Kumo-Tabular-Small", "2", "Kumo-Tabular-Small@2026-12-18"),
+            ("Kumo-Tabular-Medium", "2", "Kumo-Tabular-Medium@2026-12-18"),
+            ("Kumo-Tabular", "2", "Kumo-Tabular@2026-12-18"),
+            ("TabPFN-3.5", "1", "TabPFN-3.5@2026-12-17"),
+        )
     ),
     # the group of each row as a column, for a model that reads group keys
     Entrant(
@@ -126,7 +154,6 @@ ENTRANTS = (
         validation=None,
         parent="TabPFN-3.5@2026-12-17",
         pipeline={"features": DEFAULT_FEATURES.plus("group_key", GroupKey())},
-        scope="grouped-per-sample",
         note=(
             "The group of each row as a column (the GroupKey step), which reaches tabpfn as `group_col`: a hash of "
             "the group's name, so it says which rows belong together and nothing a name says, and a group the fit "
@@ -144,14 +171,15 @@ ENTRANTS = (
             "fallback steps fit one model on a holdout of a fifth of the rows instead of the bag."
         ),
     ),
-    # a faster fit
+    # TabM with the search space of the agentic modules: a line of its own, because its default config is another
+    # pipeline than TabM's (the package's preprocessing and bf16), and the line to tune in place of TabM
     Entrant(
         "TabM-A@2026-12-21b",
         version="3",
-        parent="TabM-A@2026-12-21",
         note=(
-            "A faster fit with the same errors: at most 1,000 columns, optimizers in fewer kernels, the out-of-fold "
-            "prediction from the fit, and the train loop compiled from 5M training cells, 2 to 3 times faster there. "
+            "TabM split into stages with agent-written candidate modules per stage; the line that is tuned. A fit "
+            "keeps at most 1,000 columns, runs the optimizers in fewer kernels, takes the out-of-fold prediction from "
+            "the fit, and compiles the train loop from 5M training cells, 2 to 3 times faster there. "
             "Numerical preprocessing 6 keeps the columns with missing values. A prediction batch holds at most "
             "262,144 cells, so a fit on 700 to 1,000 columns no longer fills the card. After a failure on memory or "
             "time the first fallback step fits one model on a holdout of a fifth of the rows instead of the bag."
@@ -169,30 +197,62 @@ WITHOUT_VALIDATION = tuple(entrant.id for entrant in FIRST_RUN if entrant.valida
 CALIBRATED_LINES = ("RandomForest@2026-12-18", "ExtraTrees@2026-12-18", "Linear@2026-12-18", "RealMLP@2026-12-18")
 """The chosen entrants of the lines whose results are read with a temperature."""
 
-TUNED = ("XGBoost@2026-12-18", "Linear@2026-12-18", "RandomForest@2026-12-18", "ExtraTrees@2026-12-18")
+TUNED = (
+    "XGBoost@2026-12-18",
+    "LightGBM@2026-12-20",
+    "CatBoost@2026-12-18",
+    "RandomForest@2026-12-18",
+    "ExtraTrees@2026-12-18",
+    "Linear@2026-12-18",
+    "TabM-A@2026-12-21b",
+)
+"""The entrants that run 20 configs under their method's own keys: the first 20 of the frozen list, the default
+included. TabM-A is tuned in place of TabM. RealMLP is tuned at a later version, in a run of its own."""
+
+SAME_STEP = (
+    "Step 1, the 50,000 columns of the highest score: every split that needed a step passed at it with the version of "
+    "the full run. Only the record of the first split, of an earlier version, names the cap in another way."
+)
+"""Why the tuning runs start two datasets at step 1."""
 
 RUNS = (
     Run(
         "core-protocol-rc8",
         kind="datasets",
-        question="How many outer splits does each of the 193 datasets of the release keep in the core subset?",
+        question="How many outer splits does each of the 193 datasets of the release keep for core?",
         entrants=CORE_ROSTER,
-        subset="full",
+        splits="full",
         answer=Answer(
             "2026-12-20",
-            "The core subset keeps 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
-            "subset (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
+            "The core splits are 2,105 of the 3,473 outer splits, 3 to 60 per dataset, by the rule of the core "
+            "splits (a floor of 3 splits, a price of 3e-4, whole repeats); arena/core_counts.json holds them. Its "
             "22 methods are the core roster and the first entrant of each line.",
             evidence="The 22 methods complete on all 3,473 splits of the 193 datasets with no imputed cell.",
         ),
     ),
     Run(
         "tuning-20-configs",
-        kind="model",
-        question="What do 20 configs add over the default config of a tree model and of the linear model?",
+        kind="study",
+        question=(
+            "What do 20 configs add over the default config of the tree models, the linear model and TabM-A, and where "
+            "does TabM-A stand next to TabM?"
+        ),
         entrants=TUNED,
-        subset="lite",  # the pilot on the first split; moving it to core is an edit of this line
         configs=20,
+        start_steps=(("XGBoost", "gse40279_methylation_age", 1), ("CatBoost", "gse40279_methylation_age", 1)),
+        start_reason=SAME_STEP,
+    ),
+    # version 4 stores its results under this run, so the row of version 3 stays as it is until a decision
+    Run(
+        "realmlp-tuning",
+        kind="model",
+        question=(
+            "Does the faster fit of RealMLP keep the errors of its default config, and what do 20 configs add to it?"
+        ),
+        entrants=("RealMLP@2026-12-21b",),
+        configs=20,
+        start_steps=(("RealMLP", "gse40279_methylation_age", 1), ("RealMLP", "numerai_v5_2_1m", 1)),
+        start_reason=SAME_STEP,
     ),
     Run(
         "calibration-validated",
@@ -202,7 +262,7 @@ RUNS = (
             "methods that validate?"
         ),
         entrants=tuple(
-            entrant.id for entrant in ENTRANTS if entrant.scope == "calibration" and entrant.method != "Causilo-1.5"
+            entrant.id for entrant in ENTRANTS if entrant.pipeline is CALIBRATED and entrant.method != "Causilo-1.5"
         ),
         answer=Answer(
             "2026-12-21",
@@ -241,27 +301,39 @@ RUNS = (
         ),
     ),
     Run(
-        "tabm-a-default",
-        kind="model",
-        question="Where does the default config of TabM-A stand on the core subset, next to TabM's?",
-        entrants=("TabM-A@2026-12-21",),
-    ),
-    Run(
-        "tabm-a-tuning",
-        kind="model",
-        question="What do the tuned configs of TabM-A add over its default config and over TabM's?",
-        entrants=("TabM-A@2026-12-21b",),
-        subset="lite",  # the pilot on the first split; on core this run covers tabm-a-default, which then goes
-        configs=5,
-    ),
-    Run(
         "text-tile",
         kind="study",
         question=(
             "Does TILE, the embedding of each text cell by a truncated language model that reads its row, lower the "
             "test error against TF-IDF as the text step?"
         ),
-        entrants=tuple(entrant.id for entrant in ENTRANTS if entrant.scope == "text"),
+        entrants=(
+            "Causilo-1.5@2026-12-21b",  # the pilot
+            "KNN@2026-12-23",
+            "LightPFN-2@2026-12-23",
+            "Seldon-Mini@2026-12-23",
+            "Kumo-Tabular-Small@2026-12-23",
+            "Kumo-Tabular-Medium@2026-12-23",
+            "Kumo-Tabular@2026-12-23",
+            "TabPFN-3.5@2026-12-23",
+        ),
+        answer=Answer(
+            "2026-12-23",
+            "TILE for Causilo-1.5, Kumo-Tabular, Kumo-Tabular-Medium, Kumo-Tabular-Small, Seldon-Mini, LightPFN-2 and "
+            "KNN, with TF-IDF as the second row of each. TF-IDF for TabPFN-3.5, whose Elo does not rise. The models "
+            "outside the run keep TF-IDF until the refresh.",
+            evidence=(
+                "All 140 core splits of the 22 text datasets for each of the 8 models, no imputed cell, each model "
+                "swapped in alone. Mean change of the test error with its 95% interval, and the change of the Elo on "
+                "the text datasets and on all data: Causilo-1.5 -9.4% (-16.7 to -2.8), +73, +5; Kumo-Tabular -8.7% "
+                "(-15.3 to -2.8), +97, +8; Kumo-Tabular-Medium -9.3% (-15.8 to -3.2), +133, +12; Kumo-Tabular-Small "
+                "-8.3% (-14.2 to -2.8), +125, +12; Seldon-Mini -9.1% (-15.3 to -3.4), +129, +13; LightPFN-2 -7.7% "
+                "(-14.3 to -1.9), +136, +14; KNN -12.9% (-22.7 to -3.1), +376, +32; TabPFN-3.5 -7.1% (-14.3 to "
+                "-0.7), -12, -1. Almost all of the gain is on six datasets, picked out after the results were read: "
+                "huntprohibited_1m, phreshphish_phishing_pages, emscad, wine_world_cost, kickstarter and "
+                "mercari_price_suggestion. TILE adds about 2.20 USD per text split, almost all for the embeddings."
+            ),
+        ),
     ),
     Run(
         "decision-holdout",
@@ -271,7 +343,7 @@ RUNS = (
             "error, when they hold out a fifth of their rows for it and then fit again on all rows?"
         ),
         entrants=WITHOUT_VALIDATION,
-        scope="threshold",
+        subset="can-threshold",
         answer=Answer(
             "2026-12-22",
             "The holdout gives every model without validation a threshold that lowers its test error, so it stays "
@@ -286,11 +358,11 @@ RUNS = (
                 "LightPFN-2 0.999 to 0.674, Kumo-Tabular-Small 0.976 to 0.680, Kumo-Tabular-Medium 0.869 to 0.688, "
                 "Kumo-Tabular 0.926 to 0.692, Seldon 0.940 to 0.708, LimiX-2-1016 0.971 to 0.786 (at its fallback "
                 "step of 20,000 rows), KNN 0.994 to 0.862; the validated models with their own threshold: TabPack "
-                "0.617, RealMLP 0.628, CatBoost 0.640, LightGBM 0.689, XGBoost 0.711. Elo on the core subset, with "
+                "0.617, RealMLP 0.628, CatBoost 0.640, LightGBM 0.689, XGBoost 0.711. Elo on the core splits, with "
                 "these results in place of the full run's: TabPFN-3.5 +5.5, Causilo +4.7, Seldon-Mini and "
                 "LightPFN-2 +3.7, Causilo-1.5 +3.0, Kumo-Tabular-Small +2.9, TabPFN-3.5-Fast +2.7, Kumo-Tabular "
                 "+1.7, Kumo-Tabular-Medium +1.5, Seldon and LimiX-2-1016 +1.3, KNN -1.0, all within the intervals. "
-                "On the six datasets of the subset metric-decision (Decisions at a threshold, below the official "
+                "On the six datasets of the subset metric-decision (the score depends on a cut-off, below the official "
                 "count): TabPFN-3.5 +145, Causilo +138, LightPFN-2 +110, Seldon-Mini +105, Causilo-1.5 +84, "
                 "Kumo-Tabular-Small +83, TabPFN-3.5-Fast +75, Kumo-Tabular +40, Kumo-Tabular-Medium +36, Seldon +32, "
                 "LimiX-2-1016 +31, KNN -1.5."
@@ -332,7 +404,102 @@ DECISIONS = (
         run="calibration-validated",
         post_hoc={"calibration": Temperature()},
     ),
+    Decision(
+        "2026-12-23",
+        "choose",
+        ("Causilo-1.5@2026-12-21b",),
+        run="text-tile",
+        evidence=(
+            "The pilot of TILE, on the 22 text datasets (140 core splits): Elo 1453 against 1371 with TF-IDF there and "
+            "1298 against 1293 on all data. The error falls by 9.4% on average (95% interval 2.8% to 16.9%), on 13 of "
+            "the 22 datasets, at about four times the cost per split. The memory test of its language model flags no "
+            "dataset (10 clear, 12 with cells too short for a verdict)."
+        ),
+    ),
+    Decision(
+        "2026-12-23",
+        "second-row",
+        ("Causilo-1.5@2026-12-17",),
+        run="text-tile",
+        evidence="TF-IDF is the cheaper version of the line: about a quarter of the cost per split on the text datasets.",
+    ),
+    Decision(
+        "2026-12-23",
+        "choose",
+        (
+            "KNN@2026-12-23",
+            "LightPFN-2@2026-12-23",
+            "Seldon-Mini@2026-12-23",
+            "Kumo-Tabular-Small@2026-12-23",
+            "Kumo-Tabular-Medium@2026-12-23",
+            "Kumo-Tabular@2026-12-23",
+        ),
+        run="text-tile",
+    ),
+    Decision(
+        "2026-12-23",
+        "second-row",
+        (
+            "KNN@2026-12-17",
+            "LightPFN-2@2026-12-17",
+            "Seldon-Mini@2026-12-17",
+            "Kumo-Tabular-Small@2026-12-18",
+            "Kumo-Tabular-Medium@2026-12-18",
+            "Kumo-Tabular@2026-12-18",
+        ),
+        run="text-tile",
+        evidence=(
+            "TF-IDF is the cheaper version of each line: 0.05 to 0.19 USD per split on the text datasets, against 2.21 "
+            "to 2.38 USD with TILE."
+        ),
+    ),
 )
 
-LEDGER = Ledger(ENTRANTS, RUNS, DECISIONS, SCOPES)
+QUESTIONS = (
+    Question(
+        "tile-refresh",
+        "Which of the models outside the run text-tile gain from TILE in place of TF-IDF on the text datasets?",
+        holds="TF-IDF for the 14 models that have not run with TILE (R-UPDATE-6).",
+        state="parked",
+        reopen="The next refresh: a new dataset release, or a maintainer's call.",
+    ),
+    Question(
+        "twenty-configs",
+        "What do 20 configs add over the default config, and does one model lead because it was tuned?",
+        holds="Every model is on the leaderboard with its default config; a tuned model runs 20 configs.",
+        state="next",
+    ),
+    Question(
+        "more-than-twenty-configs",
+        "Would more than 20 configs change the order of the models?",
+        holds="A tuned model runs 20 configs.",
+        state="parked",
+        reopen="The result of twenty-configs, if the gain has not levelled off by then.",
+    ),
+    Question(
+        "threshold-by-cross-validation",
+        "Do inner folds in place of the holdout fit a better threshold for the models without validation?",
+        holds="They hold out a fifth of their rows on such a task and then fit again on all rows.",
+        state="parked",
+        reopen="Ten datasets on which a threshold can change the error.",
+        datasets=("can-threshold", 10),
+    ),
+    Question(
+        "temporal-inner-gap",
+        "Should the inner folds of temporal tasks leave the gap the test window has?",
+        holds="A validation block sits next to its fit rows in time, as in BeyondArena.",
+        state="parked",
+        reopen="A sign that a chosen config or a stopping point is worse on the tasks with a gap.",
+    ),
+    Question(
+        "rare-class-rows",
+        "Should the rows of a class with fewer than two rows be fitted on instead of left out?",
+        holds="They are in no fit and no validation. No split of the release drops a row.",
+        state="parked",
+        reopen="The first split that drops a row (`rows_dropped` of its record).",
+    ),
+)
+"""What the protocol leaves open. An answered question is its run, so it leaves this list."""
+
+LEDGER = Ledger(ENTRANTS, RUNS, DECISIONS, QUESTIONS, DATASET_SUBSETS)
 """The ledger of TabArena-v0.2."""

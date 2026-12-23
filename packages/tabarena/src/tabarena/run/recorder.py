@@ -219,12 +219,17 @@ class Recorder:
             total += self.parts.get("sampler", 0.0)
         return total
 
+    def cached_steps(self, clock: str) -> dict[str, float]:
+        """Per feature step read from the cache, its stored seconds that belong on a clock."""
+        if self.steps is None:
+            return {}
+        keys = ("fit", "train") if clock == "fit" else ("test",)
+        entries = self.steps.cached_seconds.items()
+        return {name: float(sum(entry.get(key) or 0.0 for key in keys)) for name, entry in entries}
+
     def cached(self, clock: str) -> float:
         """The stored seconds of feature-cache hits that belong on a clock."""
-        if self.steps is None:
-            return 0.0
-        keys = ("fit", "train") if clock == "fit" else ("test",)
-        return float(sum(entry.get(key) or 0.0 for entry in self.steps.cached_seconds.values() for key in keys))
+        return float(sum(self.cached_steps(clock).values()))
 
     def read(self, clock: str) -> float:
         """The measured seconds inside a clock's phase that went into reading feature-cache hits."""
@@ -378,6 +383,10 @@ class Recorder:
             fits_at_predict=bool(self.settings.fits_at_predict),
             parts=parts,
             feature_cache={} if steps is None else dict(steps.cache_use),
+            cached_step_s={
+                name: {"fit": seconds, "predict": self.cached_steps("predict").get(name, 0.0)}
+                for name, seconds in self.cached_steps("fit").items()
+            },
         )
 
     def finish(

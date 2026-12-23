@@ -205,6 +205,13 @@ into the PR.
 
 There is no per-system fit test. Tests specific to the system, if any, go into `systems/<key>/tests/` (with an empty `__init__.py`), outside the default suite and CI, as for models (add-model, Step 3f). Verify the wrapper with the quickstart in `examples/benchmarking/run_quickstart_tabarena_system.py`, which runs two configs of the demo system on the small datasets' first split (`examples/beyondarena/run_quickstart_beyondarena_system.py` is the BeyondArena counterpart and runs the shipped AutoGluon wrapper).
 
+### TabArena-v0.2
+
+On TabArena-v0.2 a system joins through the ledger and not through `methods.py`; follow the `knowledge-tabarena`
+skill, section "Add a model or a system". A system validates and post-processes on its own, so it picks no inner
+validation, threshold, temperature or ensemble. Ask for the picks that remain (R-ARENA-24), and state
+`training_data` (trained on real data or not, with a source) when the system or a model inside it is pretrained (R-ARENA-26).
+
 ## Step 6: Report and open the PR
 
 Summarize the new files, the edited files, the chosen `tags` and why, and the open TODOs (results,

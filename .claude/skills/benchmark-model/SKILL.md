@@ -825,6 +825,15 @@ offer the entry; in end-to-end mode write it.
 
 Next in the lifecycle is the `upload-method` skill, pointed at `<WORKSPACE>/output/<benchmark_name>/data`.
 
+### TabArena-v0.2
+
+A v0.2 run starts from the ledger and has no `run_<model>.py`. Its entrant and its run are entries of
+`arena/ledger.py`, `python -P -m tabarena.contexts.tabarena_v0pt2.ledger plan <run> --store <run store> --results
+<result store>` prints the plan command, and it runs on `core`, the splits of the leaderboard, or on `lite` as a pilot.
+State the estimated cost next to the recommendation in `config.updates` and wait for the maintainer's yes (R-UPDATE-7).
+When the results are complete, `ledger compare <entrant> --store <folder>` is the evidence. The whole path, and the one
+for rerunning models with a better pipeline step, is in the `knowledge-tabarena` skill under "Procedures".
+
 ## Systems and hosted APIs
 
 A system (`packages/tabarena/src/tabarena/systems/<key>/`) runs through the same plan with four

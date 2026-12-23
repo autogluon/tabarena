@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 import numpy as np
 import pandas as pd
 
-from tabarena.pipeline.element import element
+from tabarena.pipeline.element import RECORDED_WHEN_SET, element
 from tabarena.pipeline.elements.sampler import stratified_positions
 
 if TYPE_CHECKING:
@@ -26,12 +26,14 @@ if TYPE_CHECKING:
     from tabarena.method import FitContext
 
 TINY_MAX_INSTANCES = 500
-"""At or below this many rows (groups, when labels are per group) a task gets 5 folds and 5 repeats."""
+"""At or below this many rows (groups, when labels are per group) the default folds are repeated."""
+TINY_REPEATS = 5
+"""The repeats of the default folds of such a task."""
 
 SplitKind = Literal["kfold", "blocked", "forward", "holdout", "model_oof"]
 
 TINY = "tiny"
-"""The rule of a small train side: 5 folds and 5 repeats (:func:`tiny_rule`)."""
+"""The rule of a small train side: 5 folds, repeated (:func:`tiny_rule`)."""
 GAP_DROPPED = "gap_dropped"
 """The rule of a splitter that keeps the gap (``DefaultValidation(gap=True)``) on a temporal train side whose gap
 leaves a fold too few rows to fit on: the folds are cut without the gap (:data:`GAP_MIN_FIT_SHARE`)."""
@@ -112,6 +114,10 @@ class DefaultValidation:
     """Default inner folds: stratified, grouped, or blocked in time, by the task's regime."""
 
     folds: int = 8
+    small_up_to: int = dataclasses.field(default=TINY_MAX_INSTANCES, metadata=RECORDED_WHEN_SET)
+    """A train side with at most this many rows (groups, where labels are per group) gets 5 folds, repeated."""
+    small_repeats: int = dataclasses.field(default=TINY_REPEATS, metadata=RECORDED_WHEN_SET)
+    """The repeats of the folds of such a train side. Temporal tasks never repeat."""
     temporal: Literal["blocked", "forward"] = "blocked"
     """BeyondArena's blocked folds; forward windows as an ablation."""
     gap: bool = False
@@ -127,7 +133,7 @@ class DefaultValidation:
     """Share of each fit side set apart for early stopping; ``None``: a model stops on its validation rows."""
 
     def __call__(self, train: TrainData, *, seed: int) -> InnerSplits:
-        k, repeats = tiny_rule(train, self.folds)
+        k, repeats = tiny_rule(train, self.folds, up_to=self.small_up_to, repeats=self.small_repeats)
         splits = self.split(train, k=k, repeats=repeats, seed=seed)
         if (k, repeats) == (self.folds, 1) or splits.kind == "forward":  # forward windows read neither number
             return splits
@@ -320,14 +326,16 @@ def default_splits(train: TrainData, ctx: FitContext) -> InnerSplits:
 # --- the fold builders --------------------------------------------------------------------------------------
 
 
-def tiny_rule(train: TrainData, folds: int) -> tuple[int, int]:
-    """``(folds, repeats)`` for a train side: 5 folds and 5 repeats at or below 500 rows, else ``(folds, 1)``.
+def tiny_rule(
+    train: TrainData, folds: int, *, up_to: int = TINY_MAX_INSTANCES, repeats: int = TINY_REPEATS
+) -> tuple[int, int]:
+    """``(folds, repeats)`` for a train side: 5 folds and ``repeats`` at or below ``up_to`` rows, else ``(folds, 1)``.
 
     A task whose labels are per group counts its groups instead of its rows.
     """
     per_group = train.groups is not None and train.info.column_roles.group_labels == "per_group"
     instances = train.groups.nunique(dropna=False) if per_group else len(train.y)
-    return (5, 5) if instances <= TINY_MAX_INSTANCES else (folds, 1)
+    return (5, repeats) if instances <= up_to else (folds, 1)
 
 
 def rare_class_rows(train: TrainData, *, min_rows: int = 2) -> np.ndarray:

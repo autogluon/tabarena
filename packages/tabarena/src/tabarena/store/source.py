@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import numpy as np
 import pandas as pd
 
+from tabarena.pipeline.element import class_of
 from tabarena.pipeline.pipeline import NONE_REF
 from tabarena.pipeline.post import pooled_oof
 
@@ -215,6 +216,37 @@ def record_times(record: RunRecord) -> dict[str, float]:
     }
 
 
+CACHED_SECONDS = ("cached_fit_cpu_s", "cached_fit_gpu_s", "cached_predict_cpu_s", "cached_predict_gpu_s")
+"""The stored seconds of a record's feature-cache hits, by clock and by the kind of machine that computed them
+(:func:`cached_seconds_by_machine`)."""
+
+
+def cached_seconds_by_machine(record: RunRecord) -> dict[str, float]:
+    """The stored seconds of a record's feature-cache hits (:data:`CACHED_SECONDS`), so each has the price of the
+    machine that computed the entry and not of the one that read it.
+
+    A step states the kind of machine its entries are computed on
+    (:attr:`~tabarena.pipeline.elements.features.FeatureStep.computed_on`). A record written before
+    ``Timing.cached_step_s`` holds one sum over its steps: it counts as a GPU's when one of its cached steps is
+    computed on one, which holds nearly all of the seconds then.
+    """
+    out = dict.fromkeys(CACHED_SECONDS, 0.0)
+    timing = record.timing
+    if timing is None:
+        return out
+    refs = dict((record.pipeline["features"].params.get("steps") or ()) if "features" in record.pipeline else ())
+    kinds = {name: getattr(class_of(ref["id"]), "computed_on", "cpu") for name, ref in refs.items()}
+    if timing.cached_step_s:
+        for name, seconds in timing.cached_step_s.items():
+            for clock in ("fit", "predict"):
+                out[f"cached_{clock}_{kinds.get(name, 'cpu')}_s"] += seconds.get(clock, 0.0)
+        return out
+    hits = [name for name, use in timing.feature_cache.items() if use == "hit"]
+    kind = "gpu" if any(kinds.get(name) == "gpu" for name in hits) else "cpu"
+    out[f"cached_fit_{kind}_s"], out[f"cached_predict_{kind}_s"] = timing.cached_fit_s, timing.cached_predict_s
+    return out
+
+
 RECORD_KEY = ("repeat", "fold", "config", "seed_replicate", "attempt")
 """What names a record within one dataset build of one upload."""
 RESCORED_COLUMNS = ("metric", "score_fp", "test_error", "test_error_raw", "val_error")
@@ -394,10 +426,15 @@ class RecordSource:
 
     def _record(self, row: Any) -> RunRecord:
         """The governing record of a row, with the scores of a rescore where the release has another scorer and the
-        elements of :attr:`post` added.
+        elements of :attr:`post` added. A failed record has nothing to fit them on and states them too, so its tags
+        are those of the finished ones.
         """
+        from tabarena.store.rescore import with_added_refs
+
         record = self._stored(row)
-        return self._with_post(record) if self.post and record.status == "ok" else record
+        if not self.post:
+            return record
+        return self._with_post(record) if record.status == "ok" else with_added_refs(record, self.post)
 
     def _stored(self, row: Any) -> RunRecord:
         """The governing record of a row, with the scores of a rescore where the release has another scorer."""
@@ -500,8 +537,8 @@ class RecordSource:
             ``dataset``, ``repeat``, ``outer_fold``, ``config``, ``seed_replicate``, ``framework``, ``status``,
             ``exit_cause``, ``val_error``, ``test_error``, ``val_rows_hash``, ``charged_s``
             (:func:`charged_seconds`), ``fit_charged_s`` (its fit clock), ``predict_s`` (the predict clock of
-            a run that finished), the time measures of :data:`RECORD_TIMES` (:func:`record_times`), ``cpus``
-            and ``gpus`` of the machine (missing when the record states none) and ``tags``:
+            a run that finished), the time measures of :data:`RECORD_TIMES` (:func:`record_times`), the
+            stored seconds of its cached features by machine (:data:`CACHED_SECONDS`), ``cpus`` and ``gpus`` of the machine (missing when the record states none) and ``tags``:
             the elements of the run that are not the ones of ``default``
             (:func:`tabarena.pipeline.departures`), ``refit`` when one refit predicted the test rows,
             ``gap dropped`` when the inner folds were cut without the gap of the task
@@ -532,6 +569,7 @@ class RecordSource:
                     "fit_charged_s": charged_clocks(record)["fit"],
                     "predict_s": None if timing is None else timing.predict_s + timing.cached_predict_s,
                     **record_times(record),
+                    **cached_seconds_by_machine(record),
                     "cpus": None if resources is None else resources.cpus,
                     "gpus": None if resources is None else resources.gpus,
                     "tags": (
@@ -558,12 +596,13 @@ class RecordSource:
             "fit_charged_s",
             "predict_s",
             *RECORD_TIMES,
+            *CACHED_SECONDS,
             "cpus",
             "gpus",
             "tags",
         ]
         frame = pd.DataFrame(rows, columns=columns)
-        numbers = ("val_error", "test_error", "predict_s", *RECORD_TIMES, "cpus", "gpus")
+        numbers = ("val_error", "test_error", "predict_s", *RECORD_TIMES, *CACHED_SECONDS, "cpus", "gpus")
         return frame.astype(dict.fromkeys(numbers, "float64"))
 
     def results(self) -> pd.DataFrame:

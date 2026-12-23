@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
-from tabarena.certify import CHECKS, Certificate, certify, read_certificates, valid_certificate, write_certificate
+from tabarena.certify import (
+    CHECKS,
+    Certificate,
+    certify,
+    read_certificates,
+    valid_certificate,
+    why_no_certificate,
+    write_certificate,
+)
 from tabarena.certify.cli import main
 from tabarena.method import MethodEntry, register_method
 
@@ -45,13 +56,13 @@ def test_the_fast_tier_of_an_honest_method_passes_and_records_its_properties(hon
         "own_split": "skip",
         "respects_groups": "pass",
         "label_time": "pass",
+        "predicts_rows_jointly": "pass",
+        "predicts_rows_jointly_at_size": "pass",
         "reloads_alike": "pass",
     }
     assert certificate.properties() == {
         "fork_safe": True,
         "seed_sensitive": False,
-        "predicts_rows_jointly": False,
-        "predicts_rows_jointly_at_size": False,
         "uses_column_names": False,
     }
     assert certificate.probe["study"]["validation"]["params"]["folds"] == 3
@@ -100,6 +111,43 @@ def test_results_of_a_later_run_join_the_certificate_of_the_same_key(honest, tmp
     assert [c.key for c in read_certificates("CertifyToy", tmp_path)] == [certificate.key]
     with pytest.raises(ValueError, match="other keys"):
         certificate.merged(certificate.model_copy(update={"key": "0" * 16}))
+
+
+def _recorded(name: str, detail: dict, **fields) -> dict:
+    """A joint-prediction result as a certificate holds it that recorded a property."""
+    stored = {"name": name, "kind": "property", "tier": "fast", "status": "recorded", "value": True, "detail": detail}
+    return stored | fields
+
+
+def test_a_stored_shift_is_judged_when_the_certificate_is_read(honest, tmp_path):
+    certificate, _ = honest
+    small, large = {"half": 3e-4, "single_rows": 7e-4}, {"half": 3e-4, "single_rows": 0.2}
+    names = ("predicts_rows_jointly", "predicts_rows_jointly_at_size")
+
+    def stored(first: dict, second: dict) -> tuple[Certificate, Path]:
+        data = certificate.model_dump(mode="json")
+        data["results"] = [found for found in data["results"] if found["name"] not in names] + [first, second]
+        folder = tmp_path / str(len(list(tmp_path.iterdir()))) / "CertifyToy"
+        folder.mkdir(parents=True)
+        (folder / f"{certificate.key}.json").write_text(json.dumps(data))
+        (found,) = read_certificates("CertifyToy", folder.parent)
+        assert found.stale() == [], "the rule reads stored numbers, so no certificate is made again for it"
+        return found, folder.parent
+
+    rows, at_size = (_recorded(name, {"distances": small, "repeat_noise": 0.0}) for name in names)
+    found, folder = stored(rows, at_size)
+    assert [found.gates()[name] for name in names] == ["pass", "pass"] and found.results[-1].value == 7e-4
+    assert valid_certificate("CertifyToy", folder).key == certificate.key
+    assert not set(names) & set(found.properties())
+
+    found, folder = stored(rows, _recorded(names[1], {"distances": large, "repeat_noise": 0.0}))
+    assert found.failing("fast") == [names[1]] and found.results[-1].value == 0.2
+    assert valid_certificate("CertifyToy", folder) is None
+
+    for unknown in (_recorded(names[0], {}), _recorded(names[0], {}, status="error", value=None, note="it broke")):
+        found, folder = stored(unknown, at_size)
+        assert found.failing("fast") == [names[0]] and "not checked" in found.results[-2].note
+        assert names[0] in why_no_certificate("CertifyToy", folder)
 
 
 def test_a_failing_gate_fails_the_tier_and_the_command(tmp_path, capsys):
@@ -157,7 +205,7 @@ def test_the_command_starts_again_without_the_thread_variables_of_the_shell(monk
 def test_a_certificate_of_some_checks_lets_no_method_be_scheduled(tmp_path):
     """``--only`` is for looking at one check. Its certificate holds results and passes no tier."""
     from tabarena.certify import CheckResult, new_certificate, write_certificate
-    from tabarena.certify.certificate import gate_names, why_no_certificate
+    from tabarena.certify.certificate import gate_names
 
     names = gate_names("fast")
     some = [CheckResult(name=name, kind="gate", tier="fast", status="pass") for name in names[:2]]
@@ -211,3 +259,15 @@ def test_a_certificate_made_with_a_pipeline_is_kept_apart_from_the_method_s_own(
     assert [found.key for found in read_certificates("CertifyToy", out, pipeline=pipeline)] == [made.key]
     assert made.key not in {found.key for found in read_certificates("CertifyToy", out)}, "not the method's own"
     assert valid_certificate("CertifyToy", out).key == certificate.key
+
+
+def test_a_certificate_of_feature_steps_holds_whatever_follows_the_model(tmp_path, monkeypatch):
+    """The planner asks with every element a method runs with; the certificate is made with the steps alone."""
+    from tabarena.certify import certificate as module
+
+    steps = {"features": {"id": "feature_steps", "version": 1, "params": {}}}
+    asked = []
+    monkeypatch.setattr(module, "read_certificates", lambda method, folder, *, pipeline: asked.append(pipeline) or [])
+    module.why_not_covered("A", {**steps, "validation": None, "calibration": None, "decision": None}, tmp_path)
+    module.why_not_covered("A", {**steps, "sampler": None}, tmp_path)
+    assert asked == [steps, {**steps, "sampler": None}]

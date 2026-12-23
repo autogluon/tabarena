@@ -53,6 +53,7 @@ def test_an_ensemble_is_selected_on_validated_rows_with_the_task_scorer(simulate
         weights = mixed["ensemble_weights"]
         assert weights.shape == (5,) and weights.sum() == pytest.approx(1.0)
         assert mixed["post_of"] == IN_GROUP[int(np.argmax(weights))]
+        assert mixed["fit_s"] > 0
         assert mixed["ensemble_models_used"].tolist() == (weights > 0).tolist()
     mixed = scorer.evaluate_task("toy_binary", 0, IN_GROUP)
     assert (mixed["ensemble_weights"] > 0).sum() >= 2, "columns a and b carry signal the configs split up"

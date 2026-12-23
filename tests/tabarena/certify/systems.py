@@ -47,7 +47,7 @@ CALLED = "203.0.113.7"
 """An address of a documentation range: a lookup of it asks no name server and sends nothing."""
 
 CHUNK = 4_096
-"""The rows of one chunk of the ``chunked`` config: a batch larger than one is centred chunk by chunk."""
+"""The rows of one chunk of the ``chunked`` config: a larger batch is read against the first row of each chunk."""
 
 STASH: dict[str, float] = {}
 """What the ``stashed`` config keeps in this process instead of its fitted object."""
@@ -180,10 +180,10 @@ class ToyFitted:
             X = X.assign(num_a=(X["num_a"].to_numpy() + X["num_a"].to_numpy()[after]) / 2)
         if self.flags.get("stashed"):  # a value the fit left in the process, not in the fitted object
             X = X.assign(num_a=X["num_a"] + STASH.get("shift", 0.0))
-        if self.flags.get("chunked") and len(X) > CHUNK:  # centred per chunk: only a large batch is split
+        if self.flags.get("chunked") and len(X) > CHUNK:  # only a large batch is split
             numbers = X.select_dtypes("number")
             chunk = np.arange(len(X)) // CHUNK
-            X = X.assign(**{c: numbers[c] - numbers[c].groupby(chunk).transform("mean") for c in numbers.columns})
+            X = X.assign(**{c: numbers[c] - numbers[c].groupby(chunk).transform("first") for c in numbers.columns})
         if self.flags.get("group_mates") and test.groups is not None:  # every row of the group, past and future
             numbers = X.select_dtypes("number")
             X = X.assign(**{c: numbers[c].groupby(test.groups.to_numpy()).transform("mean") for c in numbers.columns})
