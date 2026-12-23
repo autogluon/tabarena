@@ -259,3 +259,15 @@ def test_a_certificate_made_with_a_pipeline_is_kept_apart_from_the_method_s_own(
     assert [found.key for found in read_certificates("CertifyToy", out, pipeline=pipeline)] == [made.key]
     assert made.key not in {found.key for found in read_certificates("CertifyToy", out)}, "not the method's own"
     assert valid_certificate("CertifyToy", out).key == certificate.key
+
+
+def test_a_certificate_of_feature_steps_holds_whatever_follows_the_model(tmp_path, monkeypatch):
+    """The planner asks with every element a method runs with; the certificate is made with the steps alone."""
+    from tabarena.certify import certificate as module
+
+    steps = {"features": {"id": "feature_steps", "version": 1, "params": {}}}
+    asked = []
+    monkeypatch.setattr(module, "read_certificates", lambda method, folder, *, pipeline: asked.append(pipeline) or [])
+    module.why_not_covered("A", {**steps, "validation": None, "calibration": None, "decision": None}, tmp_path)
+    module.why_not_covered("A", {**steps, "sampler": None}, tmp_path)
+    assert asked == [steps, {**steps, "sampler": None}]

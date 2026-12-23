@@ -37,6 +37,8 @@ ENV_CERTIFICATES = "TABARENA_CERTIFICATES"
 TIERS = ("fast", "contamination")
 PASSING = ("pass", "skip")
 """The statuses of a gate that let a method be scheduled."""
+_BESIDE_THE_MODEL = ("validation", "calibration", "decision")
+"""The pipeline elements that change nothing of what a model reads of a row (:func:`read_elements`)."""
 
 
 def _sha256(path: str | Path) -> str:
@@ -411,14 +413,23 @@ def why_no_certificate(
     return f"its newest certificate {newest.key} is stale ({shown} changed)" if _probed(newest, release) else other
 
 
+def read_elements(pipeline: dict[str, Any]) -> dict[str, Any]:
+    """The elements of ``pipeline`` a certificate of other feature steps is made and looked up with.
+
+    ``validation``, ``calibration`` and ``decision`` are left out: they choose the rows a fit holds out or act on each
+    row's prediction alone, so what the model reads of a row and of its group does not depend on them.
+    """
+    return {name: element for name, element in pipeline.items() if name not in _BESIDE_THE_MODEL}
+
+
 def why_not_covered(method: str, pipeline: dict[str, Any], folder: str | Path | None = None) -> str:
     """Why no certificate made with ``pipeline`` says how ``method`` treats groups with it, as one clause; empty when
     one does: its ``respects_groups`` passed and it holds for the installed code.
 
     The feature steps of a pipeline decide what a model reads of a row and of its group, which the method's own
-    certificate does not cover.
+    certificate does not cover. Only the elements of :func:`read_elements` count.
     """
-    for certificate in read_certificates(method, folder, pipeline=pipeline):
+    for certificate in read_certificates(method, folder, pipeline=read_elements(pipeline)):
         if certificate.gates("fast").get("respects_groups") == "pass" and not certificate.stale():
             return ""
     return "it replaces feature steps and has no certificate made with them in which respects_groups passes"

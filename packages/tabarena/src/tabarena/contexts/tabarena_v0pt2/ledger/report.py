@@ -392,10 +392,13 @@ def version_notes(config: type[RunConfig], store: ResultStore) -> list[str]:
 
 
 def entrant_pipeline(entrant: Entrant) -> dict[str, Any]:
-    """The pipeline elements an entrant replaces, as an item stores them: what its certificate is made with."""
+    """The pipeline elements an entrant's certificate is made with, as an item stores them: those it replaces, without
+    the ones :func:`~tabarena.certify.certificate.read_elements` leaves out.
+    """
+    from tabarena.certify.certificate import read_elements
     from tabarena.run.plan import stored_study
 
-    return stored_study(entrant.pipeline) or {}
+    return read_elements(stored_study(entrant.pipeline) or {})
 
 
 def certificate_notes(ledger: Ledger, folder: str | Path | None = None) -> list[str]:

@@ -579,8 +579,7 @@ class TabArenaV0pt2Context:
 
         if (study or {}).get("features") is None:
             return ""
-        made_with = stored_study({name: element for name, element in study.items() if name != "validation"})
-        return why_not_covered(method, made_with, self.certificates)
+        return why_not_covered(method, stored_study(study), self.certificates)
 
     def plan_study(
         self,
