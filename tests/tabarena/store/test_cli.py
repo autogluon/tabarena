@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import time
+from types import SimpleNamespace
+
 import pytest
 
-from tabarena.store import Bucket, layout
+from tabarena.store import Bucket, layout, r2
 from tabarena.store.cli import main
 from tabarena.store.r2 import read_pointer
 
 from .helpers import ARENA, RELEASE, FakeS3
 
 
-def test_pack_upload_and_verify_from_the_command_line(hosted, tmp_path, capsys):
+def test_pack_upload_and_verify_from_the_command_line(hosted, tmp_path, capsys, monkeypatch):
     packed = tmp_path / "packed-cli"
     assert main(["pack", "--items", str(hosted.items / "ToySystem"), "--out", str(packed)]) == 0
     out = capsys.readouterr().out
@@ -50,6 +53,8 @@ def test_pack_upload_and_verify_from_the_command_line(hosted, tmp_path, capsys):
     stale = ["--upload", "20000101T000000Z-000000"]
     assert main([*verify, "--bucket", "results", *cache, *stale, "--mark-verified"], bucket_of=buckets.__getitem__)
     assert read_pointer(buckets["results"], ARENA, "ToySystem")["verified"] is False
+    later = time.time() + 60  # the history names an entry by its second, and the upload may be of this one
+    monkeypatch.setattr(r2, "time", SimpleNamespace(time=lambda: later))
     assert main([*verify, "--bucket", "results", *cache, "--mark-verified"], bucket_of=buckets.__getitem__) == 0
     assert "marked verified" in capsys.readouterr().out
     pointer = read_pointer(buckets["results"], ARENA, "ToySystem")

@@ -161,9 +161,8 @@ def _upload(args: argparse.Namespace, buckets: Buckets) -> int:
 
 def _verify(args: argparse.Namespace, buckets: Buckets) -> int:
     store = ResultStore(_root(args, buckets), args.arena, cache=args.cache, study=args.study)
-    live = store.live(args.method).upload  # the pointer is read once, not once per record
-    upload = args.upload or live
-    if args.mark_verified and upload != live:
+    upload = args.upload or store.live(args.method).upload  # the pointer is read once, not once per record
+    if args.mark_verified and args.upload and upload != (live := store.live(args.method).upload):
         print(f"{upload} is not the live upload of {args.method} ({live}); nothing to mark.", file=sys.stderr)
         return 1
     where = {"governs": True, "status": "ok"}
