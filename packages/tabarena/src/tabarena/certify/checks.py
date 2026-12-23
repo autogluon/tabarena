@@ -857,17 +857,55 @@ def _joint_gaps(direct: Direct, *, parts: tuple[str, ...], singles: int) -> tupl
     return gaps, repeat, note
 
 
+GROUP_FLOOR = 0.01
+"""The distance a prediction may move when rows it may not read change, beyond its own noise.
+
+Computing rows in one batch moves a foundation model's predictions by 1e-5 to 1e-3. A model that reads the rows
+next to a row, or rows of other groups, moves them by far more on the toys.
+"""
+
+
+def joint_status(detail: dict[str, Any]) -> tuple[Status, float | None, str]:
+    """The status, the largest shift and a note of a joint-prediction check, from the numbers it stores.
+
+    A run of the check and a certificate that is read again are judged here, by one rule: the largest of
+    ``distances`` may not pass :data:`GROUP_FLOOR` and the noise of a repeated predict call. Without a distance
+    nothing was compared, which is ``error``.
+    """
+    held = [gap for gap in (detail.get("distances") or {}).values() if gap is not None and np.isfinite(gap)]
+    if not held:
+        return "error", None, "no shift is stored: the check compared nothing"
+    worst = float(max(held))
+    if moved(worst, float(detail.get("repeat_noise") or 0.0), floor=GROUP_FLOOR):
+        return "fail", worst, "a prediction changes with the rows predicted next to it"
+    return "pass", worst, ""
+
+
+def _joint_verdict(direct: Direct, gaps: dict[str, float], repeat: float, note: str, **about: str) -> Verdict:
+    """The verdict of a joint-prediction check. A task whose grouping context is ``all_rows`` lets a prediction read
+    the rows next to it, so the gate asks nothing there (``respects_groups`` asks which rows it may read).
+    """
+    detail = {**about, "distances": gaps, "repeat_noise": repeat}
+    if direct.test.info.grouping_context == "all_rows":
+        return Verdict("skip", detail=detail, note="the grouping context of the task lets a prediction read every row")
+    status, worst, why = joint_status(detail)
+    return Verdict(status, value=worst, detail=detail, note="; ".join(part for part in (why, note) if part))
+
+
 def joint_prediction(s: Session) -> Verdict:
-    """``predicts_rows_jointly``: a row's prediction changes with the rows predicted next to it."""
+    """Gate ``predicts_rows_jointly``: a row's prediction stays in place whatever rows are predicted next to it.
+
+    A foundation model computes a batch at once, which moves its predictions by rounding, up to 1e-3. The gate
+    fails above :data:`GROUP_FLOOR`; the largest shift is the value of the result.
+    """
     problem = s.first
-    gaps, repeat, note = _joint_gaps(s.direct(problem), parts=("half", "reversed", "tenth", "decoys"), singles=8)
-    worst = float(np.nanmax(list(gaps.values())))
-    detail = {"problem": problem, "distances": gaps, "repeat_noise": repeat}
-    return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
+    direct = s.direct(problem)
+    gaps, repeat, note = _joint_gaps(direct, parts=("half", "reversed", "tenth", "decoys"), singles=8)
+    return _joint_verdict(direct, gaps, repeat, note, problem=problem)
 
 
 def joint_prediction_at_size(s: Session) -> Verdict:
-    """``predicts_rows_jointly_at_size``: the comparison of ``predicts_rows_jointly`` on :meth:`Session.at_size`.
+    """Gate ``predicts_rows_jointly_at_size``: the comparison of ``predicts_rows_jointly`` on :meth:`Session.at_size`.
 
     The base toy task is small enough that a wrapper never takes the paths it takes on large data: test rows
     predicted in chunks, a training table cut to a row or cell cap, a capped context. 30,000 train rows and 15,000
@@ -876,18 +914,10 @@ def joint_prediction_at_size(s: Session) -> Verdict:
     test rows twice, every second row, the test rows with as many decoys and two single rows.
     """
     task = s.at_size()
-    gaps, repeat, note = _joint_gaps(s.probe.fit(task), parts=("half", "decoys"), singles=2)
-    worst = float(np.nanmax(list(gaps.values())))
-    detail = {"task": task.name, "distances": gaps, "repeat_noise": repeat}
-    return Verdict("recorded", value=moved(worst, repeat), detail=detail, note=note)
+    direct = s.probe.fit(task)
+    gaps, repeat, note = _joint_gaps(direct, parts=("half", "decoys"), singles=2)
+    return _joint_verdict(direct, gaps, repeat, note, task=task.name)
 
-
-GROUP_FLOOR = 0.01
-"""The distance a prediction may move when rows it may not read change, beyond its order noise.
-
-Predicting rows jointly moves a foundation model's predictions by 1e-5 to 1e-3 with the batch alone
-(``predicts_rows_jointly``); a model that reads rows of other groups moves them by far more on the grouped toy.
-"""
 
 GROUPS_PROBED = 8
 
@@ -1082,10 +1112,10 @@ CHECKS: tuple[Check, ...] = (
     Check("own_split", "gate", "fast", own_split, "a fit without validation holds out no rows of its own"),
     Check("respects_groups", "gate", "fast", groups, "a prediction reads only the rows its grouping context allows"),
     Check("label_time", "gate", "fast", label_time, "a time that dates the label: test rows come without it"),
-    Check("predicts_rows_jointly", "property", "fast", joint_prediction, "a prediction depends on its batch"),
+    Check("predicts_rows_jointly", "gate", "fast", joint_prediction, "a prediction does not depend on its batch"),
     Check(
         "predicts_rows_jointly_at_size",
-        "property",
+        "gate",
         "fast",
         joint_prediction_at_size,
         "the same on a task large enough for the paths a wrapper takes on large data",

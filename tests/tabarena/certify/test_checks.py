@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 
 import pytest
 
 from tabarena.certify import CHECKS, Probe, Session, run_check
-from tabarena.certify.checks import called_hosts
+from tabarena.certify.checks import GROUP_FLOOR, _joint_verdict, called_hosts, joint_status
 from tabarena.certify.child import stays_local
 
 from .systems import BURSTS, CALLED, COMMIT, HUB_REPO, LATE_MODULE, CertifyToy, ColdToy, PinnedToy, config
@@ -218,7 +219,7 @@ def test_fork_safety_is_recorded_from_a_fork_and_a_fresh_process(tmp_path):
 
 @pytest.mark.parametrize(
     ("name", "fault"),
-    [("seed_sensitive", "noisy"), ("predicts_rows_jointly", "joint"), ("uses_column_names", "names")],
+    [("seed_sensitive", "noisy"), ("uses_column_names", "names")],
 )
 def test_a_property_is_false_for_the_plain_toy_and_true_for_the_one_that_has_it(tmp_path, name, fault):
     plain = check(tmp_path / "a", name)
@@ -227,11 +228,25 @@ def test_a_property_is_false_for_the_plain_toy_and_true_for_the_one_that_has_it(
     assert (other.status, other.value) == ("recorded", True)
 
 
-def test_decoys_among_the_test_rows_move_a_model_that_reads_its_neighbours(tmp_path):
+def test_a_prediction_that_reads_the_rows_next_to_it_fails(tmp_path):
     plain = check(tmp_path / "a", "predicts_rows_jointly")
-    assert plain.detail["distances"]["decoys"] == 0.0
-    joint = check(tmp_path / "b", "predicts_rows_jointly", fault="neighbours")
-    assert joint.value is True and joint.detail["distances"]["decoys"] > 0
+    assert (plain.status, plain.kind) == ("pass", "gate")
+    assert plain.value < 1e-6 and plain.detail["distances"]["decoys"] == 0.0
+    joint = check(tmp_path / "b", "predicts_rows_jointly", fault="joint")
+    assert joint.status == "fail" and joint.value > GROUP_FLOOR
+    beside = check(tmp_path / "c", "predicts_rows_jointly", fault="neighbours")
+    assert beside.status == "fail" and beside.detail["distances"]["decoys"] > 1e-6, "a decoy is a near neighbour"
+
+
+def test_a_shift_within_the_tolerance_passes_and_a_context_of_all_rows_asks_nothing():
+    gaps = {"half": 9e-4, "single_rows": float("nan")}
+    assert joint_status({"distances": gaps, "repeat_noise": 0.0}) == ("pass", 9e-4, "")
+    assert joint_status({"distances": {"half": 0.02}, "repeat_noise": 0.0})[0] == "fail"
+    assert joint_status({"distances": {"half": 0.02}, "repeat_noise": 0.01})[0] == "pass", "the method's own noise"
+    assert joint_status({"distances": {"single_rows": float("nan")}})[0] == "error"
+    for context, status in (("none", "fail"), ("past_rows", "fail"), ("all_rows", "skip")):
+        direct = SimpleNamespace(test=SimpleNamespace(info=SimpleNamespace(grouping_context=context)))
+        assert _joint_verdict(direct, {"half": 0.5}, 0.0, "", problem="binary").status == status
 
 
 def test_a_method_that_keeps_state_outside_its_fitted_object_does_not_reload_alike(tmp_path):
@@ -243,11 +258,11 @@ def test_a_method_that_keeps_state_outside_its_fitted_object_does_not_reload_ali
 
 def test_a_prediction_in_chunks_shows_only_on_the_task_at_size(tmp_path):
     small = check(tmp_path / "a", "predicts_rows_jointly", fault="chunked")
-    assert (small.status, small.value) == ("recorded", False)  # the toy's test rows fit in one chunk
+    assert small.status == "pass"  # the toy's test rows fit in one chunk
     plain = check(tmp_path / "b", "predicts_rows_jointly_at_size")
-    assert (plain.status, plain.value) == ("recorded", False)
+    assert plain.status == "pass"
     chunked = check(tmp_path / "c", "predicts_rows_jointly_at_size", fault="chunked")
-    assert (chunked.status, chunked.value) == ("recorded", True)
+    assert chunked.status == "fail" and chunked.value > GROUP_FLOOR
     assert chunked.detail["task"] == "at_size_binary" and chunked.detail["distances"]["half"] > 0
 
 
