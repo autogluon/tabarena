@@ -31,13 +31,12 @@ _ALL = [_MODEL, _API_MODEL, _OPEN_SYSTEM, _LLM_SYSTEM, _API_SYSTEM, _API_LLM_SYS
         ("open", [_MODEL, _OPEN_SYSTEM]),
         # The point of independent toggles: LLM systems without the plain open-source ones.
         ("llm", [_MODEL, _LLM_SYSTEM]),
-        # The API axis is separate from the systems: `api` alone adds the API models, no system.
-        ("api", [_MODEL, _API_MODEL]),
+        # `api` alone adds everything behind an API, models and systems, and no local system.
+        ("api", [_MODEL, _API_MODEL, _API_SYSTEM]),
         ("open_llm", [_MODEL, _OPEN_SYSTEM, _LLM_SYSTEM]),
-        # An API system without an LLM needs both its system category and the API one.
         ("open_api", [_MODEL, _API_MODEL, _OPEN_SYSTEM, _API_SYSTEM]),
         # A system carrying both tags needs both categories, so it appears only here and below.
-        ("llm_api", [_MODEL, _API_MODEL, _LLM_SYSTEM, _API_LLM_SYSTEM]),
+        ("llm_api", [_MODEL, _API_MODEL, _LLM_SYSTEM, _API_SYSTEM, _API_LLM_SYSTEM]),
         ("open_llm_api", _ALL),
     ],
 )
@@ -87,7 +86,8 @@ def test_api_is_an_axis_of_its_own():
     assert not get_entrant_pool("models").admits(*_API_MODEL)
     assert not get_entrant_pool("open_llm").admits(*_API_MODEL)
     assert not get_entrant_pool("open_llm").admits(*_API_SYSTEM)
-    assert not get_entrant_pool("api").admits(*_API_SYSTEM)
+    assert get_entrant_pool("api").admits(*_API_SYSTEM)
+    assert not get_entrant_pool("api").admits(*_OPEN_SYSTEM)
     assert get_entrant_pool("api").admits(*_API_MODEL)
     assert get_entrant_pool("open_api").admits(*_API_SYSTEM)
 
@@ -130,7 +130,7 @@ def _results_frame() -> pd.DataFrame:
         ("models", ["TabM"]),
         ("open", ["TabM", "AutoGluon"]),
         ("llm", ["TabM", "Agent"]),
-        ("api", ["TabM", "APIModel"]),
+        ("api", ["TabM", "APIModel", "HostedAPI"]),
         ("open_api", ["TabM", "APIModel", "AutoGluon", "HostedAPI"]),
         ("open_llm_api", ["TabM", "APIModel", "AutoGluon", "Agent", "HostedAPI"]),
     ],
@@ -199,7 +199,7 @@ def _named_info_frame() -> pd.DataFrame:
         ("open", ["AutoGluon"]),
         ("llm", ["Agent"]),
         # API models are config methods and reach the leaderboard without a reference line.
-        ("api", []),
+        ("api", ["HostedAPI"]),
         ("open_api", ["AutoGluon", "HostedAPI"]),
         ("open_llm_api", ["AutoGluon", "Agent", "HostedAPI"]),
     ],

@@ -286,7 +286,7 @@ def plot_subset_results(
             default ``Foundation Model`` group takes the same extra methods.
         models: If given, the per-model plot only shows these methods (default: all available).
         family_legend_members: How the per-family legend names a family's members: ``"best"`` the
-            best-on-average member plus an ellipsis, ``"all"`` every member in its group's order.
+            best-on-average member (among those on the most subsets) plus an ellipsis, ``"all"`` every member in its group's order.
         figsize: Size of every figure in inches (default: the width grows with the number of subsets, 4.2 in
             high). The saved files are cropped to their content, the legend above the axes included.
 
@@ -603,6 +603,8 @@ def _per_family_figure(
 
     # For each family, the member model with the best metric *averaged across subsets* — named as the
     # family's representative in the legend (rather than whichever member happens to be listed first).
+    # Only the members with a value on the most subsets compare: one that is left out of the hard subsets
+    # would win on the average of the easy ones.
     family_member_keys: dict[str, list] = {}
     for gname, cfg in groups.items():
         family_member_keys.setdefault(cfg["family"], []).extend(keys_by_group[gname])
@@ -611,14 +613,15 @@ def _per_family_figure(
         by_method: dict[str, list] = {}
         for method, subtype in keys:
             by_method.setdefault(method, []).append(val_by_ms[(method, subtype)])
-        method_avg: dict[str, float] = {}
+        method_avg: dict[str, tuple[int, float]] = {}  # method -> (subsets covered, average)
         for method, arrs in by_method.items():
             # Per subset take the method's best subtype, then average those bests across subsets.
             per_subset_best = (np.nanmax if spec.higher_is_better else np.nanmin)(np.vstack(arrs), axis=0)
             if not np.isnan(per_subset_best).all():
-                method_avg[method] = float(np.nanmean(per_subset_best))
+                covered = int((~np.isnan(per_subset_best)).sum())
+                method_avg[method] = (covered, float(np.nanmean(per_subset_best)))
         if method_avg:
-            best_avg_method[fam] = min(method_avg.items(), key=lambda kv: spec.sort_value(kv[1]))[0]
+            best_avg_method[fam] = min(method_avg, key=lambda m: (-method_avg[m][0], spec.sort_value(method_avg[m][1])))
 
     # Per group: best value per subset + the best method's CI as the whisker.
     agg: dict[str, np.ndarray] = {}

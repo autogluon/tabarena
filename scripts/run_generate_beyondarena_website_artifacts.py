@@ -9,9 +9,12 @@ what the leaderboard Space's ``data_beyondarena/`` holds:
 
 - ``entrants_<pool>/<cell>/website_leaderboard.csv`` for every entrant pool and cell, the files the Space's
   API hands out;
+- ``entrants_<pool>/imputation_no/<cell>/website_leaderboard.csv``, the same cells computed without the methods
+  that have an imputed result in the cell;
 - ``n_datasets.json``, each cell's number of datasets;
 - ``pages.sqlite``, every cell's table and explorer pages in one file (:mod:`tabarena.website.page_pack`);
-- ``entrants_<pool>/result_plots/*.png.zip``, each pool's cross-subset overview figures, the only static PNGs.
+- ``result_plots/*.png.zip`` under ``entrants_<pool>/`` and its ``imputation_no/``, their cross-subset overview
+  figures, the only static PNGs.
 
 How it diverges from the TabArena build:
 
@@ -28,6 +31,10 @@ How it diverges from the TabArena build:
   layout the tab reads). A cell no dataset falls into is skipped, and the tab says so.
 * **Cross-subset overview figure.** Adds the per-family / per-model Elo + improvability overview
   across the single-filter cells (:func:`~tabarena.plot.subset_results.plot_subset_results`).
+* **With and without imputed methods.** Leaving the imputed methods out changes everyone's numbers, so it is an
+  evaluation of its own, as TabArena's ``imputation_no``. A method is left out of the cells where it has an
+  imputed result and stays in the others. The default (imputed methods compete) keeps the folder without an
+  imputation segment.
 * **Entrant pools, as on TabArena.** Who competes changes everyone's numbers, so the grid and its overview are
   computed once per entrant pool (:mod:`tabarena.evaluation.entrants`): models only, each combination of the
   system categories, and each one's twin without the methods that carry a leakage warning. Pools that admit the
@@ -100,9 +107,13 @@ CONTENDER_MODELS: list[str] = []
 Cell = tuple[str, ...]
 
 
-def pool_root(pool: str) -> Path:
-    """The folder of one entrant pool's grid and overview, ``entrants_<pool>``."""
-    return Path(f"entrants_{pool}")
+def pool_root(pool: str, *, use_imputation: bool = True) -> Path:
+    """The folder of one entrant pool's grid and overview, ``entrants_<pool>``.
+
+    ``use_imputation=False`` gives the folder of the grid without the imputed methods, ``imputation_no`` in it.
+    """
+    root = Path(f"entrants_{pool}")
+    return root if use_imputation else root / "imputation_no"
 
 
 def cell_rel_path(cell: Cell, axes: dict[str, dict[str, list[str]]] = BEYOND_AXES) -> Path:
@@ -115,10 +126,10 @@ def cell_subset(cell: Cell, base_subset: list[str], axes: dict[str, dict[str, li
     return [*base_subset, *(p for axis, key in zip(axes, cell, strict=True) for p in axes[axis][key])]
 
 
-def cell_label(cell: Cell) -> str:
+def cell_label(cell: Cell, *, use_imputation: bool = True) -> str:
     """Human-readable name of one cell for the explorers' page titles, e.g. ``random · tiny``."""
-    keys = [key for key in cell if key != "all"]
-    return " · ".join(keys) if keys else "all"
+    keys = [key for key in cell if key != "all"] or ["all"]
+    return " · ".join(keys if use_imputation else [*keys, "no imputation"])
 
 
 def overview_label(cell: Cell, axes: dict[str, dict[str, list[str]]] = BEYOND_AXES) -> str | None:
@@ -137,6 +148,7 @@ def build_cell(
     *,
     cell: Cell,
     subset: list[str],
+    use_imputation: bool,
     pools: tuple[str, ...],
     output_dir: Path,
     context: BeyondArenaContext,
@@ -145,16 +157,17 @@ def build_cell(
     trajectory_inputs,
     figure_file_type: str,
 ):
-    """Compute one cell for the first of ``pools`` and publish it under ``output_dir/entrants_<pool>/<cell>`` for each.
+    """Compute one cell for the first of ``pools`` and publish it under each pool's :func:`pool_root`.
 
     ``pools`` is a group of entrant pools that admit the same methods (``ta_results`` is already filtered to them),
-    so one evaluation serves them all. Evaluates the cell (leaderboard, website table, tuning trajectories) and
+    so one evaluation serves them all. ``use_imputation=False`` leaves out the methods with an imputed result in the
+    cell. Evaluates the cell (leaderboard, website table, tuning trajectories) and
     renders its pages in a scratch folder, writes the cell's ``website_leaderboard.csv`` under each pool's folder
     and returns a dict with the leaderboard, the cell's dataset count and its pages as :func:`chunk_pages` gives
     them. Returns ``None`` when the cell failed. A failure is printed and its folders removed, so one cell cannot
     take the grid down with it and nothing half-built is published (the tab reports it as unpublished).
     """
-    rels = [pool_root(pool) / cell_rel_path(cell) for pool in pools]
+    rels = [pool_root(pool, use_imputation=use_imputation) / cell_rel_path(cell) for pool in pools]
     try:
         with tempfile.TemporaryDirectory(prefix="beyondarena_cell_") as tmp:
             raw, staged = Path(tmp) / "raw", Path(tmp) / "staged"
@@ -162,6 +175,7 @@ def build_cell(
                 output_dir=raw,
                 ta_results=ta_results,
                 subset=subset,
+                remove_imputed=not use_imputation,
                 figure_file_type=figure_file_type,
                 # Needed by the overview figure (per-subset N).
                 add_dataset_count=True,
@@ -174,18 +188,18 @@ def build_cell(
             )
 
             # The website leaderboard CSV the tab renders (Type/TypeName/Model/Elo/... columns).
-            context.leaderboard_to_website_format(leaderboard, include_type=True).to_csv(
+            context.leaderboard_to_website_format(leaderboard, include_type=True, include_url=True).to_csv(
                 raw / "website_leaderboard.csv", index=False
             )
 
             # The tuning trajectories (and, for the unfiltered cell, the per-dataset frame the browser
-            # reads), written where the converter looks for them. Imputed results stay in, as on the
-            # leaderboard: the foundation models that skip the >100k-row tables would vanish otherwise.
+            # reads), written where the converter looks for them. The imputed methods are in or out as on
+            # the leaderboard.
             plot_tuning_trajectories(
                 tabarena_context=context,
                 subset_map={"placeholder_name": subset},
                 fig_save_dir=raw / "tuning_trajectories",
-                exclude_imputed=False,
+                exclude_imputed=not use_imputation,
                 ban_bad_methods=True,
                 include_baselines=True,
                 focus_mode=True,
@@ -201,7 +215,7 @@ def build_cell(
             count = process_one_folder(
                 base_input_path=raw,
                 base_output_path=staged,
-                subset_label=cell_label(cell),
+                subset_label=cell_label(cell, use_imputation=use_imputation),
                 dataset_metadata=dataset_metadata,
                 benchmark_name="BeyondArena",
                 size_buckets=BEYONDARENA_SIZE_BUCKETS,
@@ -216,7 +230,7 @@ def build_cell(
                     {f"{rel.as_posix()}/{page.name}": page.read_bytes() for page in sorted(staged.glob("*.html"))}
                 )
     except Exception:
-        print(f"FAILED cell {cell_label(cell)} (subset={subset}, pools={pools})")
+        print(f"FAILED cell {cell_label(cell, use_imputation=use_imputation)} (subset={subset}, pools={pools})")
         traceback.print_exc()
         for rel in rels:
             shutil.rmtree(output_dir / rel, ignore_errors=True)
@@ -334,7 +348,7 @@ class BeyondArenaWebsiteArtifactGenerator:
             if context.subset_results(df_results=ta_results, subset=subset).empty:
                 empty.append(cell)
                 continue
-            inputs.append({"cell": cell, "subset": subset})
+            inputs += [{"cell": cell, "subset": subset, "use_imputation": imputed} for imputed in (True, False)]
 
         results = parallel_for(
             f=build_cell,
@@ -351,26 +365,31 @@ class BeyondArenaWebsiteArtifactGenerator:
             engine=self.engine,
             desc=f"Building BeyondArena cells for {pools[0]}",
         )
-        failed = [x["cell"] for x, res in zip(inputs, results, strict=True) if res is None]
+        failed = [x for x, res in zip(inputs, results, strict=True) if res is None]
         print(
-            f"\nPublished {len(inputs) - len(failed)} of {len(cells)} cells for the pools {', '.join(pools)}; "
-            f"{len(empty)} match no dataset."
+            f"\nPublished {len(inputs) - len(failed)} of {2 * len(cells)} cells (with and without imputed methods) "
+            f"for the pools {', '.join(pools)}; "
+            f"{2 * len(empty)} match no dataset."
         )
         if failed:
-            print(f"FAILED ({len(failed)}): " + ", ".join(cell_label(c) for c in failed))
+            print(
+                f"FAILED ({len(failed)}): "
+                + ", ".join(cell_label(x["cell"], use_imputation=x["use_imputation"]) for x in failed)
+            )
 
-        overview_leaderboards = {}
+        overview_leaderboards: dict[bool, dict] = {True: {}, False: {}}
         for x, res in zip(inputs, results, strict=True):
             if res is None:
                 continue
             for pool in pools:
-                counts[pool_root(pool) / cell_rel_path(x["cell"], self.axes)] = res["count"]
+                root = pool_root(pool, use_imputation=x["use_imputation"])
+                counts[root / cell_rel_path(x["cell"], self.axes)] = res["count"]
             layout.update(res["layout"])
             for digest, piece in res["pieces"].items():
                 pieces.setdefault(digest, piece)
             label = overview_label(x["cell"], self.axes)
             if label is not None:
-                overview_leaderboards[label] = res["leaderboard"]
+                overview_leaderboards[x["use_imputation"]][label] = res["leaderboard"]
 
         # Give the overview figure display names so its per-family lines resolve. compare() leaves
         # the method column as raw config-type names (e.g. "TA-REALMLP (tuned + ensemble)"), which do
@@ -388,27 +407,29 @@ class BeyondArenaWebsiteArtifactGenerator:
                 for suffix in ["(tuned + ensemble)", "(tuned)", "(default)"]
             },
         }
-        renamed_leaderboards = {}
-        for label, lb in overview_leaderboards.items():
-            lb = lb.copy()
-            lb["method"] = lb["method"].map(full_rename).fillna(lb["method"])
-            renamed_leaderboards[label] = lb
+        systems = system_display_names(context.method_metadata_collection.info())
+        for use_imputation, leaderboards in overview_leaderboards.items():
+            renamed_leaderboards = {}
+            for label, lb in leaderboards.items():
+                lb = lb.copy()
+                lb["method"] = lb["method"].map(full_rename).fillna(lb["method"])
+                renamed_leaderboards[label] = lb
 
-        # Cross-subset overview figure (per-family / per-model Elo + improvability across subsets), drawn once and
-        # published under every pool of the group.
-        first = output_dir / pool_root(pools[0]) / "result_plots"
-        plot_subset_results(
-            renamed_leaderboards,
-            first,
-            metrics=("elo", "improvability"),
-            contenders=CONTENDER_MODELS,
-            systems=system_display_names(context.method_metadata_collection.info()),
-        )
-        # The overview is published as PNG only (zipped by ``process_png_bulk``).
-        for pdf in first.glob("*.pdf"):
-            pdf.unlink()
-        for pool in pools[1:]:
-            shutil.copytree(first, output_dir / pool_root(pool) / "result_plots")
+            # Cross-subset overview figure (per-family / per-model Elo + improvability across subsets), drawn once
+            # and published under every pool of the group.
+            folders = [output_dir / pool_root(pool, use_imputation=use_imputation) / "result_plots" for pool in pools]
+            plot_subset_results(
+                renamed_leaderboards,
+                folders[0],
+                metrics=("elo", "improvability"),
+                contenders=CONTENDER_MODELS,
+                systems=systems,
+            )
+            # The overview is published as PNG only (zipped by ``process_png_bulk``).
+            for pdf in folders[0].glob("*.pdf"):
+                pdf.unlink()
+            for folder in folders[1:]:
+                shutil.copytree(folders[0], folder)
 
 
 if __name__ == "__main__":
