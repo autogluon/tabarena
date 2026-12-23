@@ -21,7 +21,8 @@ same words are asked for twice more, after a prompt that holds the same kind of 
 The gap of a comparison is the share of cells recited after the real prompt minus the share after the changed one,
 with a 95% interval from a bootstrap over the cells. A dataset is flagged when a gap is at least
 :data:`FLAG_GAP` and its interval is above zero. What an honest model can write down is kept out: a cell whose
-next words come in another cell of the column at the same place, or already in its own prompt, is not asked for.
+next words come in another cell of the column at the same place, or already in its own prompt, is not asked for, and
+neither is one whose words stand in the columns before it (:data:`HINTED_SHARE`): a page's address spells out its title.
 
 The mean log-likelihood per token is reported next to the shares and flags nothing: an honest model finds a real
 text likelier than one with changed words, and a cell likelier next to its own row.
@@ -37,6 +38,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +57,10 @@ READ_WORDS = 12
 """The words of a cell the model reads."""
 ASKED_WORDS = 8
 """The words after them it is asked for."""
+HINTED_SHARE = 0.5
+"""The share of the asked words from which the columns before the cell give them away, whatever stands between the
+words there (``/how-to-boil-an-egg``)."""
+WORD = re.compile(r"[^\W_]+")
 MIN_CELLS = 50
 """The cells a comparison needs for a verdict."""
 FLAG_GAP = 0.05
@@ -131,6 +137,12 @@ def _prompts(rows: pd.DataFrame, column: str, read: list[str]) -> list[str]:
     return [text[:end][-PROMPT_CHARS:] for text, end in zip(texts, ends, strict=True)]
 
 
+def _share_of_words(asked: str, text: str) -> float:
+    """The share of the words of ``asked`` that stand in ``text``, in any order and case."""
+    words, there = WORD.findall(asked.lower()), set(WORD.findall(text.lower()))
+    return sum(word in there for word in words) / max(len(words), 1)
+
+
 def probes(X: pd.DataFrame, column: str, *, cells: int, seed: int = 0) -> Probes:
     """The prompts of up to ``cells`` cells of a text column that only a model that has read them can continue.
 
@@ -165,7 +177,13 @@ def probes(X: pd.DataFrame, column: str, *, cells: int, seed: int = 0) -> Probes
     real = _prompts(rows, column, kept)
     others = _prompts(rows.iloc[partner].reset_index(drop=True), column, kept)
     words = _prompts(rows, column, changed)
-    fair = [k for k, asks in enumerate(wanted) if asks.strip() not in real[k]]
+    before = rows.iloc[:, : rows.columns.get_loc(column)].astype(str)
+    told = [" ".join(row) for row in before.to_numpy()]  # the columns the model reads before the cell
+    fair = [
+        k
+        for k, asks in enumerate(wanted)
+        if asks.strip() not in real[k] and _share_of_words(asks, told[k]) < HINTED_SHARE
+    ]
     return Probes(*([side[k] for k in fair] for side in (wanted, real, words, others)))
 
 

@@ -14,7 +14,7 @@ As of 2026-12-23. When a row changes, change its date with it.
 | Updating models with a better step | Settled | [updates.md](updates.md) |
 | Subsets and scopes | Settled | One catalog; a scope follows from the step (R-ARENA-17, R-ARENA-20) |
 | Training-data flag | Settled | Stated for every pretrained model on the board and for TILE; `arena/REPORT.md` lists them (R-ARENA-26) |
-| Leak checks | Built, not run | The `contamination` tier has no result for a model on the board, and no text encoder has had the memory test (R-ACCESS-8, R-ACCESS-9) |
+| Leak checks | Models: built, not run | The `contamination` tier has no result for a model on the board (R-ACCESS-8). TILE's Llama 3.1 8B had its memory test on 2026-12-23 (R-ACCESS-9): 10 text datasets clear, 12 without a verdict because their cells are too short. The first pass flagged `phreshphish_phishing_pages` (5.1% of 196 titles recited): the page's address, read before the title, spells it out. Without such cells 1.6% of 1,085 titles are recited, mostly Bible verses, and the pages were collected after the model's training data ends |
 | Line view on the website | Open | The table exists (`ledger line`), and no page shows it |
 | Scope of a changed fallback step | Open | Such an entrant runs on every dataset |
 | Final dataset release | Later | The config names a development release |

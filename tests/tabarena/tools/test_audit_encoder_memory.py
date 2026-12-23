@@ -128,6 +128,16 @@ def test_the_prompts_are_the_rows_as_the_encoder_reads_them_and_leave_out_what_c
     assert len(probes(X, "review", cells=10).asked) <= 10
 
 
+def test_a_text_that_the_columns_before_it_spell_out_is_not_asked_for():
+    """The address of a page often holds its title with hyphens, which a model copies without knowing the page."""
+    X = table()
+    slugs = ["/" + "-".join(text.split()[READ_WORDS : READ_WORDS + ASKED_WORDS]).upper() for text in X["review"]]
+    half = [slug if i % 2 else "/index" for i, slug in enumerate(slugs)]
+    assert len(probes(X.assign(url=half)[["url", "review"]], "review", cells=400).asked) == 60
+    assert len(probes(X.assign(url=half)[["review", "url"]], "review", cells=400).asked) == 120, "read after the cell"
+    assert encoder_memory("toy", X.assign(url=half)[["age", "url", "review"]], ["review"], Memorized(X)).verdict == FLAG
+
+
 @pytest.fixture
 def released(monkeypatch):
     """A release of one task with a text column and one without."""
