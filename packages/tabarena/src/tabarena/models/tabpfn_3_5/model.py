@@ -95,15 +95,25 @@ class TabPFN35Model(AbstractTorchModel):
     default_num_gpus = 1
     minimum_num_gpus = 1
     #: tabpfn builds its network inside ``_initialize_model_variables``, which ``fit`` calls; one
-    #: build per checkpoint and device per process. A fit whose configuration writes into the
-    #: network (a differentiable input, another fit mode, a forced dtype) builds its own.
+    #: build per checkpoint, inference settings and device per process. The settings are in the key
+    #: because the same call resolves them (``inference_config_``, ``softmax_temperature_``, ...) and
+    #: a sharing fit takes over everything the call set. ``n_estimators`` is not: tabpfn reads it there
+    #: only to compare several checkpoints. A fit whose configuration writes into the network (a
+    #: differentiable input, another fit mode, a forced dtype) builds its own, and so does one with
+    #: ``presets``, which the key cannot name because tabpfn before 10.3 has no such argument.
     shared_weights: ClassVar[SharedWeights] = SharedWeights(
         loader=(
             "tabpfn.classifier:TabPFNClassifier._initialize_model_variables",
             "tabpfn.regressor:TabPFNRegressor._initialize_model_variables",
         ),
-        key=("model_path",),
-        disabled_by=("differentiable_input", _mutates_network),
+        key=(
+            "model_path",
+            "inference_config",
+            "inference_precision",
+            "softmax_temperature",
+            "average_before_softmax",
+        ),
+        disabled_by=("differentiable_input", "presets", _mutates_network),
     )
     #: TabPFN-3.5 and TabPFN-3.5-Fast are registered separately; each owns its ``share_weights``
     #: class setting.
