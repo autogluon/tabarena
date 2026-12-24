@@ -286,6 +286,9 @@ autoprognosis = [
 # hyperbox: pure-Rust CPU GBDT system; keep in sync with `pip_extra` in systems/hyperbox/info.py.
 hyperbox = ["hyperbox-gbdt==0.1.3"]
 
+# Thinkcat-Small: synthetic-pretrained tabular foundation model; keep in sync with models/thinkcat/info.py.
+thinkcat = ["thinkcat==1.0.2"]
+
 # Core benchmark set: the always-on models for benchmarking, plus the plotting and
 # preprocessing capabilities split out of the core install. Self-references avoid
 # duplicating package specs.
@@ -343,6 +346,7 @@ extended = [
   "tabarena[tabpoint]",
   "tabarena[tabsil]",
   "tabarena[epicl]",
+  "tabarena[thinkcat]",
 ]
 
 # Convenience: everything (core + extended + probmetrics).
