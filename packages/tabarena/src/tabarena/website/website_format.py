@@ -193,6 +193,8 @@ def get_model_family(model_name: str, system_names: Container[str] = frozenset()
             "TA-TABSIL",
             "TA-TABSIL-1.5",
             "TA-TABPOINT",
+            "TA-THINKCAT",
+            "THINKCAT",
         ],
         Constants.baseline: ["KNN", "LR", "LINEAR"],
         Constants.other: ["XRFM", "APLR"],

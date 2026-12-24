@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from tabarena.models.tabsil.model import TabSilModel
     from tabarena.models.tabstar_v1p1.model import TabSTARv1p1Model
     from tabarena.models.tabswift.model import TabSwiftModel
+    from tabarena.models.thinkcat.model import ThinkcatSmallModel
     from tabarena.models.xrfm.model import XRFMModel
 
 
@@ -132,6 +133,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "TabSilModel": "tabarena.models.tabsil.model",
     "TabSTARv1p1Model": "tabarena.models.tabstar_v1p1.model",
     "TabSwiftModel": "tabarena.models.tabswift.model",
+    "ThinkcatSmallModel": "tabarena.models.thinkcat.model",
     "XRFMModel": "tabarena.models.xrfm.model",
 }
 
