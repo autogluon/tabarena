@@ -181,6 +181,7 @@ def get_model_family(model_name: str, system_names: Container[str] = frozenset()
             "XIAOMI-TABLDM",
             "REFINEICLV2",
             "TA-KUMO-TABULAR",
+            "TA-NX-TAB",
             "TA-EPICL-KUMO",
             "TA-SELDON",
             "FTFM",

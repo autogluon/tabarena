@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from tabarena.models.mitra_v2.model import MitraV2Model
     from tabarena.models.modernnca.model import ModernNCAModel
     from tabarena.models.nori.model import Nori30MModel, NoriModel
+    from tabarena.models.nx_tab.model import NXTabModel
     from tabarena.models.orionmsp.model import OrionMSPModel
     from tabarena.models.perpetual_booster.model import PerpetualBoosterModel
     from tabarena.models.prismboost.model import PrismBoostModel
@@ -104,6 +105,7 @@ _LAZY_CLASSES: dict[str, str] = {
     "ModernNCAModel": "tabarena.models.modernnca.model",
     "NoriModel": "tabarena.models.nori.model",
     "Nori30MModel": "tabarena.models.nori.model",
+    "NXTabModel": "tabarena.models.nx_tab.model",
     "OrionMSPModel": "tabarena.models.orionmsp.model",
     "PerpetualBoosterModel": "tabarena.models.perpetual_booster.model",
     "PrismBoostModel": "tabarena.models.prismboost.model",

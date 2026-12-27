@@ -172,6 +172,12 @@ class KumoTabularModel(AbstractTorchModel):
     #: query pass encodes the context of 8 code tasks).
     fallbacks: ClassVar[tuple[dict, ...]] = _context_steps(8)
 
+    def _load_network(self, *, task: str, device: str):
+        """Load the pretrained network for this task on the fit device."""
+        from tabarena.models.kumo_tabular import _estimators
+
+        return _estimators.load_network(task=task, size=self.size, device=device)
+
     def _fit(self, X: pd.DataFrame, y: pd.Series, num_cpus: int = 1, num_gpus: int = 0, **kwargs):
         """Fit preprocessing and cache the context, or keep only the context rows (``cache_context=False``).
 
@@ -186,7 +192,7 @@ class KumoTabularModel(AbstractTorchModel):
 
         configure_cuda_allocator(pinned_cache=True)
         task = "regression" if self.problem_type == REGRESSION else "classification"
-        network = _estimators.load_network(task=task, size=self.size, device=self._resolve_fit_device(num_gpus))
+        network = self._load_network(task=task, device=self._resolve_fit_device(num_gpus))
         device = next(network.parameters()).device
         self.model = _estimators.FittedNetwork(task=task, size=self.size, network=network)
 
