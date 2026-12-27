@@ -30,5 +30,5 @@ aplr_info = ModelInfo(
     model_cls=APLRModel,
     search_space=gen_aplr,
     method_metadata=aplr_method_metadata,
-    pip_extra=("aplr>=10.28.0",),
+    pip_extra=("aplr>=10.29.0",),
 )
