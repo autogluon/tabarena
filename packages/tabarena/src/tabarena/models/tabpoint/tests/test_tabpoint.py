@@ -201,6 +201,20 @@ def test_the_first_fit_of_a_bag_decides_how_large_tables_are_read(tmp_path):
     assert child("edge", "S1F1")._large_tables(50_000.0, 40_000, wrapper.WIDE_COLUMNS) == "full"
 
 
+def test_the_first_fit_of_a_bag_decides_whether_more_rows_are_read_per_pass(tmp_path):
+    def child(bag, name):
+        return TabPOINTModel(path=str(tmp_path / bag), name=name, problem_type="binary", hyperparameters={})
+
+    # a short limit: the library's default reading, for the whole bag
+    assert child("short_rows", "S1F1")._more_rows(300.0, 40_000, 25) is False
+    assert child("short_rows", "S1F8")._more_rows(9_000.0, 40_000, 25) is False
+    assert child("short_rows", "S1F1")._more_rows(None, 40_000, 25) is False  # the refit is given no limit
+    # a long limit: more rows per pass, for the whole bag
+    assert child("long_rows", "S1F1")._more_rows(float(wrapper.FULL_READING_FROM_SECONDS), 40_000, 25) is True
+    assert child("long_rows", "S1F8")._more_rows(900.0, 40_000, 25) is True
+    assert child("free_rows", "S1F1")._more_rows(None, 40_000, 25) is True
+
+
 def test_a_fit_hands_its_reading_to_the_refit(tmp_path, binary_table):
     X, y = binary_table
     fold = _fit(TabPOINTModel, tmp_path, "limited", X, y, "binary", time_limit=300)

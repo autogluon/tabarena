@@ -8,7 +8,7 @@ from tabarena.models.tabpoint.model import TabPOINTModel
 #: Keep in sync with the `tabpoint` extra in pyproject.toml. The package is installed from its repository at a pinned
 #: commit. FlashAttention-4, the attention kernel of the run (a pre-release on PyPI), is pinned to the tested release.
 _PIP_EXTRA = (
-    "tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@b87224473b23680e8d56b12f234d53c41506d2e5",
+    "tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@7f8bd5dea4e70948d7182e35c3e537db3e79f1f5",
     "flash-attn-4==4.0.0b44",
 )
 
