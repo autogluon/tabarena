@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 HF_REPO = "kingofabs/tabpoint"
 #: The commit of :data:`HF_REPO` the weights are read from, pinned so the checkpoint never changes with the
 #: repository's branches or tags. Bump deliberately, with a note on what changed.
-HF_REVISION = "a1086a03f8cad284b420938a80de3176525696c0"
+HF_REVISION = "97c8abd80ea18dcf620a88a8ed96cd61d463cf42"
 #: Set to ``1`` to let a GPU fit run without FlashAttention-4 (PyTorch's own attention kernel: the same predictions
 #: up to half-precision rounding, slower on long tables). Unset, the warm-up or the process's first GPU fit stops with
 #: an error when FlashAttention-4 is missing or has failed, because the entry's timings and its fits of the largest
@@ -89,7 +89,10 @@ class TabPOINTModel(AbstractTorchModel):
     fits of a table stay within an hour. Where the time limit leaves room, the wrapper asks the library for the full
     protocol on these tables too: the first fit of a bag decides from the time limit it is given
     (``FULL_READING_FROM_SECONDS``), and the other folds and the refit of the bag read the table in the same way.
-    Tables wider than 500 columns keep the size rule. Every fit of a bag is told the row count of the whole training
+    Tables wider than 500 columns keep the size rule. Under the same condition on the time limit, decided by the
+    same first fit, the wrapper switches on the library's ``more_rows``: a table that one pass of the network can not
+    hold is then read with more rows per pass (the library's documented rule, by the table's size alone). Every fit
+    of a bag is told the row count of the whole training
     table (the fold's rows plus the validation rows it is handed), so that the size rules see one table; nothing else
     of ``X_val`` is used. The choice depends on the table's shape and the time limit only, never on data.
 
@@ -141,6 +144,8 @@ class TabPOINTModel(AbstractTorchModel):
     _fallback_logged: ClassVar[bool] = False
     #: How each bag of this process reads large tables, set by the bag's first fit: {(bag folder, rows, columns): choice}.
     _bag_readings: ClassVar[dict[tuple[str, int, int], str]] = {}
+    #: Whether each bag of this process reads more rows per pass (``more_rows``), set by the bag's first fit.
+    _bag_more_rows: ClassVar[dict[tuple[str, int, int], bool]] = {}
 
     _num_cpus: int = 1
 
@@ -261,6 +266,20 @@ class TabPOINTModel(AbstractTorchModel):
             logger.log(20, f"\tTabPOINT reads large tables by {reading} ({limit} at the bag's first fit)")
         return readings[bag]
 
+    def _more_rows(self, time_limit: float | None, rows: int, columns: int) -> bool:
+        """Whether this fit's bag reads more rows per pass on tables that one pass can not hold (``more_rows``).
+
+        As for the full protocol, the first fit of a bag decides from the time limit it is given and the bag's other
+        fits follow it.
+        """
+        bag = (os.path.dirname(os.path.normpath(self.path)), int(rows), int(columns))
+        decided = TabPOINTModel._bag_more_rows
+        if bag not in decided:
+            decided[bag] = time_limit is None or time_limit >= FULL_READING_FROM_SECONDS
+            limit = "no time limit" if time_limit is None else f"a time limit of {time_limit:.0f} s"
+            logger.log(20, f"\tTabPOINT more_rows={decided[bag]} ({limit} at the bag's first fit)")
+        return decided[bag]
+
     def _fit(
         self,
         X: pd.DataFrame,
@@ -285,8 +304,17 @@ class TabPOINTModel(AbstractTorchModel):
         params.pop("random_state", None)  # the protocol is deterministic: there is nothing to seed
         large_tables = params.pop("large_tables", None) or self._large_tables(time_limit, rule_rows, X.shape[1])
         self.params_trained["large_tables"] = large_tables  # a refit made from this fit reads the table in the same way
+        more_rows = params.pop("more_rows", None)
+        if more_rows is None:
+            more_rows = self._more_rows(time_limit, rule_rows, X.shape[1])
+        self.params_trained["more_rows"] = bool(more_rows)  # the refit follows the bag here too
         params.update(
-            mode=self.mode, checkpoint=weights(), device=device, rule_rows=rule_rows, large_tables=large_tables
+            mode=self.mode,
+            checkpoint=weights(),
+            device=device,
+            rule_rows=rule_rows,
+            large_tables=large_tables,
+            more_rows=bool(more_rows),
         )
         estimator = TabPOINTRegressor if self.problem_type == REGRESSION else TabPOINTClassifier
         self.model = estimator(**params)

@@ -8,7 +8,7 @@
      "autogluon.tabular": "1.6.4b20261214",
      "numpy": "2.4.2"
     },
-    "fingerprint": "085207115417fe21",
+    "fingerprint": "9ef6f32ce448f635",
     "frozen": {
      "configs": {
       "count": 2,
@@ -155,7 +155,7 @@
       "uses_sample_weight": false,
       "weights": [
        {
-        "commit": "a1086a03f8cad284b420938a80de3176525696c0",
+        "commit": "97c8abd80ea18dcf620a88a8ed96cd61d463cf42",
         "files": [
          "model.safetensors",
          "config.json"
@@ -170,8 +170,8 @@
       ]
      }
     },
-    "frozen_on": "2026-12-21",
-    "note": "",
+    "frozen_on": "2026-12-28",
+    "note": "Package 0.5.0 with the final release weights. On large tables the wrapper switches on the library's more_rows (more training rows per pass) where the time limit leaves room.",
     "version": "1"
    }
   ]

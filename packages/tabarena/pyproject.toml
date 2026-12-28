@@ -238,7 +238,7 @@ tabsil = ["tabsil==0.2.2"]
 # attention kernel of the run and is pinned to the tested release, here and in the package's `[fast]` extra. Keep in
 # sync with `pip_extra` in models/tabpoint/info.py.
 tabpoint = [
-  "tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@b87224473b23680e8d56b12f234d53c41506d2e5",
+  "tabpoint[fast] @ git+https://github.com/rgklab/tabpoint.git@7f8bd5dea4e70948d7182e35c3e537db3e79f1f5",
   "flash-attn-4==4.0.0b44",
 ]
 # Seldon / Seldon-Mini (Neuralk-AI). Keep in sync with `pip_extra` in models/seldon/info.py. Not in `extended`
