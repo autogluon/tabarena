@@ -8,10 +8,15 @@ from tabarena.legacy.benchmark.exec_models import ExternalSystemModel
 
 
 class RefineICLSystem(ExternalSystemModel):
-    """Pass raw rows and the arena budget to the selected RefineICL-2 evaluator."""
+    """Fit one Thinking system on the supplied training rows.
 
-    warmup_modules: ClassVar[tuple[str, ...]] = ("refineicl.arena",)
-    warmup_torch_device: ClassVar[bool] = True
+    The runtime checks the fit deadline between stages. Column type inference and individual tree fits
+    run to completion. The runtime has no separate host memory setting.
+    """
+
+    _supported_problem_types: ClassVar[list[str]] = ["binary", "multiclass", "regression"]
+    state_growth = "rows"
+    # Imports and device setup belong to the timed call.
     hub_weights = (
         {
             "repo": "inclusionAI/LingSante-Pulse-RefineICL-2",
@@ -24,13 +29,29 @@ class RefineICLSystem(ExternalSystemModel):
             ),
             "refs": (),
         },
+        {
+            "repo": "Qwen/Qwen3-Embedding-8B",
+            "commit": "1d8ad4ca9b3dd8059ad90a75d4983776a23d44af",
+            "files": (
+                "1_Pooling/config.json",
+                "LICENSE",
+                "config.json",
+                "config_sentence_transformers.json",
+                "generation_config.json",
+                "merges.txt",
+                "model-00001-of-00004.safetensors",
+                "model-00002-of-00004.safetensors",
+                "model-00003-of-00004.safetensors",
+                "model-00004-of-00004.safetensors",
+                "model.safetensors.index.json",
+                "modules.json",
+                "tokenizer.json",
+                "tokenizer_config.json",
+                "vocab.json",
+            ),
+            "refs": (),
+        },
     )
-
-    def __init__(self, *, entry: str, **kwargs):
-        super().__init__(**kwargs)
-        if entry not in ("tcs", "trs", "bcs", "brs"):
-            raise ValueError(f"Unknown Thinking entry {entry!r}")
-        self.entry = entry
 
     def _fit_system(
         self,
@@ -48,22 +69,26 @@ class RefineICLSystem(ExternalSystemModel):
         random_state=None,
     ):
         start = time.monotonic()
-        from refineicl.arena import get_adapter
+        from refineicl_thinking.estimator import Thinking
 
-        cls = get_adapter(self.entry)
-        budget = {
-            "num_cpus": num_cpus,
-            "num_gpus": num_gpus,
-            "memory_limit": memory_limit,
-            "time_limit": None if time_limit is None else max(0.0, time_limit - (time.monotonic() - start)),
-        }
-        context = {"problem_type": problem_type, "eval_metric": eval_metric, "validation_metadata": validation_metadata}
-        self.delegate = cls(**context, fit_kwargs=budget)
-        self.delegate._fit_system(X, y, target_name=target_name, random_state=random_state, **context, **budget)
+        clock = validation_metadata.time_on
+        columns = getattr(getattr(self, "task_info", None), "column_roles", None)
+        if columns is not None:
+            clock = columns.time or clock
+        self.delegate = Thinking(problem_type, random_state, num_cpus, num_gpus).fit(
+            X,
+            y,
+            groups=validation_metadata.group_on,
+            clock=clock,
+            unit=getattr(columns, "unit", None),
+            entity=getattr(columns, "entity", None),
+            roles=getattr(self, "fit_roles", None),
+            deadline=None if time_limit is None else start + time_limit,
+        )
         return self
 
     def _predict_proba(self, X):
-        return self.delegate.predict_proba(X)
+        return self.delegate.predict(X)
 
     def _predict(self, X):
         if self.problem_type == "regression":
@@ -71,6 +96,4 @@ class RefineICLSystem(ExternalSystemModel):
         return self.predict_from_proba(self._predict_proba(X))
 
     def cleanup(self):
-        delegate = self.__dict__.pop("delegate", None)
-        if delegate is not None:
-            delegate.cleanup()
+        self.__dict__.pop("delegate", None)

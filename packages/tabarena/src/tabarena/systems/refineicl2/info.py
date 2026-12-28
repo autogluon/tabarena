@@ -3,19 +3,28 @@ from __future__ import annotations
 
 from tabarena.models._method_metadata import MethodMetadata
 from tabarena.systems._system_info import SystemInfo
-from tabarena.systems.refineicl2.hpo import gen_bcs, gen_brs, gen_tcs, gen_trs
+from tabarena.systems.refineicl2.hpo import gen_refineicl2
 from tabarena.systems.refineicl2.system import RefineICLSystem
 
 _REPO = "https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2"
-_REVISION = "7ea3d9955cb8eb4194ace3a893350538524b0d09"
+_REVISION = "4d0484b84403857dd72f3876de41e695833b825d"
 
 
 def prefetch_weights() -> None:
-    """Cache both pinned checkpoints through the same loader used at fit time."""
-    from refineicl.arena import checkpoint
+    """Cache the two predictive checkpoints and the frozen text encoder."""
+    from huggingface_hub import constants, snapshot_download
+    from refineicl_thinking import semantic
+    from refineicl_thinking.weights import checkpoint
 
     checkpoint(regression=False)
     checkpoint(regression=True)
+    encoder = RefineICLSystem.hub_weights[1]
+    snapshot_download(
+        semantic.REPOSITORY,
+        revision=semantic.REVISION,
+        allow_patterns=list(encoder["files"]),
+        local_files_only=constants.HF_HUB_OFFLINE,
+    )
 
 
 def _info(generator, *, fits_at_predict: bool) -> SystemInfo:
@@ -25,7 +34,7 @@ def _info(generator, *, fits_at_predict: bool) -> SystemInfo:
         method_metadata=MethodMetadata.system(
             method=generator.name,
             name=generator.name,
-            display_name="RefineICLV2-Thinking",
+            display_name="RefineICL2-thinking",
             suite="refineicl2-2026-12-22",
             compute="gpu",
             reference_url=_REPO,
@@ -39,11 +48,8 @@ def _info(generator, *, fits_at_predict: bool) -> SystemInfo:
             has_raw=False,
         ),
         prefetch_weights=prefetch_weights,
-        pip_extra=(f"refineicl[arena] @ git+{_REPO}@{_REVISION}",),
+        pip_extra=(f"refineicl-thinking @ git+{_REPO}@{_REVISION}#subdirectory=integrations/thinking",),
     )
 
 
-tcs_info = _info(gen_tcs, fits_at_predict=False)
-trs_info = _info(gen_trs, fits_at_predict=True)
-bcs_info = _info(gen_bcs, fits_at_predict=False)
-brs_info = _info(gen_brs, fits_at_predict=True)
+refineicl2_info = _info(gen_refineicl2, fits_at_predict=False)
