@@ -123,8 +123,8 @@
       ]
      }
     },
-    "frozen_on": "2026-12-27",
-    "note": "Use one context adapter and validate supplementary views within the training partition.",
+    "frozen_on": "2026-12-29",
+    "note": "Use one context adapter with training-only validation. Version 0.2.4 supports period timestamps and preserves class coverage when recent windows exceed 200,000 rows.",
     "version": "1"
    }
   ]

@@ -7,7 +7,7 @@ from tabarena.systems.refineicl2.hpo import gen_refineicl2
 from tabarena.systems.refineicl2.system import RefineICLSystem
 
 _REPO = "https://huggingface.co/inclusionAI/LingSante-Pulse-RefineICL-2"
-_REVISION = "4d0484b84403857dd72f3876de41e695833b825d"
+_REVISION = "51d5a61239a517c86d9d3b1cba2ffd7441b2e1f5"
 
 
 def prefetch_weights() -> None:
