@@ -255,6 +255,8 @@ def system_method(
         settings = MethodSettings(
             name=name,
             pipeline=SYSTEM_PIPELINE,
+            state_growth=getattr(system_cls, "state_growth", "none"),
+            problem_types=getattr(system_cls, "_supported_problem_types", None),
             seed_param=None,
             fit_metric=None,
             warmup_modules=tuple(getattr(system_cls, "warmup_modules", ())),
