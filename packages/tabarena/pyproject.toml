@@ -286,6 +286,16 @@ autoprognosis = [
 # hyperbox: pure-Rust CPU GBDT system; keep in sync with `pip_extra` in systems/hyperbox/info.py.
 hyperbox = ["hyperbox-gbdt==0.1.3"]
 
+# bw_tab_prism: commercial-permissive multi-paradigm GPU/CPU tabular system; keep in sync with
+# `pip_extra` in systems/bw_tab_prism/info.py.
+bw_tab_prism = [
+  "tabicl>=2.0.0",
+  "tabpfn==2.2.1",
+  "catboost>=1.2",
+  "lightgbm>=4.0",
+  "xgboost>=2.0",
+]
+
 # Core benchmark set: the always-on models for benchmarking, plus the plotting and
 # preprocessing capabilities split out of the core install. Self-references avoid
 # duplicating package specs.
