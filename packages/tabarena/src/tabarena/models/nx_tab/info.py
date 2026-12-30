@@ -36,8 +36,8 @@ nx_tab_info = ModelInfo(
         trained_on_real_data=False,
         source="https://github.com/NeuralX-Lab/NX-Tab#training-and-evaluation",
         note=(
-            "BeyondArena was used for model design and selection, including comparisons with "
-            "Kumo-Tabular-Medium on core2k; TabArena results were also inspected during development."
+            "Developed with subsets of BeyondArena (separate from TabArena) and TALENT as "
+            "validation data; TabArena and BeyondArena results were also inspected during development."
         ),
     ),
 )
