@@ -232,6 +232,10 @@ refineicl2 = ["refineicl @ git+https://huggingface.co/inclusionAI/LingSante-Puls
 kumo_tabular = [
   "structured-data-models @ git+https://github.com/NVIDIA/structured-data-models.git@98f61289c7a4e1bce3b33771223ac2e123b63f19",
 ]
+nx_tab = [
+  "nx-tab @ git+https://github.com/NeuralX-Lab/NX-Tab.git@03570ce9ba429e3b20a3bdefc70ec3fb2a34b54f",
+  "structured-data-models @ git+https://github.com/NVIDIA/structured-data-models.git@98f61289c7a4e1bce3b33771223ac2e123b63f19",
+]
 # TabSil; keep in sync with `pip_extra` in models/tabsil/info.py.
 tabsil = ["tabsil==0.2.2"]
 # TabPOINT is installed from its repository at a pinned commit. FlashAttention-4 (a pre-release on PyPI) is the
@@ -331,6 +335,7 @@ extended = [
   "tabarena[tabpfn_3_5]",
   "tabarena[refineicl2]",
   "tabarena[kumo_tabular]",
+  "tabarena[nx_tab]",
   "tabarena[lattice]",
   "tabarena[lightpfn_2]",  # Install tabarena[lightpfn] separately for the 1.5.1 entrant.
   "tabarena[boosticl]",

@@ -94,6 +94,8 @@ SMOKE_OVERRIDES: dict[str, ModelSmokeTest] = {
     "Kumo-Tabular": ModelSmokeTest({"num_estimators": 1}, verify_single_prediction_equivalent_to_multi=False),
     "Kumo-Tabular-Medium": ModelSmokeTest({"num_estimators": 1}, verify_single_prediction_equivalent_to_multi=False),
     "Kumo-Tabular-Small": ModelSmokeTest({"num_estimators": 1}, verify_single_prediction_equivalent_to_multi=False),
+    # NX-Tab uses the same FP16 inference path. The toy multiclass batch drift is about 1.4e-4.
+    "NX-Tab": ModelSmokeTest({"num_estimators": 1}, verify_single_prediction_equivalent_to_multi=False),
     # CUDA FP16 on the toy classification fits can change probabilities by about 1e-4 between batch sizes.
     # Exercise the strict 1e-5 single-row equivalence check in FP32. Benchmark runs use the wrapper defaults.
     "Lattice": ModelSmokeTest({"use_amp": False}),
