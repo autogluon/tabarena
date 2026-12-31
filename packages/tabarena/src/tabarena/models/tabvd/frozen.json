@@ -1,0 +1,183 @@
+{
+ "TabVD-Small-v1.0": {
+  "method": "TabVD-Small-v1.0",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.5.dev0",
+     "autogluon.tabular": "1.6.5.dev0",
+     "numpy": "2.5.5"
+    },
+    "fingerprint": "49e252667891decd",
+    "frozen": {
+     "configs": {
+      "count": 2,
+      "sha256": "2e3e2ce9e8944fae6f724d14194294f197e03d509d7f7788d632a473223588cd"
+     },
+     "default_config": {
+      "ag.refit_hyperparameters": {
+       "fit_mode": "fit_with_cache"
+      },
+      "fit_mode": "fit_preprocessors"
+     },
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": 32,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": true,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": false,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "15cad944d76acf39f305dd9d91d4468558e14ef4",
+        "files": [
+         "tabvd-small-v1.0.safetensors"
+        ],
+        "folder_env": "",
+        "refs": [
+         "main"
+        ],
+        "repo": "vdrivelab/tabvd-small-v1.0",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-31",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ }
+}
