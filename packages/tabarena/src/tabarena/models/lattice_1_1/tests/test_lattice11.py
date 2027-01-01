@@ -39,6 +39,10 @@ def test_cache_and_reload_predictions(tmp_path, model_name, problem_type):
         assert model.model.ensemble_.indices.size(0) == members
         before = model.predict_proba(query)
         np.testing.assert_allclose(model.predict_proba(query.iloc[:1]), before[:1], rtol=1e-5, atol=1e-5)
+        if problem_type == "regression":
+            # Lattice 1.1.0 computes the point prediction from the aggregated quantile grid.
+            grid = model.model.predict(model.preprocess(query), output_type="raw_quantiles")
+            np.testing.assert_allclose(before, grid.mean(axis=1), rtol=1e-5, atol=1e-5)
         model.save()
         restored = model_cls.load(path=model.path)
         np.testing.assert_allclose(restored.predict_proba(query), before, rtol=1e-5, atol=1e-5)
