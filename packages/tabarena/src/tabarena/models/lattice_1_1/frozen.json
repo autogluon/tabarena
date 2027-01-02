@@ -1,0 +1,365 @@
+{
+ "Lattice-1.1": {
+  "method": "Lattice-1.1",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.3",
+     "autogluon.tabular": "1.6.3",
+     "numpy": "2.5.3"
+    },
+    "fingerprint": "3f612db1a16a201c",
+    "frozen": {
+     "configs": {
+      "count": 2,
+      "sha256": "f0a82d938e30c58b2806a0c699bd73e69b6f84aab533aa151411d055d5ad387e"
+     },
+     "default_config": {
+      "ag.refit_hyperparameters": {
+       "kv_cache": true,
+       "kv_cache_device": "cpu"
+      },
+      "kv_cache": false
+     },
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": true,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": false,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "c5e091638476696c72d1939ba1a9bf0663482a09",
+        "files": [
+         "v1.1/cls.ckpt",
+         "v1.1/reg.ckpt"
+        ],
+        "folder_env": "",
+        "refs": [],
+        "repo": "hachure-ai/Lattice",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-31",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ },
+ "Lattice-1.1-tiny": {
+  "method": "Lattice-1.1-tiny",
+  "versions": [
+   {
+    "environment": {
+     "autogluon.core": "1.6.3",
+     "autogluon.tabular": "1.6.3",
+     "numpy": "2.5.3"
+    },
+    "fingerprint": "f8ebd07fbf85acd1",
+    "frozen": {
+     "configs": {
+      "count": 2,
+      "sha256": "8b4d304a61c35092f75810bf965d1515c21add18189aa73c277b1577885a19cb"
+     },
+     "default_config": {
+      "ag.refit_hyperparameters": {
+       "kv_cache": true,
+       "kv_cache_device": "cpu"
+      },
+      "kv_cache": false,
+      "n_estimators": 4
+     },
+     "kind": "model",
+     "pipeline": {
+      "calibration": {
+       "id": "temperature",
+       "params": {
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "decision": {
+       "id": "threshold",
+       "params": {
+        "grid": 99,
+        "min_rows": 500
+       },
+       "version": 1
+      },
+      "features": {
+       "id": "feature_steps",
+       "params": {
+        "steps": [
+         [
+          "types",
+          {
+           "id": "types",
+           "params": {
+            "categories": false
+           },
+           "version": 1
+          }
+         ],
+         [
+          "text",
+          {
+           "id": "text_tfidf",
+           "params": {
+            "n_components": 32,
+            "ngram_range": [
+             3,
+             4
+            ]
+           },
+           "version": 1
+          }
+         ],
+         [
+          "datetime",
+          {
+           "id": "datetime_parts",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "smiles",
+          {
+           "id": "smiles_descriptors",
+           "params": {
+            "blocks": [
+             "rdkit2d",
+             "maccs",
+             "ecfp4"
+            ],
+            "ecfp_size": 1024
+           },
+           "version": 1
+          }
+         ],
+         [
+          "spectrum",
+          {
+           "id": "spectrum_basic",
+           "params": {},
+           "version": 1
+          }
+         ],
+         [
+          "group_context",
+          {
+           "id": "group_context",
+           "params": {
+            "n_top": 50
+           },
+           "version": 3
+          }
+         ]
+        ]
+       },
+       "version": 1
+      },
+      "final": {
+       "id": "auto_final",
+       "params": {},
+       "version": 1
+      },
+      "sampler": {
+       "id": "container_sample",
+       "params": {},
+       "version": 1
+      },
+      "validation": {
+       "id": "default_validation",
+       "params": {
+        "folds": 8,
+        "gap": false,
+        "keep_entities_apart": true,
+        "rare": "drop",
+        "rare_min_rows": 2,
+        "stop_fraction": null,
+        "temporal": "blocked"
+       },
+       "version": 2
+      },
+      "weighting": {
+       "id": "pass_or_resample",
+       "params": {},
+       "version": 1
+      }
+     },
+     "settings": {
+      "can_refit_full": true,
+      "fit_metric": "task",
+      "fits_at_predict": false,
+      "max_cells": null,
+      "max_classes": null,
+      "max_features": null,
+      "max_rows": null,
+      "problem_types": [
+       "binary",
+       "multiclass",
+       "regression"
+      ],
+      "refit_folds": true,
+      "remote": false,
+      "seed_param": "random_state",
+      "seed_per_child": false,
+      "state_growth": "none",
+      "uses_sample_weight": false,
+      "weights": [
+       {
+        "commit": "8ca5713576284cfe6676cb3d5d2ea21845dff19e",
+        "files": [
+         "v1.1/cls.ckpt",
+         "v1.1/reg.ckpt"
+        ],
+        "folder_env": "",
+        "refs": [],
+        "repo": "hachure-ai/Lattice-tiny",
+        "repo_type": "model"
+       }
+      ]
+     }
+    },
+    "frozen_on": "2026-12-31",
+    "note": "First version.",
+    "version": "1"
+   }
+  ]
+ }
+}

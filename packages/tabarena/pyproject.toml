@@ -249,6 +249,12 @@ lattice = [
   "torch==2.14.1",
   "triton==3.8.0; sys_platform == 'linux'",
 ]
+# The 1.1 wheel installs under lattice_v11 so both releases can be installed together.
+lattice_1_1 = [
+  "hachure-lattice-v11 @ git+https://github.com/hachure-ai/Lattice.git@162c6e6b738576df717799be9235db1ae90f72f0",
+  "torch==2.14.1",
+  "triton==3.8.0; sys_platform == 'linux'",
+]
 # LightPFN: ~4.8M-parameter in-context classifier and regressor; keep in sync with `pip_extra` in models/lightpfn/info.py.
 lightpfn = [
   "lightpfn==1.5.1",
@@ -332,6 +338,7 @@ extended = [
   "tabarena[refineicl2]",
   "tabarena[kumo_tabular]",
   "tabarena[lattice]",
+  "tabarena[lattice_1_1]",
   "tabarena[lightpfn_2]",  # Install tabarena[lightpfn] separately for the 1.5.1 entrant.
   "tabarena[boosticl]",
   "tabarena[ftfm]",
