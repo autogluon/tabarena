@@ -251,7 +251,7 @@ lattice = [
 ]
 # The 1.1 wheel installs under lattice_v11 so both releases can be installed together.
 lattice_1_1 = [
-  "hachure-lattice-v11 @ git+https://github.com/hachure-ai/Lattice.git@9081f9dda2de41e835e26f6d9236c0850c93c3be",
+  "hachure-lattice-v11 @ git+https://github.com/hachure-ai/Lattice.git@162c6e6b738576df717799be9235db1ae90f72f0",
   "torch==2.14.1",
   "triton==3.8.0; sys_platform == 'linux'",
 ]
